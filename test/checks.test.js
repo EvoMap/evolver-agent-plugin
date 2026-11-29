@@ -59,7 +59,11 @@ test('stale HTTP signals use the actual status of a failed HTTP assertion', () =
   const signal = (output) => staleSignalOf({ command: 'npm test', failed: true, output });
   assert.equal(signal('AssertionError: expected status code 404 but received 500'), null);
   assert.equal(signal('AssertionError: expected status 410, got status 503'), null);
+  assert.equal(signal('AssertionError: expected status 404, got HTTP/1.1 500 Internal Server Error'), null);
+  assert.equal(signal('AssertionError: expected status 404 Not Found, received 500 Internal Server Error'), null);
+  assert.equal(signal('AssertionError: expected status 410 Gone but got HTTP/2 503'), null);
   assert.equal(signal('AssertionError: expected status code 200 but received 404'), 'http_404_410');
+  assert.equal(signal('AssertionError: expected status code 200, got HTTP/2 410'), 'http_404_410');
   assert.equal(signal('HTTP/2 404 Not Found'), 'http_404_410');
   assert.equal(signal('HTTP/1.1 410 Gone'), 'http_404_410');
   assert.equal(signal('expected status code 404 but received 500\nHTTP/1.1 410 Gone'), 'http_404_410');
