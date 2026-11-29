@@ -269,6 +269,46 @@ test('a late first completion cannot replace or restore a re-judged candidate', 
   }
 });
 
+test('a later turn re-judge preserves an unrelated late write without reviving superseded work', async (t) => {
+  for (const [name, previousRevision, superseded] of [
+    ['unrelated turn', undefined, null],
+    ['unrelated turn after a persisted legacy revision', 7, null],
+    ['same turn was already re-judged', undefined, 'current'],
+    ['an older writer changed the revision without recording its turn', 7, 'legacy'],
+  ]) {
+    await t.test(name, async () => {
+      const { ports } = memoryPorts();
+      const record = (answer, work = true) => ({
+        checks: work ? [{ command: 'npm test', failed: false }] : [],
+        commands: work ? ['npm test'] : [], paths: [], edits: [], answer,
+      });
+      const endWith = (turnId, read) => turnEnded(ports, { sessionId: 's', turnId, reason: 'answer', recordOf: read });
+      await turn(ports, 'Add retries to the uploader client', undefined, { turnId: 'first' });
+      if (previousRevision !== undefined) await ports.sessions.update('s', (stored) => ({ ...stored, rejudgeRevision: previousRevision }));
+      const reading = Promise.withResolvers(), older = Promise.withResolvers();
+      const initial = endWith('first', () => { reading.resolve(); return older.promise; });
+      await reading.promise;
+      try {
+        if (superseded === 'current') await endWith('first', () => record('First result was superseded.', false));
+        if (superseded === 'legacy') await ports.sessions.update('s', (stored) =>
+          ({ ...stored, rejudgeRevision: stored.rejudgeRevision + 1 }));
+        await ports.clock.sleep(2_001);
+        await turn(ports, 'Check the cache behavior', undefined, { turnId: 'second' });
+        await endWith('second', () => record('The cache check passed.'));
+        await endWith('second', () => record('The cache result was updated.'));
+      } finally {
+        older.resolve(record('The retry check arrived late.'));
+        await initial;
+      }
+      const candidate = (await ports.candidates.read()).s;
+      assert.deepEqual(candidate.turns.map(({ turn, answer }) => [turn, answer]), [
+        ...(superseded ? [] : [[1, 'The retry check arrived late.']]),
+        [2, 'The cache result was updated.'],
+      ]);
+    });
+  }
+});
+
 test('a failed re-judge cleanup leaves its newest answer available to recall', async () => {
   const { ports, requests } = memoryPorts();
   const endWith = (answer) => turnEnded(ports, {
