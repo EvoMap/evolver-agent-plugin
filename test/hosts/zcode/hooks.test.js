@@ -162,7 +162,8 @@ test('packed ZCode prompt hook injects a Recipe in step order and skips duplicat
   const recall = f.proxy.requests.filter(({ path }) => path === '/recipe/search' || path === '/asset/fetch');
   assert.deepEqual(recall.map(({ path }) => path).sort(), ['/asset/fetch', '/asset/fetch', '/recipe/search']);
   const budget = recall[0].body.timeout_ms;
-  assert.ok(Number.isInteger(budget) && budget >= 500 && budget <= 10_000);
+  // ZCode defers a missed recall to its next tool result, so the Hub may take the hook's 10 s wait plus the 1 s grace.
+  assert.ok(Number.isInteger(budget) && budget >= 500 && budget <= 11_000);
   assert.ok(recall.every(({ body }) => body.timeout_ms === budget));
   f.status('t1', 'cancelled');
   await until(() => f.session().open === false && !f.session().settling);
