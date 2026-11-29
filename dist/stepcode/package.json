@@ -1,6 +1,6 @@
 {
   "name": "@evomap/stepcode-evolver",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "description": "Recipe recall, native verification evidence and private drafts for Step Code CLI.",
   "type": "module",
   "main": "./plugin.mjs",

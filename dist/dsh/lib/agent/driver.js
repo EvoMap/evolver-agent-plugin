@@ -77,7 +77,8 @@ const HANDLERS = {
     const hostTurn = profile.payload.hostTurn(payload, context);
     const holdForToolResult = profile.reply.strategyAt === STRATEGY_AT.TOOL_RESULT;
     const lateAtToolResult = typeof profile.reply.lateAtToolResult === 'function';
-    const { turn, sessionEpoch, injection, late, traced, deferred, skipped } = await promptSubmitted(ports, { sessionId, prompt, projectDir, turnId, turnStart, hostTurn, isCommand: Boolean(typed), waitMs: waitLeft(), keepLate, holdForToolResult, lateAtToolResult });
+    const title = profile.payload.title(payload, context) ?? '';
+    const { turn, sessionEpoch, injection, late, traced, deferred, skipped } = await promptSubmitted(ports, { sessionId, prompt, projectDir, turnId, turnStart, hostTurn, title, isCommand: Boolean(typed), waitMs: waitLeft(), keepLate, holdForToolResult, lateAtToolResult });
     if (skipped) options.onError?.(skipped);
     if (deferred) ports.scheduler.schedule([`recall:${JSON.stringify({ ...at, turn, sessionEpoch })}`]);
     if (profile.turnEnd.statusRecord && turnId) await scheduleTurn(ports, at, { turn, turnId, sessionEpoch });
@@ -115,7 +116,7 @@ const HANDLERS = {
     return profile.reply.empty(hostEvent, payload);
   },
 
-  async [EVENTS.TURN_END]({ profile, ports, hostEvent, payload, context, at }) {
+  async [EVENTS.TURN_END]({ profile, ports, hostEvent, payload, context, at, options }) {
     const reason = profile.turnEnd.reason(payload, context);
     if (reason === 'unknown') return profile.reply.empty(hostEvent, payload);
     const recordOf = recordReaderOf(profile, payload, context);
@@ -128,6 +129,8 @@ const HANDLERS = {
       projectDir: at.projectDir,
       recordOf,
       source: profile.evidence.source,
+      discardUndeliveredRecall: profile.turnEnd.discardUndeliveredRecall?.(payload, context),
+      retrySettlement: options.retrySettlement,
     });
     if (!ended) return profile.reply.empty(hostEvent, payload);
     const asksForGene = profile.model?.kind === 'in-session' && ended.isDistillable;

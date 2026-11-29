@@ -5,6 +5,7 @@ import { recallSignalsOf } from './recall-signals.js';
 import { expandedRecipe, omittedNoteOf, rankedRecipes, recipeSearchRequestOf, stepFetchRequestOf } from './recipe.js';
 import { withoutSecrets } from './redact.js';
 import { requiredSkillLinesOf } from './required-skills.js';
+import { MAX_RECENT_TURNS } from './session/state.js';
 import { headOf, linesWithin, tokensOf } from './token-budget.js';
 
 // `/asset/fetch` with text and no ids recalls whole assets in one round trip.
@@ -16,10 +17,15 @@ const MIN_PROMPT_CHARS = 8;
 // kind; at 400 characters the recall text was that preamble and nothing else.
 const PROMPT_MAX_CHARS = 2000;
 const TASK_MAX_CHARS = 4000;
-// The Evolver Proxy (2.0.48 and earlier) drops a recall context whose JSON is over
-// 4096 bytes whole, and the Hub then judges nothing: a CJK task reaches that at
-// about 1,350 characters.
-const PROXY_CONTEXT_MAX_BYTES = 4096;
+// The Evolver Proxy drops a recall context whose JSON is over 16 KiB whole (4096 bytes up to 2.0.48; the plugin
+// requires 2.0.50), and the Hub then judges nothing.
+const PROXY_CONTEXT_MAX_BYTES = 16_384;
+// A short follow-up ("how many assets in all?") says little alone: the turns before it, and what the agent last
+// answered, say what it refers to. Each answer keeps its opening, where an agent states the outcome.
+const RECENT_PROMPT_MAX_CHARS = 500;
+const RECENT_ANSWER_MAX_CHARS = 800;
+const RECENT_TURNS_MAX_CHARS = 4000;
+const SESSION_TITLE_MAX_CHARS = 120;
 // One strategy should read as an approach, not a transcript: a longer one keeps
 // its opening and safety lines and as many others as fit.
 const MAX_STRATEGY_TOKENS = 1000;
@@ -34,11 +40,50 @@ const UNSCORED = -1;
 const EMPTY_MATCH = { ids: [], text: '' };
 
 function strategySteps(asset) {
-  const steps = asset?.strategy ?? asset?.payload?.strategy ?? asset?.gene?.strategy;
-  const list = Array.isArray(steps) ? steps : [steps];
-  return list
-    .filter((step) => typeof step === 'string' && step.trim())
-    .map((step) => headOf(step.trim(), STEP_MAX_TOKENS));
+  for (const strategy of [asset?.strategy, asset?.payload?.strategy, asset?.gene?.strategy, asset?.a2a?.context_projection?.strategy]) {
+    const steps = Array.isArray(strategy) ? strategy : [strategy];
+    const lines = steps
+      .filter((step) => typeof step === 'string' && step.trim())
+      .map((step) => headOf(step.trim(), STEP_MAX_TOKENS));
+    if (lines.length > 0) return lines;
+  }
+  return [];
+}
+
+function isCapsuleAsset(asset) {
+  const kind = asset?.type ?? asset?.asset_type ?? asset?.assetType;
+  return kind === 'Capsule';
+}
+
+function capsuleFallbackLines(asset) {
+  if (!isCapsuleAsset(asset)) return [];
+  const lines = [];
+  const summary = trimmedText(asset?.summary) || trimmedText(asset?.a2a?.context_projection?.summary);
+  if (summary) lines.push(headOf(withoutSecrets(`Verified case: ${summary}`), STEP_MAX_TOKENS));
+  const rawTriggers = asset?.trigger ?? asset?.a2a?.context_projection?.trigger;
+  const triggers = Array.isArray(rawTriggers)
+    ? rawTriggers.filter((s) => typeof s === 'string' && s.trim()).map((s) => s.trim()).slice(0, 6)
+    : [];
+  if (triggers.length > 0) lines.push(headOf(withoutSecrets(`Applies to signals: ${triggers.join(', ')}`), STEP_MAX_TOKENS));
+  const outcome = asset?.outcome;
+  if (outcome && typeof outcome.status === 'string' && outcome.status.trim()) {
+    const score = typeof outcome.score === 'number' && Number.isFinite(outcome.score)
+      ? ` (score=${outcome.score.toFixed(2)})`
+      : '';
+    lines.push(headOf(`Recorded outcome: ${outcome.status.trim()}${score}`, STEP_MAX_TOKENS));
+  }
+  const trace = Array.isArray(asset?.execution_trace) ? asset.execution_trace : [];
+  let addedChecks = 0;
+  for (const row of trace) {
+    if (addedChecks >= 3) break;
+    if (!row || typeof row !== 'object') continue;
+    const passed = row.exit === 0 || (row.exit === undefined && row.ok === true);
+    const cmd = trimmedText(row.command) || trimmedText(row.cmd) || trimmedText(row.name);
+    if (!passed || !cmd) continue;
+    lines.push(headOf(withoutSecrets(`Verified check: ${cmd}`), STEP_MAX_TOKENS));
+    addedChecks += 1;
+  }
+  return lines;
 }
 
 // Only what the person typed is matched: notifications, peer messages and other
@@ -87,6 +132,41 @@ export function promptTextOf(text, maxChars = PROMPT_MAX_CHARS) {
 /** The task a session works on, its first prompt cleaned as a prompt is, for the Hub to judge a recall's fit by. */
 export function taskTextOf(text) {
   return promptTextOf(text, TASK_MAX_CHARS);
+}
+
+/** A turn's final answer as later recalls see it: its opening, cleaned and redacted as a prompt is. */
+export function answerTextOf(text) {
+  return promptTextOf(text, RECENT_ANSWER_MAX_CHARS);
+}
+
+/** A host's name for the session, cleaned and redacted as a prompt is; '' when it gives none. */
+export function sessionTitleOf(text) {
+  return promptTextOf(text, SESSION_TITLE_MAX_CHARS);
+}
+
+// A turn is a prompt and the answer it got: an answer whose prompt is gone (never recorded, or cleaned to nothing)
+// belongs to no turn the Hub can read, so the whole turn is left out.
+function messagesOf(turn) {
+  const prompt = promptTextOf(turn?.prompt, RECENT_PROMPT_MAX_CHARS);
+  if (!prompt) return [];
+  return [{ role: 'user', text: prompt }, { role: 'assistant', text: answerTextOf(turn?.answer) }].filter((message) => message.text);
+}
+
+/**
+ * The session's earlier turns, oldest first, as the `recent_turns` of a recall context: each turn's prompt, then
+ * its answer, for the newest turns, at most `MAX_RECENT_TURNS`, that fit whole.
+ */
+export function recentTurnsOf(turns) {
+  const messages = [];
+  let total = 0;
+  for (const turn of [...(turns ?? [])].slice(-MAX_RECENT_TURNS).reverse()) {
+    const ofTurn = messagesOf(turn);
+    const size = ofTurn.reduce((sum, message) => sum + message.text.length, 0);
+    if (total + size > RECENT_TURNS_MAX_CHARS) break;
+    total += size;
+    messages.unshift(...ofTurn);
+  }
+  return messages;
 }
 
 function recalledAssets(data) {
@@ -163,8 +243,25 @@ function withheldOf(recalled) {
   return typeof assetId === 'string' && assetId && isTextUpTo(withheldId, WITHHELD_ID_MAX_CHARS) ? { asset_id: assetId, withheld_id: withheldId } : null;
 }
 
-function withinProxyLimit(context) {
-  const excess = context?.task ? Buffer.byteLength(JSON.stringify(context)) - PROXY_CONTEXT_MAX_BYTES : 0;
+const contextBytes = (context) => Buffer.byteLength(JSON.stringify(context));
+
+// A turn goes whole: its prompt and the answer to it.
+function withoutOldestTurn(messages) {
+  const rest = messages.slice(1);
+  return rest[0]?.role === 'assistant' ? rest.slice(1) : rest;
+}
+
+function withoutOldestTurns(context) {
+  const fitted = { ...context };
+  while (fitted.recent_turns?.length && contextBytes(fitted) > PROXY_CONTEXT_MAX_BYTES) fitted.recent_turns = withoutOldestTurn(fitted.recent_turns);
+  if (fitted.recent_turns?.length === 0) delete fitted.recent_turns;
+  return fitted;
+}
+
+// The task outranks the recent turns: the oldest turns go first, and only then is the task cut.
+function withinProxyLimit(full) {
+  const context = full ? withoutOldestTurns(full) : full;
+  const excess = context?.task ? contextBytes(context) - PROXY_CONTEXT_MAX_BYTES : 0;
   if (excess <= 0) return context;
   const task = Buffer.from(context.task);
   return { ...context, task: new TextDecoder().decode(task.subarray(0, Math.max(0, task.length - excess))).replace(/\uFFFD+$/u, '') };
@@ -176,7 +273,8 @@ const numbered = (steps) => steps.map((step, index) => `${index + 1}. ${step}`);
 function readableStepsOf(data) {
   return new Map(recalledAssets(data).map((asset) => {
     const name = readableNameOf(asset);
-    const lines = strategySteps(asset);
+    const directLines = strategySteps(asset);
+    const lines = directLines.length > 0 ? directLines : capsuleFallbackLines(asset);
     // The step's own text is what the session ledger keeps for this Gene, so it names the pinned skill as the
     // injected Recipe does.
     const skillLines = requiredSkillLinesOf(asset);
@@ -201,6 +299,7 @@ function singleStrategyTextOf(name, steps, assetId, closing, skillLines = []) {
   const textOf = (lines, omitted) => [headingOf(name), ...numbered(lines), ...(omitted > 0 ? [omittedNoteOf(omitted, assetId)] : []), ...skillLines, '', closing].join('\n');
   const frame = tokensOf(textOf([], 0)) + tokensOf(omittedNoteOf(99, assetId));
   const lines = linesWithin(steps, MAX_STRATEGY_TOKENS - frame);
+  if (lines.length === 0) return '';
   return textOf(lines, steps.length - lines.length);
 }
 
@@ -215,6 +314,7 @@ function singleStrategyOf(recalled, { listedIds, minSimilarity, closingOf }) {
 
     const name = readableNameOf(candidate);
     const injected = singleStrategyTextOf(name, steps, candidate.asset_id, closingOf(candidate.asset_id), skillLines);
+    if (!injected) continue;
     const trace = { outcome: 'injected', recalled: assets.length, eligible: ranked.length, name };
     return { match: { ids: [candidate.asset_id], name, text: injected }, trace };
   }

@@ -24,7 +24,7 @@ const MODEL_MAX_TOKENS = 4_096
 const MODEL_TIMEOUT_MS = 120_000
 const MAX_PENDING_PROMPTS = 32
 const UNKNOWN_ORIGIN = { kind: 'unknown' }
-const RECALL_UNFINISHED_STATUS = 'evolver · recall did not finish for this prompt'
+const RECALL_UNFINISHED_STATUS = '! recall did not finish for this prompt'
 
 // The status line is one per plugin, so only the turn that runs now may write it: a recall that answers once a later
 // turn has started describes a turn nobody is looking at.
@@ -123,12 +123,16 @@ async function post($: EngineInterface, options: PluginOptions, path: string, bo
   return postTo($, await relayOf($, options, await $.clock.now()), path, body)
 }
 
-async function sessionFields($: EngineInterface): Promise<{ session_id: string; cwd: string; agent_version?: string }> {
+async function sessionFields($: EngineInterface): Promise<{ session_id: string; cwd: string; agent_version?: string; transcript_path?: string }> {
   const cwd = await $.session.cwd()
   const stat = await $.fs.stat(cwd, { resolve: true }).catch(() => undefined)
   const release = await quietly(Promise.resolve().then(() => $.session.version()))
   const agentVersion = release?.base ?? release?.version
-  return { session_id: await $.session.id(), cwd: stat?.realPath ?? cwd, ...(agentVersion ? { agent_version: agentVersion } : {}) }
+  const transcriptPath = (await quietly(Promise.resolve().then(() => $.session.info())))?.transcriptPath
+  return {
+    session_id: await $.session.id(), cwd: stat?.realPath ?? cwd,
+    ...(agentVersion ? { agent_version: agentVersion } : {}), ...(transcriptPath ? { transcript_path: transcriptPath } : {}),
+  }
 }
 
 async function raise($: EngineInterface, options: PluginOptions, hostEvent: string, fields: Record<string, unknown> = {}): Promise<Answer> {

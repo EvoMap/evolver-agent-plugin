@@ -4,7 +4,7 @@
 import { sameDraftSource } from '../distill.js';
 import { irReplyOf } from '../distill/ir.js';
 import { claimedDue, claimedOwn, hasDueRange, nextDueAt, rangeOf, rangeSessionOf, settledRange, TRIGGERS, withoutExpiredLeftovers } from '../distill/range.js';
-import { isDiscarded, isSettled, needsAgentModel, postedOutcomeOf } from '../distill/result.js';
+import { isDiscarded, isSchemaRejection, isSettled, needsAgentModel, postedOutcomeOf, PRIVATE_PREVIEW_UNAVAILABLE } from '../distill/result.js';
 import { DISTILL_TIMEOUT_MS, distillClaimed, distillationOf, draftWasCorrected, postedReply } from './distill-run.js';
 import { TASKS } from './ports.js';
 
@@ -36,6 +36,9 @@ function settlementOf(outcome, { trigger, explicit, countModelFailures }) {
   if (!outcome || outcome.status === 'stopped' || isDiscarded(outcome)) return {};
   if (outcome.status === 'blocked') return { blocked: outcome.reason };
   if (outcome.status === 'below_threshold') return explicit ? {} : trigger === TRIGGERS.SESSION_END ? { consume: true } : { hold: true };
+  // The work can still yield a private draft with a compatible Proxy.
+  if (explicit && outcome.results?.some(({ status, reason }) =>
+    status === 'failed' && reason === PRIVATE_PREVIEW_UNAVAILABLE)) return {};
   if (isSettled(outcome)) return { consume: true };
   return { counted: countModelFailures || !needsAgentModel(outcome) };
 }
@@ -122,7 +125,7 @@ export async function distillDue(ports) {
 }
 
 /** Whether distillation runs in the background here: a model outside the conversation, and the person did not turn it off. */
-export const distillsInBackground = ({ model, settings }) => Boolean(model) && settings?.autoDistill !== false;
+export const distillsInBackground = ({ model, settings }) => Boolean(model) && model.background !== false && settings?.autoDistill !== false;
 
 /**
  * Arms the worker for when the next range comes due (quiet long enough, or its retry delay over), or, also where
@@ -167,7 +170,7 @@ export async function postAgentGene(ports, { sessionId: asked, text, writtenFor,
       ? await postedReply(ports, { ...claimed, trigger: TRIGGERS.SESSION_END, exact: true }, distillation, { text, signal: AbortSignal.timeout(DISTILL_TIMEOUT_MS) })
       : { status: 'dropped' };
   } finally {
-    await settle(ports, claimed, isSettled(outcome) ? { consume: true } : {});
+    await settle(ports, claimed, { consume: isSettled(outcome), counted: isSchemaRejection(outcome) });
     await armDistillWakeUp(ports);
   }
   return (await confirmDraftOutcomes(ports, [outcome]))[0];

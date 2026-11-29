@@ -5,6 +5,7 @@ import { verdictOf } from '../checks.js';
 import { gateOf } from '../distill/gate.js';
 import { baseFor, rangeOf, withSessionActivity, withWorkTurn, withoutWorkTurn } from '../distill/range.js';
 import { isWorkTurn, workTurnOf } from '../distill/work-turn.js';
+import { answerTextOf } from '../recall.js';
 import { reportedReuseOf } from '../reuse.js';
 import { closedTurn, isSettling, markedReported, pendingReportsOf, sessionOf, settledSession, unreportedOf, withPendingReports } from '../session/state.js';
 import { trialControlEntriesOf } from '../trial-control.js';
@@ -20,21 +21,24 @@ const SETTLE_POLL_MS = 100;
 const SETTLING_WAIT_MS = 2_000;
 
 const sameTurn = (session, expected) => session.turnId === expected.turnId && session.turn === expected.turn && session.sessionEpoch === expected.sessionEpoch;
+const ownsSettlement = (session, expected) => sameTurn(session, expected) && session.settling === expected.settling
+  && session.rejudgeRevision === expected.rejudgeRevision;
 
 // A turn end that began later (a re-judge of the same turn) owns `settling` from then on; an earlier one leaves it.
-// A native turn whose evidence or bookkeeping could not finish reopens for the next turn end or recovery.
-const settleTurn = (ports, sessionId, opened, reopen = false) => ports.sessions.update(sessionId, (stored) => {
+// A native turn whose evidence or bookkeeping could not finish reopens for the next turn end or recovery. A host that
+// told the turn's answer among its tool notes, not at its end, leaves it to the turn's record.
+const settleTurn = (ports, sessionId, opened, reopen = false, recordedAnswer = '') => ports.sessions.update(sessionId, (stored) => {
   const current = sessionOf(stored);
-  if (!sameTurn(current, opened) || current.settling !== opened.settling) return undefined;
-  const settled = settledSession(current);
+  if (!ownsSettlement(current, opened)) return undefined;
+  const settled = { ...settledSession(current), ...(recordedAnswer && { answer: answerTextOf(recordedAnswer) }) };
   return reopen ? { ...settled, open: true, waiting: opened.waiting } : settled;
 });
 
-async function closeTurn({ sessions, clock }, sessionId, turnId, expected) {
+async function closeTurn({ sessions, clock }, sessionId, turnId, expected, closing) {
   let opened = null;
   await sessions.update(sessionId, (stored) => {
     if (expected && !sameTurn(sessionOf(stored), expected)) return undefined;
-    const result = closedTurn(sessionOf(stored), turnId, clock.now());
+    const result = closedTurn(sessionOf(stored), turnId, clock.now(), closing);
     opened = result.opened && { ...result.opened, settling: result.next.settling };
     return result.next;
   });
@@ -110,7 +114,8 @@ async function snapshotIfReadable(project, projectDir, base) {
 
 // A range captured on one account must never be sent to a later turn's model route.
 function canJoinRange(range, model) {
-  if (!range) return true;
+  // Work without a binding can accumulate evidence but cannot join a bound range or reach a model.
+  if (!range || (!range.model && !model)) return true;
   return Boolean(model?.configDigest && model.selection && model.configDigest === range.model?.configDigest
     && JSON.stringify(model.selection) === JSON.stringify(range.model.selection));
 }
@@ -119,6 +124,15 @@ const rangeInEpoch = (pending, sessionId, epoch) => {
   const range = rangeOf(pending, sessionId);
   return range?.sessionEpoch === epoch ? range : undefined;
 };
+
+// A re-judge reserves its revision under this same lock. Keep the check and the write together across stores.
+function updateCandidateForTurn({ candidates, sessions }, sessionId, opened, mutate) {
+  return sessions.withCandidate(sessionId, async () => {
+    const current = await sessions.read(sessionId);
+    if (current.sessionEpoch !== opened.sessionEpoch || current.rejudgeRevision !== opened.rejudgeRevision) return undefined;
+    return candidates.update(mutate);
+  });
+}
 
 /**
  * A work turn joins the session's range, with the work tree its checks ran on: its diff against the commit the range
@@ -138,8 +152,7 @@ async function rememberWorkTurn({ candidates, owner, clock, project, sessions, m
   // A detached observer's parent is a hook process, while the open turn carries the native owner.
   const pid = (confirmTurnCompletion ? opened.pid : null) ?? owner.current();
   const context = { base, project: snapshot, projectDir: projectDir ?? null, model, sessionEpoch: opened.sessionEpoch, pid, source, now: clock.now() };
-  if ((await sessions.read(sessionId)).sessionEpoch !== opened.sessionEpoch) return false;
-  return Boolean(await candidates.update((latest) => {
+  return Boolean(await updateCandidateForTurn({ candidates, sessions }, sessionId, opened, (latest) => {
     const current = rangeOf(latest, sessionId);
     const sameEpoch = rangeInEpoch(latest, sessionId, opened.sessionEpoch);
     // Only replace a different epoch if it was already present before the snapshot.
@@ -155,19 +168,24 @@ async function rememberWorkTurn({ candidates, owner, clock, project, sessions, m
 // a retry and changes nothing. The re-judge marks the session settling while it writes, like a first turn end, so a
 // correction that arrives meanwhile waits for it.
 async function rejudgeWorkTurn(ports, sessionId, turnId, { answer, model, projectDir, recordOf }) {
-  let session = null;
-  await ports.sessions.update(sessionId, (stored) => {
+  const session = await ports.sessions.withCandidate(sessionId, () => ports.sessions.update(sessionId, (stored) => {
     const current = sessionOf(stored);
     if (current.open || current.isCommand || current.turnId !== turnId) return undefined;
-    session = { ...current, settling: ports.clock.now() };
-    return session;
-  });
+    // The clock bounds waits. The revision fences re-judges that start in the same tick.
+    return { ...current, settling: ports.clock.now(), rejudgeRevision: (current.rejudgeRevision ?? 0) + 1 };
+  }));
   if (!session) return;
   try {
     const record = await recordOf(session);
     const finished = { ...record, answer: String(answer || record.answer || '').trim() };
+    // Save the observed answer before touching the candidate. Clearing settling may fail independently.
+    if (finished.answer) await ports.sessions.update(sessionId, (stored) => {
+      const current = sessionOf(stored);
+      if (!ownsSettlement(current, session)) return undefined;
+      return { ...current, answer: answerTextOf(finished.answer) };
+    });
     const isWork = await rememberWorkTurn(ports, sessionId, session, { record: finished, model, projectDir, source: OBSERVED });
-    if (!isWork) await ports.candidates.update((pending) => rangeInEpoch(pending, sessionId, session.sessionEpoch)
+    if (!isWork) await updateCandidateForTurn(ports, sessionId, session, (pending) => rangeInEpoch(pending, sessionId, session.sessionEpoch)
       ? withoutWorkTurn(pending, sessionId, session.turn, session) : undefined);
   } finally {
     await settleTurn(ports, sessionId, session);
@@ -223,8 +241,20 @@ async function recordTurn(ports, sessionId, opened, { reason, answer, model, pro
   return { turn: opened.turn, record: finished, reports: queued.map(({ report }) => report), strategies, isDistillable, controls, failure };
 }
 
-export async function turnEnded(ports, { sessionId, turnId, reason, answer = '', model = null, projectDir, recordOf = null, source = OBSERVED, expectedTurn }) {
-  const opened = await closeTurn(ports, sessionId, turnId, expectedTurn);
+export async function turnEnded(ports, { sessionId, turnId, reason, answer = '', model = null, projectDir, recordOf = null, source = OBSERVED, expectedTurn, discardUndeliveredRecall, retrySettlement }) {
+  const prior = retrySettlement?.pending;
+  if (prior) {
+    await settleTurn(ports, sessionId, prior.closed, prior.reopen);
+    if (!prior.reopen) {
+      // The work was already saved. Only finish closing and wake its outbox.
+      await scheduleDueDistillation(ports, [TASKS.DRAIN]);
+      retrySettlement.pending = null;
+      return null;
+    }
+    expectedTurn = prior.closed;
+  }
+  const opened = await closeTurn(ports, sessionId, turnId, expectedTurn, { answer: answerTextOf(answer), discardUndeliveredRecall });
+  if (retrySettlement) retrySettlement.pending = null;
   if (!opened) {
     if (ports.confirmTurnCompletion || !(turnId && recordOf && source === OBSERVED)) return null;
     await rejudgeWorkTurn(ports, sessionId, turnId, { answer, model, projectDir, recordOf });
@@ -248,7 +278,16 @@ export async function turnEnded(ports, { sessionId, turnId, reason, answer = '',
     if (!processingComplete) throw error;
     cleanupFailure = error;
   } finally {
-    await settleTurn(ports, sessionId, opened, ports.confirmTurnCompletion && !processingComplete);
+    const reopen = ports.confirmTurnCompletion && !processingComplete;
+    try {
+      await settleTurn(ports, sessionId, opened, reopen, ended?.record.answer);
+    } catch (error) {
+      if (retrySettlement && ports.confirmTurnCompletion) {
+        const { turn, turnId, sessionEpoch, settling, waiting, rejudgeRevision } = opened;
+        retrySettlement.pending = { closed: { turn, turnId, sessionEpoch, settling, waiting, rejudgeRevision }, reopen };
+      }
+      throw error;
+    }
   }
   if (!ended) {
     if (cleanupFailure) throw cleanupFailure;
