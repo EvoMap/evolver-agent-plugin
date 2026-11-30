@@ -10,6 +10,7 @@ import { sessionEnded } from '../../lib/app/session-end.js';
 import { TASKS } from '../../lib/app/ports.js';
 import { draftSourcesOf } from '../../lib/distill.js';
 import { turnEnded } from '../../lib/app/turn-end.js';
+import { gateOf } from '../../lib/distill/gate.js';
 import { BLOCKED_ROUTE_TTL_MS, EPISODE_QUIET_MS, IDLE_DISTILL_MS, RETRY_BASE_MS, UNDISTILLED_LEFTOVER_TTL_MS, nextDueAt } from '../../lib/distill/range.js';
 import { ASSET, memoryPorts } from './memory-ports.js';
 import { DRAFTED, IR, changeTurn, fixTurn, modelAnswering, turnOf } from './work-turns.js';
@@ -281,6 +282,14 @@ test('the gate decides without a model call whether a session\'s work is distill
       await turnOf(ports, 's1', { steps: [['fail', 'npm test']] });
     }, ['below_threshold'], 0],
     ['one turn with no check', (ports) => turnOf(ports, 's1', { steps: [['edit', '/proj/doc.md']] }), ['below_threshold'], 0],
+    ['a failure that passed again with no edit, then unchecked edits', async (ports) => {
+      await turnOf(ports, 's1', { steps: [['fail', 'npm test']] }); await turnOf(ports, 's1', { steps: [['pass', 'npm test']] });
+      await turnOf(ports, 's1', { steps: [['edit', '/proj/a.md']] });
+    }, ['below_threshold'], 0],
+    ['three work turns whose only check, kept under older rules, was cut', async (ports) => {
+      await turnOf(ports, 's1', { steps: [['edit', '/proj/a.md']] }); await turnOf(ports, 's1', { steps: [['edit', '/proj/b.md']] });
+      await turnOf(ports, 's1', { steps: [['pass', `npm test -- ${'x'.repeat(1000)}`]] });
+    }, ['drafted'], 1],
     ['only reading and answering', (ports) => turnOf(ports, 's1', { prompt: 'explain the retry policy', steps: [['run', 'cat lib/redis.js']] }), [], 0],
   ];
   for (const [name, work, statuses, modelCalls] of rows) {
@@ -290,8 +299,12 @@ test('the gate decides without a model call whether a session\'s work is distill
     assert.deepEqual((await endedAndDistilled(made)).map(({ status }) => status), statuses, name);
     assert.equal(calls, modelCalls, name);
     const traces = distills(made.requests).map(({ body }) => body.execution.trace.length > 0);
-    if (name.includes('no check') || name.includes('unchecked')) assert.deepEqual(traces, traces.map(() => false), `${name}: experience goes without a trace`);
+    if (name.includes('no check') || name.includes('unchecked') || name.includes('cut')) {
+      assert.deepEqual(traces, traces.map(() => false), `${name}: experience goes without a trace`);
+      assert.ok(distills(made.requests).every(({ body }) => body.publish === false), `${name}: experience is never published`);
+    }
   }
+  assert.equal(gateOf([], { needsAmount: false }).passed, false, 'asking waives the amount, never the work');
   const made = await threeTurnSession({ model: modelAnswering(IR) });
   made.advance(IDLE_DISTILL_MS);
   assert.deepEqual((await distillDue(made.ports)).map(({ status }) => status), ['drafted']);
