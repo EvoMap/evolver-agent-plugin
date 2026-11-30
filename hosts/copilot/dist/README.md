@@ -17,6 +17,24 @@ loading this bundle, select a different profile or remove this extension's bundl
 preferences, verified work and drafts in `$COPILOT_HOME/evolver`, outside the bundle. Removing the bundle
 leaves that state available.
 
+### Marketplace trial on Copilot CLI 1.0.117
+
+The Copilot CLI marketplace points to `dist/copilot` on the `release` branch. Installing through it requires a
+release bundle containing the marketplace extension layout.
+
+If switching from a profile install, remove only `extensions/evolver` inside that Copilot profile before starting
+Copilot. Keep the profile's `evolver` data directory to retain preferences, verified work, and drafts.
+
+```powershell
+copilot plugin marketplace add EvoMap/evolver-agent-plugin
+copilot plugin install evolver-plugin@evomap
+$copilotHome = if ($env:COPILOT_HOME) { $env:COPILOT_HOME } else { Join-Path $env:USERPROFILE '.copilot' }
+$bundle = Join-Path $copilotHome 'installed-plugins/evomap/evolver-plugin'
+copilot --experimental
+```
+
+After approving the extension, check for Evolver in the Plugin section of `/extensions manage`.
+
 On first use, Copilot asks whether Evolver can register hooks. Review the request and allow hook registration
 to enable recall and verification.
 
