@@ -272,6 +272,15 @@ test('the gate decides without a model call whether a session\'s work is distill
       ['note', { kind: 'shell', command: 'python -m pytest testing/test_rewrite.py -q 2>&1 | tail -3', exit: 0, output: '115 passed, 1 skipped in 1.99s' }],
     ] }), ['drafted'], 1],
     ['an error left unfixed', (ports) => turnOf(ports, 's1', { steps: [['fail', 'npm test'], ['edit', '/proj/a.js'], ['fail', 'npm test']] }), ['below_threshold'], 0],
+    ['three work turns with no check', async (ports) => { for (const index of [1, 2, 3]) await turnOf(ports, 's1', { steps: [['edit', `/proj/doc${index}.md`]] }); }, ['drafted'], 1],
+    ['three work turns, the last unchecked', async (ports) => {
+      await changeTurn(ports, 's1', 1); await changeTurn(ports, 's1', 2); await turnOf(ports, 's1', { steps: [['edit', '/proj/notes.md']] });
+    }, ['drafted'], 1],
+    ['three work turns ending on an unfixed error', async (ports) => {
+      await turnOf(ports, 's1', { steps: [['edit', '/proj/a.md']] }); await turnOf(ports, 's1', { steps: [['edit', '/proj/b.md']] });
+      await turnOf(ports, 's1', { steps: [['fail', 'npm test']] });
+    }, ['below_threshold'], 0],
+    ['one turn with no check', (ports) => turnOf(ports, 's1', { steps: [['edit', '/proj/doc.md']] }), ['below_threshold'], 0],
     ['only reading and answering', (ports) => turnOf(ports, 's1', { prompt: 'explain the retry policy', steps: [['run', 'cat lib/redis.js']] }), [], 0],
   ];
   for (const [name, work, statuses, modelCalls] of rows) {
@@ -280,6 +289,8 @@ test('the gate decides without a model call whether a session\'s work is distill
     await work(made.ports);
     assert.deepEqual((await endedAndDistilled(made)).map(({ status }) => status), statuses, name);
     assert.equal(calls, modelCalls, name);
+    const traces = distills(made.requests).map(({ body }) => body.execution.trace.length > 0);
+    if (name.includes('no check') || name.includes('unchecked')) assert.deepEqual(traces, traces.map(() => false), `${name}: experience goes without a trace`);
   }
   const made = await threeTurnSession({ model: modelAnswering(IR) });
   made.advance(IDLE_DISTILL_MS);
