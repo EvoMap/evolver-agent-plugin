@@ -176,6 +176,18 @@ test('a scratch index keeps a same-size tracked edit with the index timestamp', 
   assert.equal(statSync(index).mtimeMs, indexTime);
 });
 
+test('a tree is snapshotted within a project only when it is a worktree of the same repository', async (t) => {
+  const dir = repo(t);
+  const worktree = `${dir}-wt`;
+  t.after(() => rmSync(worktree, { recursive: true, force: true }));
+  git(dir, 'worktree', 'add', '-q', worktree, '-b', 'feat');
+  writeFileSync(join(worktree, 'a.js'), 'export const a = 2;\n');
+  const other = repo(t);
+  const snapshots = projectSnapshotOf();
+  assert.match((await snapshots.snapshot(worktree, { within: dir })).diff, /export const a = 2/);
+  assert.equal(await snapshots.snapshot(other, { within: dir }), null);
+});
+
 test('a folder outside any git repository, or one before its first commit, has no snapshot', async (t) => {
   const plain = mkdtempSync(join(tmpdir(), 'evolver-plain-'));
   t.after(() => rmSync(plain, { recursive: true, force: true }));

@@ -228,7 +228,8 @@ test('a turn whose last check ran in another worktree snapshots that tree, not t
   const made = memoryPorts({ distillAnswer: DRAFTED, project: PROJECT });
   await turnOf(made.ports, 's1', { steps: [['edit', '/proj-wt/a.js'], ['pass', 'cd /proj-wt && npm test 2>&1 | tail -3']] });
   await turnOf(made.ports, 's1', { steps: [['edit', '/proj/b.js'], ['pass', 'npm test']] });
-  assert.deepEqual(made.snapshotDirs, ['/proj-wt', '/proj']);
+  await turnOf(made.ports, 's1', { steps: [['edit', '/proj wt/c.js'], ['pass', 'cd "/proj wt" && npm test']] });
+  assert.deepEqual(made.snapshotDirs, ['/proj-wt', '/proj', '/proj wt']);
 });
 
 test('a diff is left out as too large when it would push the request past the Proxy\'s 256 KiB, and as secret when a saved one holds a credential', async () => {
