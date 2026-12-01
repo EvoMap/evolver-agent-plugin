@@ -37,6 +37,16 @@ test('a check of unknown result is a plain command in the record and supplies no
   assert.match(irPromptOf({ record: body.record, kind: 'change' }), /\nR4 check \(passed, no exit code\): npm test\n/);
 });
 
+test('a check cut to the length limit, now or in a range kept under older rules, supplies no trace row', () => {
+  const longCheck = `cd /proj && python3 - <<'EOF'\np='src/a.js'\n${'s = s.replace("x", "y")\n'.repeat(60)}EOF\nnpm test`;
+  const keptCut = { turn: 1, prompt: 'Fix the client', answer: 'Fixed.', at: 1,
+    steps: [{ kind: 'check', command: longCheck.slice(0, 1000), exit: 0, failed: false }] };
+  for (const range of [rangeOf([{ checks: [{ command: longCheck, exit: 0, failed: false }, { command: 'npm test', exit: 0, failed: false }] }]),
+    { turns: [keptCut, ...rangeOf([{ checks: [{ command: 'npm test', exit: 0, failed: false }] }]).turns], source: 'observed' }]) {
+    assert.deepEqual(bodyOf(range).execution.trace, [{ command: 'npm test', exit: 0, source: 'observed' }]);
+  }
+});
+
 test('the kind a session defaults to is decided from its record alone', () => {
   const check = (failed) => ({ kind: 'check', command: 'npm test', exit: failed ? 1 : 0, failed });
   const edit = (path) => ({ kind: 'edit', path });
