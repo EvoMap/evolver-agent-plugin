@@ -10,6 +10,7 @@ import { sessionEnded } from '../../lib/app/session-end.js';
 import { TASKS } from '../../lib/app/ports.js';
 import { draftSourcesOf } from '../../lib/distill.js';
 import { turnEnded } from '../../lib/app/turn-end.js';
+import { gateOf } from '../../lib/distill/gate.js';
 import { BLOCKED_ROUTE_TTL_MS, EPISODE_QUIET_MS, IDLE_DISTILL_MS, RETRY_BASE_MS, UNDISTILLED_LEFTOVER_TTL_MS, nextDueAt } from '../../lib/distill/range.js';
 import { ASSET, memoryPorts } from './memory-ports.js';
 import { DRAFTED, IR, changeTurn, fixTurn, modelAnswering, turnOf } from './work-turns.js';
@@ -223,6 +224,28 @@ test('the range\'s diff is taken from the commit its first work turn began on, s
   assert.deepEqual(made.snapshotBases, ['a'.repeat(40), 'a'.repeat(40)]);
 });
 
+test('a turn whose last check ran in another worktree snapshots that tree, not the session\'s directory', async () => {
+  const made = memoryPorts({ distillAnswer: DRAFTED, project: PROJECT });
+  await turnOf(made.ports, 's1', { steps: [['edit', '/proj-wt/a.js'], ['pass', 'cd /proj-wt && npm test 2>&1 | tail -3']] });
+  await turnOf(made.ports, 's1', { steps: [['edit', '/proj/b.js'], ['pass', 'npm test']] });
+  await turnOf(made.ports, 's1', { steps: [['edit', '/proj wt/c.js'], ['pass', 'cd "/proj wt" && npm test']] });
+  await turnOf(made.ports, 's1', { steps: [['edit', '/proj wt/d.js'], ['pass', 'cd /proj\\ wt && npm test']] });
+  await turnOf(made.ports, 's1', { steps: [['edit', 'C:\\proj-wt\\e.js'], ['pass', 'cd /d C:\\proj-wt && npm test']] });
+  await turnOf(made.ports, 's1', { steps: [['edit', 'C:\\proj wt\\f.js'], ['pass', 'cd "C:\\proj wt" && npm test']] });
+  assert.deepEqual(made.snapshotDirs, ['/proj-wt', '/proj', '/proj wt', '/proj wt', 'C:\\proj-wt', 'C:\\proj wt']);
+});
+
+test('a turn whose last check ran in a worktree that cannot be read records no tree, never the session\'s', async () => {
+  const made = memoryPorts({ distillAnswer: DRAFTED, project: PROJECT });
+  made.ports.project.snapshot = async (dir, { within } = {}) => {
+    if (dir !== '/gone-wt') return PROJECT;
+    if (within) return { diff_omitted: 'unavailable' };
+    throw new Error('not reached');
+  };
+  await turnOf(made.ports, 's1', { steps: [['edit', '/gone-wt/a.js'], ['pass', 'cd /gone-wt && npm test']] });
+  assert.deepEqual((await made.ports.candidates.read()).s1.project, { diff_omitted: 'unavailable' });
+});
+
 test('a diff is left out as too large when it would push the request past the Proxy\'s 256 KiB, and as secret when a saved one holds a credential', async () => {
   const rows = [
     ['too large', 'x'.repeat(256 * 1024 - 100), 'too_large'],
@@ -272,6 +295,23 @@ test('the gate decides without a model call whether a session\'s work is distill
       ['note', { kind: 'shell', command: 'python -m pytest testing/test_rewrite.py -q 2>&1 | tail -3', exit: 0, output: '115 passed, 1 skipped in 1.99s' }],
     ] }), ['drafted'], 1],
     ['an error left unfixed', (ports) => turnOf(ports, 's1', { steps: [['fail', 'npm test'], ['edit', '/proj/a.js'], ['fail', 'npm test']] }), ['below_threshold'], 0],
+    ['three work turns with no check', async (ports) => { for (const index of [1, 2, 3]) await turnOf(ports, 's1', { steps: [['edit', `/proj/doc${index}.md`]] }); }, ['drafted'], 1],
+    ['three work turns, the last unchecked', async (ports) => {
+      await changeTurn(ports, 's1', 1); await changeTurn(ports, 's1', 2); await turnOf(ports, 's1', { steps: [['edit', '/proj/notes.md']] });
+    }, ['drafted'], 1],
+    ['three work turns ending on an unfixed error', async (ports) => {
+      await turnOf(ports, 's1', { steps: [['edit', '/proj/a.md']] }); await turnOf(ports, 's1', { steps: [['edit', '/proj/b.md']] });
+      await turnOf(ports, 's1', { steps: [['fail', 'npm test']] });
+    }, ['below_threshold'], 0],
+    ['one turn with no check', (ports) => turnOf(ports, 's1', { steps: [['edit', '/proj/doc.md']] }), ['below_threshold'], 0],
+    ['a failure that passed again with no edit, then unchecked edits', async (ports) => {
+      await turnOf(ports, 's1', { steps: [['fail', 'npm test']] }); await turnOf(ports, 's1', { steps: [['pass', 'npm test']] });
+      await turnOf(ports, 's1', { steps: [['edit', '/proj/a.md']] });
+    }, ['below_threshold'], 0],
+    ['three work turns whose only check, kept under older rules, was cut', async (ports) => {
+      await turnOf(ports, 's1', { steps: [['edit', '/proj/a.md']] }); await turnOf(ports, 's1', { steps: [['edit', '/proj/b.md']] });
+      await turnOf(ports, 's1', { steps: [['pass', `npm test -- ${'x'.repeat(1000)}`]] });
+    }, ['drafted'], 1],
     ['only reading and answering', (ports) => turnOf(ports, 's1', { prompt: 'explain the retry policy', steps: [['run', 'cat lib/redis.js']] }), [], 0],
   ];
   for (const [name, work, statuses, modelCalls] of rows) {
@@ -280,7 +320,13 @@ test('the gate decides without a model call whether a session\'s work is distill
     await work(made.ports);
     assert.deepEqual((await endedAndDistilled(made)).map(({ status }) => status), statuses, name);
     assert.equal(calls, modelCalls, name);
+    const traces = distills(made.requests).map(({ body }) => body.execution.trace.length > 0);
+    if (name.includes('no check') || name.includes('unchecked') || name.includes('cut')) {
+      assert.deepEqual(traces, traces.map(() => false), `${name}: experience goes without a trace`);
+      assert.ok(distills(made.requests).every(({ body }) => body.publish === false), `${name}: experience is never published`);
+    }
   }
+  assert.equal(gateOf([], { needsAmount: false }).passed, false, 'asking waives the amount, never the work');
   const made = await threeTurnSession({ model: modelAnswering(IR) });
   made.advance(IDLE_DISTILL_MS);
   assert.deepEqual((await distillDue(made.ports)).map(({ status }) => status), ['drafted']);

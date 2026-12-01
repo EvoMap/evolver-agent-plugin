@@ -45,6 +45,21 @@ const fixture = (options = {}) => fakeProxy({
   assets: [], recipes: [{ ...RECIPE, title: marker }], stepAssets: RECIPE_STEPS, ...options,
 });
 
+test('Gemini forwards its recall budget to the Proxy for search and Recipe steps', async (t) => {
+  const proxy = await fixture();
+  const { invoke } = setup(t, proxy);
+  await invoke('BeforeAgent', 1, { prompt: PROMPT });
+  const reply = await invoke('BeforeModel', 2, { llm_request: requestOf(['user', PROMPT]) });
+  assert.ok(reply.hookSpecificOutput?.llm_request.messages[0].content.includes(marker));
+
+  const requests = proxy.requests;
+  assert.deepEqual(requests.map(({ path }) => path).sort(), ['/asset/fetch', '/asset/fetch', '/recipe/search']);
+  assert.ok(requests.some(({ body }) => body.asset_ids?.length > 0));
+  const budget = requests[0].body.timeout_ms;
+  assert.ok(Number.isInteger(budget) && budget >= 500 && budget <= 6_000, `unexpected Hub budget: ${budget}`);
+  assert.ok(requests.every(({ body }) => body.timeout_ms === budget));
+});
+
 test('Gemini injects only into the open prompt and closes duplicate SessionEnd once', async (t) => {
   const proxy = await fixture();
   const { invoke, dir, filename, stateText } = setup(t, proxy);
@@ -95,17 +110,30 @@ test('Gemini injects only into the open prompt and closes duplicate SessionEnd o
 });
 
 test('late recall cannot revive an ended turn, and disabling recall clears a previous prompt', async (t) => {
-  const proxy = await fixture({ delays: { '/recipe/search': 1_000 } });
+  const proxy = await fixture();
   const { invoke, stateText } = setup(t, proxy);
+  const search = Promise.withResolvers();
+  const fetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const response = await fetch(url, options);
+    if (new URL(url).pathname === '/recipe/search') await search.promise;
+    return response;
+  });
   await invoke('SessionStart', 0);
   await invoke('BeforeAgent', 1, { prompt: PROMPT });
   const pending = invoke('BeforeModel', 2, { llm_request: requestOf(['user', PROMPT]) });
-  while (proxy.requests.length === 0) {
-    const waiting = await Promise.race([pending.then(() => false), sleep(20, true)]);
-    assert.ok(waiting, 'the recall must still be pending when the first request reaches the Proxy');
+  try {
+    while (!proxy.requests.some(({ path }) => path === '/recipe/search')) {
+      const waiting = await Promise.race([pending.then(() => false), sleep(20, true)]);
+      assert.ok(waiting, 'the search must still be pending when the session ends');
+    }
+    await invoke('SessionEnd', 3);
+  } finally {
+    search.resolve();
   }
-  await invoke('SessionEnd', 3);
   assert.deepEqual(await pending, {});
+  assert.equal(proxy.requests.some(({ body }) => body.asset_ids?.length > 0), false,
+    'an ended turn must not start fetching Recipe steps');
   assert.equal(JSON.parse(stateText()).recipe, undefined);
   assert.deepEqual(await invoke('BeforeModel', 3, { llm_request: requestOf(['user', PROMPT]) }), {});
 

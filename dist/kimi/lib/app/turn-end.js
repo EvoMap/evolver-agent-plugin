@@ -3,6 +3,7 @@
 
 import { verdictOf } from '../checks.js';
 import { gateOf } from '../distill/gate.js';
+import { DIFF_OMITTED } from '../distill/project-diff.js';
 import { baseFor, rangeOf, withSessionActivity, withWorkTurn, withoutWorkTurn } from '../distill/range.js';
 import { isWorkTurn, workTurnOf } from '../distill/work-turn.js';
 import { answerTextOf } from '../recall.js';
@@ -19,6 +20,7 @@ const SETTLE_POLL_MS = 100;
 // How long, from the moment the last turn began closing, a prompt waits for that turn's end to finish writing, so a
 // correction lands on a work turn that exists.
 const SETTLING_WAIT_MS = 2_000;
+const MAX_REJUDGE_HISTORY = 20;
 
 const sameTurn = (session, expected) => session.turnId === expected.turnId && session.turn === expected.turn && session.sessionEpoch === expected.sessionEpoch;
 const ownsSettlement = (session, expected) => sameTurn(session, expected) && session.settling === expected.settling
@@ -104,12 +106,47 @@ function trialControlsOf(identity, { injected }, sessionId, opened, checks) {
   });
 }
 
-async function snapshotIfReadable(project, projectDir, base) {
+const LEADING_CD = /^\s*cd\s+(?:"(\/[^"$`\\]+)"|'(\/[^']+)'|(\/(?:[^\s;&|'"$`\\]|\\ )+))\s*&&/;
+// cmd's `cd /d C:\repo-wt` and a plain drive path, quoted or not; on Windows a backslash separates the path.
+const LEADING_WINDOWS_CD = /^\s*cd\s+(?:\/d\s+)?(?:"([A-Za-z]:[\\/][^"]*)"|([A-Za-z]:[\\/][^\s;&|"]*))\s*&&/i;
+
+/**
+ * The absolute directory the turn's last check changed to first (`cd /work/repo-wt && npm test`, the path quoted, or
+ * unquoted with its spaces escaped; `cd /d C:\repo-wt && npm test` on Windows), or null when it stayed where it
+ * started or the turn ran none.
+ */
+export function checkTreeOf(record) {
+  const command = record.checks.at(-1)?.command ?? '';
+  const posix = LEADING_CD.exec(command);
+  if (posix) return posix[1] ?? posix[2] ?? posix[3].replaceAll('\\ ', ' ');
+  const windows = LEADING_WINDOWS_CD.exec(command);
+  return windows ? windows[1] ?? windows[2] : null;
+}
+
+async function snapshotIfReadable(project, dir, base, within = null, unreadable = null) {
   try {
-    return await project.snapshot(projectDir, { base: base?.head ?? null });
+    return await project.snapshot(dir, { base: base?.head ?? null, ...(within && { within }) });
   } catch {
-    return null;
+    return unreadable;
   }
+}
+
+const UNREADABLE_TREE = Object.freeze({ diff_omitted: DIFF_OMITTED.UNAVAILABLE });
+
+/**
+ * The work tree the turn's last check saw: the one it changed to, while that is a worktree of the session's own
+ * repository, so a session working in another worktree of its project replays that tree; the session's directory when
+ * the check stayed there or changed to another repository, which is never read. A changed-to tree that cannot be read
+ * (gone, or slower than a turn's end waits) is recorded as unavailable: the session's directory is not the tree the
+ * check saw, and replaying it would verify the wrong files.
+ */
+async function checkedTreeSnapshot(project, record, projectDir, base) {
+  const checked = checkTreeOf(record);
+  if (checked && projectDir && checked !== projectDir) {
+    const elsewhere = await snapshotIfReadable(project, checked, base, projectDir, UNREADABLE_TREE);
+    if (elsewhere) return elsewhere;
+  }
+  return projectDir ? snapshotIfReadable(project, projectDir, base) : null;
 }
 
 // A range captured on one account must never be sent to a later turn's model route.
@@ -125,11 +162,21 @@ const rangeInEpoch = (pending, sessionId, epoch) => {
   return range?.sessionEpoch === epoch ? range : undefined;
 };
 
+function sameCandidateRevision(current, opened) {
+  if (current.rejudgeRevision === opened.rejudgeRevision) return true;
+  const revision = opened.rejudgeRevision ?? 0;
+  const history = current.rejudgeHistory;
+  // A gap means an older writer or the retention limit hid which turn was re-judged.
+  return current.rejudgeRevision > revision && Array.isArray(history)
+    && history.at(-1)?.revision === current.rejudgeRevision && history[0]?.revision <= revision + 1
+    && !history.some((entry) => entry?.turn === opened.turn && entry.revision > revision);
+}
+
 // A re-judge reserves its revision under this same lock. Keep the check and the write together across stores.
 function updateCandidateForTurn({ candidates, sessions }, sessionId, opened, mutate) {
   return sessions.withCandidate(sessionId, async () => {
     const current = await sessions.read(sessionId);
-    if (current.sessionEpoch !== opened.sessionEpoch || current.rejudgeRevision !== opened.rejudgeRevision) return undefined;
+    if (current.sessionEpoch !== opened.sessionEpoch || !sameCandidateRevision(current, opened)) return undefined;
     return candidates.update(mutate);
   });
 }
@@ -147,7 +194,7 @@ async function rememberWorkTurn({ candidates, owner, clock, project, sessions, m
   if (modelForTurn && !canJoinRange(matching, model)) return false;
   const workTurn = workTurnOf({ turn: opened.turn, prompt: opened.prompt, record, answer: record.answer, head: opened.turnHead, now: clock.now() });
   const planned = matching ? baseFor(pending, sessionId, workTurn, opened) : workTurn.head ?? null;
-  const snapshot = projectDir ? await snapshotIfReadable(project, projectDir, planned) : null;
+  const snapshot = await checkedTreeSnapshot(project, record, projectDir, planned);
   const base = planned ?? (snapshot?.head ? { root: snapshot.root, head: snapshot.head } : null);
   // A detached observer's parent is a hook process, while the open turn carries the native owner.
   const pid = (confirmTurnCompletion ? opened.pid : null) ?? owner.current();
@@ -172,7 +219,13 @@ async function rejudgeWorkTurn(ports, sessionId, turnId, { answer, model, projec
     const current = sessionOf(stored);
     if (current.open || current.isCommand || current.turnId !== turnId) return undefined;
     // The clock bounds waits. The revision fences re-judges that start in the same tick.
-    return { ...current, settling: ports.clock.now(), rejudgeRevision: (current.rejudgeRevision ?? 0) + 1 };
+    const revision = (current.rejudgeRevision ?? 0) + 1;
+    const prior = Array.isArray(current.rejudgeHistory) ? current.rejudgeHistory : [];
+    const history = prior.at(-1)?.revision === revision - 1 ? prior.slice(1 - MAX_REJUDGE_HISTORY) : [];
+    return {
+      ...current, settling: ports.clock.now(), rejudgeRevision: revision,
+      rejudgeHistory: [...history, { turn: current.turn, revision }],
+    };
   }));
   if (!session) return;
   try {

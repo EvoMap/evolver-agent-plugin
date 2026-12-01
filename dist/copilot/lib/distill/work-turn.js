@@ -29,15 +29,21 @@ function derivedStepsOf(record) {
 
 const clipped = (text, max) => withoutSecrets(String(text ?? '')).slice(0, max);
 
+/** Whether a check's command reaches the length a work turn keeps, so the command kept is cut, or may be. */
+export const isCutCommand = (command) => withoutSecrets(String(command ?? '')).length >= COMMAND_MAX_CHARS;
+
+// A check cut to the limit keeps no verdict, whether cut now or in a range kept under older rules: a cut command is no
+// command anyone can rerun or read safely (a heredoc loses its quote), so it is neither evidence nor a trace row.
 function redactedStep(step) {
   if (step.kind === 'edit') return { kind: 'edit', path: withoutSecrets(step.path) };
   if (step.kind === 'command') return { kind: 'command', command: clipped(step.command, COMMAND_MAX_CHARS) };
   const { command, exit, failed, output } = step;
+  const whole = !isCutCommand(command);
   return {
     kind: 'check',
     command: clipped(command, COMMAND_MAX_CHARS),
-    exit: Number.isInteger(exit) ? exit : null,
-    failed: typeof failed === 'boolean' ? failed : null,
+    exit: whole && Number.isInteger(exit) ? exit : null,
+    failed: whole && typeof failed === 'boolean' ? failed : null,
     ...(output && { output: outputTailOf(withoutSecrets(output)) }),
   };
 }

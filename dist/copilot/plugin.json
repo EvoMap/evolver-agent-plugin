@@ -1,8 +1,9 @@
 {
   "name": "evolver-plugin",
   "description": "Evolver for GitHub Copilot CLI: recall guidance, record verified work, and prepare private drafts.",
-  "version": "1.0.18",
+  "version": "1.0.19",
   "author": { "name": "EvoMap" },
   "repository": "https://github.com/EvoMap/evolver-agent-plugin",
-  "license": "MIT"
+  "license": "MIT",
+  "extensions": "extensions"
 }

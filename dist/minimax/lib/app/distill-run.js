@@ -3,7 +3,7 @@
 
 import { draftSourcesOf, withConfirmedDraft, withDraft, withoutCorrectedDraft } from '../distill.js';
 import { corpusEntryOf, withCorpusEntry } from '../distill/corpus.js';
-import { gateDetailOf, gateOf } from '../distill/gate.js';
+import { GATE_TIERS, gateDetailOf, gateOf } from '../distill/gate.js';
 import { irProblemOf, irReplyOf } from '../distill/ir.js';
 import { irPromptOf } from '../distill/ir-prompt.js';
 import { defaultKindOf } from '../distill/kinds.js';
@@ -21,11 +21,13 @@ const WATCH_MS = 1_000;
 
 /**
  * What one distillation of `range` reads: the gate's verdict (the person asking for it, `explicit`, waives the amount
- * of work), the record fitted to the Proxy's limit, the record's default kind and the prompt the model gets.
+ * of work), the record fitted to the Proxy's limit, the record's default kind and the prompt the model gets. Work the
+ * gate let through on experience alone goes with no trace: an earlier passing check proves nothing about how it ended.
  */
 export function distillationOf(range, { explicit = false, focus = '' } = {}) {
   const gate = gateOf(range.turns, { needsAmount: !explicit });
-  const session = sessionRecordOf(range);
+  const record = sessionRecordOf(range);
+  const session = gate.tier === GATE_TIERS.EXPERIENTIAL ? { ...record, trace: [] } : record;
   const kind = defaultKindOf(session.turns);
   return { gate, session, kind, prompt: irPromptOf({ record: session.record, kind, focus }) };
 }

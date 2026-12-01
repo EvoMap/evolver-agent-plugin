@@ -10,10 +10,13 @@ const nativePassingCheck = JSON.parse(readFileSync(new URL('fixtures/node-spec-p
 
 test('test, build, lint and type-check runs are verifications; other commands are not', () => {
   for (const command of ['npm test', 'pnpm run build', 'yarn lint', 'node --test test/*.test.js', 'npx vitest run', 'go test ./...',
-    'cargo clippy', 'npx -p typescript tsc -p .', 'make', 'claude plugin validate .', 'cd app && npm run typecheck']) {
+    'cargo clippy', 'npx -p typescript tsc -p .', 'make', 'claude plugin validate .', 'cd app && npm run typecheck',
+    'corepack pnpm verify', 'pnpm -C web test', 'pnpm --filter web lint', 'npm run -s check:no-comments', 'npm run format:check:new',
+    'pnpm vitest run', 'python manage.py test', 'npx playwright test']) {
     assert.equal(isVerificationCommand(command), true, command);
   }
-  for (const command of ['ls -la', 'git status', 'cat package.json', 'npm install', 'echo test']) {
+  for (const command of ['ls -la', 'git status', 'cat package.json', 'npm install', 'echo test', 'npm run dev', 'pnpm add vitest',
+    'npm run prettest', 'bash scripts/check.sh']) {
     assert.equal(isVerificationCommand(command), false, command);
   }
 });

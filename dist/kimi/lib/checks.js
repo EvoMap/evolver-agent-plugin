@@ -76,7 +76,7 @@ export function checkEvidenceOf(checks) {
 }
 
 // A failed assertion can name a deprecated status as its expectation, while the endpoint returned a different code.
-const HTTP_STATUS_ASSERTION = /\bexpected[ \t]+status(?:[ \t]+code)?[ \t:=]+[1-5]\d{2}\b[ \t,]+(?:but[ \t]+)?(?:got|received)[ \t:=]+(?:status(?:[ \t]+code)?[ \t:=]+)?([1-5]\d{2})\b/gi;
+const HTTP_STATUS_ASSERTION = /\bexpected[ \t]+status(?:[ \t]+code)?[ \t:=]+[1-5]\d{2}\b(?:[ \t]+(?:not[ \t]+found|gone))?[ \t,]+(?:but[ \t]+)?(?:got|received)[ \t:=]+(?:status(?:[ \t]+code)?[ \t:=]+|http\/[\d.]+[ \t]+)?([1-5]\d{2})\b/gi;
 
 const STALE_SIGNALS = [
   ['http_404_410', /\bHTTP\/[\d.]+\s+(?:404|410)\b|\b(?:404\s+Not\s+Found|410\s+Gone)\b|\bstatus(?:\s+code)?[\s:=]+(?:404|410)\b/i],

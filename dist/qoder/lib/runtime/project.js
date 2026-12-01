@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 EvoMap
 
-import { copyFile, mkdtemp, rm, stat, utimes } from 'node:fs/promises';
+import { copyFile, mkdtemp, realpath, rm, stat, utimes } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { diffFieldsOf } from '../distill/project-diff.js';
+import { DIFF_OMITTED, diffFieldsOf } from '../distill/project-diff.js';
 import { runProcess } from './process/spawn.js';
 
 // A turn's end waits for this at most; a diff that takes longer is left out.
@@ -30,6 +30,30 @@ async function locationOf(dir, options, base) {
   const out = await git(['rev-parse', '--show-toplevel', '--git-path', 'index', '--verify', revision], { ...options, cwd: dir });
   const [root, index, head] = out?.split('\n') ?? [];
   return head ? { root, index: path.resolve(dir, index), head } : null;
+}
+
+const UNREADABLE = Object.freeze({ kind: 'unreadable' });
+// What git prints when it ran and found no repository; any other failure (an unsafe owner, a permission) says nothing.
+const NOT_A_REPOSITORY = /not a git repository/i;
+const NOT_GIT = Object.freeze({ kind: 'not_git' });
+
+/**
+ * Which repository `dir` belongs to: `{ kind: 'repository', path }`, `not_git` when git ran there and said it found
+ * none, or `unreadable` when that could not be told (the folder is gone or unreadable, git refused it or did not
+ * finish in time).
+ */
+async function repositoryOf(dir, options) {
+  if (!(await stat(dir).then((entry) => entry.isDirectory(), () => false))) return UNREADABLE;
+  const result = await runProcess('git', ['rev-parse', '--git-common-dir'], { ...options, cwd: dir }).catch(() => null);
+  if (result?.code === 0) return { kind: 'repository', path: await realpath(path.resolve(dir, result.stdout.trim())) };
+  return Number.isInteger(result?.code) && NOT_A_REPOSITORY.test(result.stderr ?? '') ? NOT_GIT : UNREADABLE;
+}
+
+/** `null` when `dir` may be read as a tree of `within`'s repository, else the snapshot to record instead. */
+async function outsideRepositoryOf(dir, within, options) {
+  const [mine, theirs] = await Promise.all([repositoryOf(dir, options), repositoryOf(within, options)]);
+  if (mine.kind === 'unreadable' || theirs.kind === 'unreadable') return { snapshot: { diff_omitted: DIFF_OMITTED.UNAVAILABLE } };
+  return mine.kind === 'repository' && theirs.kind === 'repository' && mine.path === theirs.path ? null : { snapshot: null };
 }
 
 // Untracked files join the diff as intent-to-add entries of a scratch copy of the index, so the diff shows them as
@@ -59,15 +83,22 @@ const gitOptionsOf = (env) => ({ env: { ...env, GIT_OPTIONAL_LOCKS: '0', GIT_TER
  * untracked files included) to `head` gives the files the last turn's checks ran on. `head` is `base`, the commit the
  * range began on, so changes committed meanwhile are in the diff; HEAD when none is given or `base` is gone. A tree
  * that cannot be rebuilt that way is only `{ diff_omitted }`, the reason (see `diffFieldsOf`), with no root or head
- * that anyone could replay it from. Null outside a git repository or before its first commit. `head(dir)` is
- * `{ root, head }` of HEAD now, null outside a repository.
+ * that anyone could replay it from. Null outside a git repository or before its first commit. With `within`, null
+ * only when `dir` is known to be no tree of `within`'s repository (a plain folder, another clone or repository;
+ * another worktree of the project is the same one), and `{ diff_omitted: 'unavailable' }` when that cannot be told
+ * (`dir` or `within` gone or unreadable, git too slow), so a caller never mistakes a tree it could not read for one
+ * it may replace. `head(dir)` is `{ root, head }` of HEAD now,
+ * null outside a repository.
  */
 export function projectSnapshotOf(env = process.env) {
   return {
-    async snapshot(dir, { base = null } = {}) {
+    async snapshot(dir, { base = null, within = null } = {}) {
+      // The repository check has its own deadline, so it never eats into the snapshot's.
+      const outside = within ? await outsideRepositoryOf(dir, within, gitOptionsOf(env)) : null;
+      if (outside) return outside.snapshot;
       const options = gitOptionsOf(env);
       const location = (base && await locationOf(dir, options, base).catch(() => null)) || await locationOf(dir, options).catch(() => null);
-      if (!location) return null;
+      if (!location) return within ? { diff_omitted: DIFF_OMITTED.UNAVAILABLE } : null;
       const diff = await workTreeDiff(location, options).catch(() => null);
       const fields = diffFieldsOf(diff);
       return fields.diff === undefined ? fields : { root: location.root, head: location.head, ...fields };

@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { EVENTS } from '../../agent/events.js';
+import { recallRequestOf } from '../../app/recall-request.js';
 import { promptTextOf, recallStrategy, taskTextOf } from '../../recall.js';
 import { waitBudgetOf } from '../../runtime/budget.js';
 import { clientOf } from '../../runtime/client.js';
@@ -92,11 +93,13 @@ export async function recallOnlyReply({ profile, hostEvent, payload, env, starte
 
   const task = taskTextOf(request.prompt);
   const { count, openedAt, waitMs } = admission;
+  const ownsAttempt = (current) => matches(current) && current.at === openedAt && current.requestHash === requestHash
+    && current.recallAttempt?.count === count;
   const client = clientOf({ agent: profile.name, releaseFile: stores.agentRelease });
-  const fetchProxy = proxyFetchOf(env, { closeConnection: true, clientHeaders: client.headers });
+  const proxy = { request: proxyFetchOf(env, { closeConnection: true, clientHeaders: client.headers }) };
+  const { request: fetchProxy, signal, cancel } = recallRequestOf(proxy, { hubTimeoutMs: waitMs });
   const deadline = AbortSignal.timeout(Math.ceil(waitMs));
-  const finished = new AbortController();
-  const signal = AbortSignal.any([deadline, finished.signal]);
+  deadline.addEventListener('abort', cancel, { once: true, signal });
   const recipeCutoff = delay(Math.max(0, waitMs - 300), null, { ref: false, signal }).catch(() => null);
   let unavailable = false;
   let retry = true;
@@ -104,7 +107,14 @@ export async function recallOnlyReply({ profile, hostEvent, payload, env, starte
   let saved;
   try {
     const match = await recallStrategy(async (method, path, body) => {
-      const result = await fetchProxy(method, path, body, { signal });
+      try {
+        // Recipe search can finish after a new prompt or SessionEnd invalidated this attempt.
+        if (!ownsAttempt(await sessions.read(sessionId))) cancel();
+      } catch {
+        unavailable = true;
+        return { ok: false };
+      }
+      const result = await fetchProxy(method, path, body);
       unavailable ||= !result.ok;
       return result;
     }, promptTextOf(request.prompt), {
@@ -116,10 +126,9 @@ export async function recallOnlyReply({ profile, hostEvent, payload, env, starte
     if (!deadline.aborted) recipe = match.text;
     retry = !recipe && (deadline.aborted || unavailable);
   } finally {
-    finished.abort();
+    cancel();
     saved = await update((current) => {
-      if (!matches(current) || current.at !== openedAt || current.requestHash !== requestHash
-        || current.recallAttempt?.count !== count) return undefined;
+      if (!ownsAttempt(current)) return undefined;
       const { recallAttempt, ...bound } = current;
       // Release a failed attempt without releasing its binding to the original model request.
       return retry ? { ...bound, recallAttempt: { count } } : { ...bound, ...(recipe && { recipe }) };

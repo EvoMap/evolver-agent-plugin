@@ -333,7 +333,7 @@ const defaultClosing = (assetId) => `Apply it where it fits. Evolver reports how
 
 // `onWithheld({ asset_id, withheld_id })` hears of a trial Gene the Proxy held back from this recall to measure it
 // against, and of the withholding's id its control is reported under.
-export async function recallStrategy(proxyFetch, text, { context = null, projectDir = null, listedIds = new Set(), minSimilarity = DEFAULT_MIN_SIMILARITY, onTrace = (_trace) => {}, onWithheld = (_withheld) => {}, closingOf = defaultClosing, recipeCutoff = null } = {}) {
+export async function recallStrategy(proxyFetch, text, { context = null, projectDir = null, listedIds = new Set(), minSimilarity = DEFAULT_MIN_SIMILARITY, onTrace = (_trace) => {}, onWithheld = null, closingOf = defaultClosing, recipeCutoff = null } = {}) {
   if (text.length < MIN_PROMPT_CHARS) {
     onTrace({ outcome: 'short' });
     return EMPTY_MATCH;
@@ -343,9 +343,13 @@ export async function recallStrategy(proxyFetch, text, { context = null, project
   // `recipeCutoff`, so a slow Recipe search never costs the turn the strategy it would have had without Recipes.
   const sent = withinProxyLimit(context);
   const recipe = recalledRecipe(proxyFetch, text, { context: sent, listedIds, closingOf });
-  const recalled = await proxyData(proxyFetch, textRecallOf(text, sent, projectDir));
+  const textLookup = proxyData(proxyFetch, textRecallOf(text, sent, projectDir));
+  // If no caller records trial controls, a complete Recipe at cutoff can stand on its own.
+  const recalled = await (recipeCutoff && !onWithheld
+    ? Promise.race([textLookup, recipeCutoff.then(() => recipe).then((chain) => chain?.match ? null : textLookup)])
+    : textLookup);
   const withheld = withheldOf(recalled);
-  if (withheld) await onWithheld(withheld);
+  if (withheld) await onWithheld?.(withheld);
   const single = recalled ? singleStrategyOf(recalled, { listedIds, minSimilarity, closingOf }) : null;
   const chain = await (single?.match ? recipeBy(recipe, recipeCutoff) : recipe);
   if (chain?.match) {

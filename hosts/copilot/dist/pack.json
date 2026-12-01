@@ -3,6 +3,7 @@
   "root": {
     "plugin.json": "hosts/copilot/dist/plugin.json",
     "extension.mjs": "hosts/copilot/dist/root/extension.mjs",
+    "extensions/evolver/extension.mjs": "hosts/copilot/dist/marketplace/extension.mjs",
     "README.md": "hosts/copilot/dist/README.md",
     "LICENSE": "LICENSE"
   }
