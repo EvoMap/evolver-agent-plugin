@@ -192,6 +192,9 @@ test('a tree is snapshotted within a project only when it is a worktree of the s
   rmSync(worktree, { recursive: true, force: true });
   assert.deepEqual(await snapshots.snapshot(worktree, { within: dir }), { diff_omitted: 'unavailable' });
   assert.deepEqual(await snapshots.snapshot(other, { within: worktree }), { diff_omitted: 'unavailable' }, 'an unreadable session tree decides nothing');
+  const future = repo(t);
+  writeFileSync(join(future, '.git', 'config'), '[core]\n\trepositoryformatversion = 99\n', { flag: 'a' });
+  assert.deepEqual(await snapshots.snapshot(future, { within: dir }), { diff_omitted: 'unavailable' }, 'git failing for another reason is no answer');
 });
 
 test('a folder outside any git repository, or one before its first commit, has no snapshot', async (t) => {
