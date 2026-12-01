@@ -4,5 +4,6 @@
   "version": "1.0.0",
   "author": { "name": "EvoMap" },
   "repository": "https://github.com/EvoMap/evolver-agent-plugin",
-  "license": "MIT"
+  "license": "MIT",
+  "extensions": "extensions"
 }
