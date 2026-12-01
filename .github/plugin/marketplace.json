@@ -1,0 +1,16 @@
+{
+  "name": "evomap",
+  "owner": { "name": "EvoMap" },
+  "plugins": [
+    {
+      "name": "evolver-plugin",
+      "description": "Evolver for GitHub Copilot CLI: recall guidance, record verified work, and prepare private drafts.",
+      "source": {
+        "source": "github",
+        "repo": "EvoMap/evolver-agent-plugin",
+        "path": "dist/copilot",
+        "ref": "release"
+      }
+    }
+  ]
+}
