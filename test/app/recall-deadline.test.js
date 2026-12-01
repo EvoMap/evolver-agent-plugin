@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { promptSubmitted } from '../../lib/app/prompt.js';
+import { promptSubmitted, recallForToolResult, takeWaitingStrategy } from '../../lib/app/prompt.js';
 import { recallRequestOf } from '../../lib/app/recall-request.js';
-import { PROMPT, RECIPE, RECIPE_STEPS, memoryPorts } from './memory-ports.js';
+import { turnEnded } from '../../lib/app/turn-end.js';
+import { fileStoresOf } from '../../lib/runtime/store/file-stores.js';
+import { ASSET, PROMPT, RECIPE, RECIPE_STEPS, memoryPorts } from './memory-ports.js';
 
 function harness(options) {
-  const { ports } = memoryPorts(options);
+  const { ports, advance } = memoryPorts(options);
   const timers = [], requests = [];
   ports.clock.sleep = (ms, signal) => new Promise((resolve) => {
     timers.push({ ms, signal, resolve });
@@ -17,7 +22,15 @@ function harness(options) {
     requests.push({ path, body, signal, timeoutMs });
     return request(method, path, body);
   };
-  return { ports, timers, requests };
+  return { ports, timers, requests, advance };
+}
+
+async function fileHarness(t, options) {
+  const dir = await mkdtemp(join(tmpdir(), 'evolver-recall-epoch-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const fixture = harness(options);
+  fixture.ports.sessions = fileStoresOf({ dir, agent: 'recall-test' }).sessions;
+  return fixture;
 }
 
 test('finished recall cancels its timers without aborting completed HTTP requests', async () => {
@@ -28,6 +41,147 @@ test('finished recall cancels its timers without aborting completed HTTP request
   assert.ok(timers.every(({ signal }) => signal.aborted));
   assert.equal(requests.length, 2);
   assert.ok(requests.every(({ signal }) => !signal.aborted));
+});
+
+for (const disruption of ['interrupt', 'supersede', 'slow project lookup']) {
+  test(`a synchronous recall cannot book an obsolete turn after ${disruption}`, async () => {
+    const { ports } = harness();
+    const original = ports.proxy.request;
+    const entered = Promise.withResolvers();
+    const response = Promise.withResolvers();
+    const projectHead = Promise.withResolvers();
+    const projectStarted = Promise.withResolvers();
+    let first = true;
+    ports.project = { head: () => {
+      projectStarted.resolve();
+      return projectHead.promise;
+    } };
+    ports.proxy.request = async (...args) => {
+      if (args[1] !== '/asset/fetch') return original(...args);
+      if (!first) return { ok: true, data: { assets: [] } };
+      first = false;
+      entered.resolve();
+      await response.promise;
+      return original(...args);
+    };
+    const prompt = (turnId, projectDir) => promptSubmitted(ports, { sessionId: 's', turnId, prompt: PROMPT, projectDir, waitMs: 5_000 });
+    const started = prompt('first', disruption === 'slow project lookup' ? '/fixture' : undefined);
+    await entered.promise;
+    if (disruption === 'slow project lookup') {
+      await projectStarted.promise;
+      response.resolve();
+      await new Promise(setImmediate);
+    }
+    if (disruption === 'supersede') await prompt('second');
+    else await turnEnded(ports, { sessionId: 's', turnId: 'first', reason: 'aborted' });
+    response.resolve();
+    projectHead.resolve(null);
+    assert.equal((await started).injection, '');
+    assert.deepEqual((await ports.sessions.read('s')).injected, {});
+  });
+}
+
+const DELIVERY_MODES = [
+  ['blocking prompt', {}],
+  ['late display and join', { waitMs: 0, keepLate: true }],
+  ['waiting tool result', { holdForToolResult: true }],
+  ['scheduled background recall', null],
+];
+
+for (const [mode, delivery] of DELIVERY_MODES) {
+  test(`a ${mode} cannot deliver recall from a replaced session with the same turn number`, { timeout: 10_000 }, async (t) => {
+    const { ports, requests, advance } = await fileHarness(t);
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const proxy = ports.proxy.request;
+    let recalledAssets;
+    ports.proxy.request = async (...args) => {
+      if (args[1] !== '/asset/fetch') return proxy(...args);
+      entered.resolve();
+      await release.promise;
+      const response = await proxy(...args);
+      recalledAssets = response.data.assets;
+      return { ...response, data: { ...response.data, trial_withheld: { asset_id: 'sha256:' + 'b'.repeat(64), withheld_id: 'old-trial' } } };
+    };
+
+    const oldPrompt = { sessionId: 's', turnId: 'old', prompt: PROMPT, waitMs: 5_000 };
+    let scheduled;
+    if (!delivery) {
+      ports.settings = { recall: false };
+      const { turn, sessionEpoch } = await promptSubmitted(ports, oldPrompt);
+      scheduled = { sessionId: oldPrompt.sessionId, turn, sessionEpoch };
+    }
+    const pending = delivery ? promptSubmitted(ports, { ...oldPrompt, ...delivery }) : recallForToolResult(ports, scheduled);
+    const replacement = { ...oldPrompt, turnId: 'new', prompt: 'Review the replacement report.' };
+    let state;
+    try {
+      await entered.promise;
+      const previous = await ports.sessions.read('s');
+      await ports.sessions.update('s', () => ({}));
+      advance(1);
+      ports.settings = { recall: false };
+      await promptSubmitted(ports, replacement);
+      state = await ports.sessions.read('s');
+      assert.equal(state.turn, previous.turn);
+      assert.notEqual(state.sessionEpoch, previous.sessionEpoch);
+      assert.equal(state.open, true);
+    } finally {
+      release.resolve();
+    }
+
+    const result = await pending;
+    if (delivery) assert.equal(result.injection, '');
+    if (delivery?.keepLate) {
+      const late = await result.late;
+      assert.match(late.text, /Evolution Memory/);
+      assert.equal(await late.show(), false);
+      assert.equal(await late.join(), false);
+    }
+    assert.ok(recalledAssets?.length > 0);
+    if (scheduled) await recallForToolResult(ports, scheduled);
+    assert.equal(await takeWaitingStrategy(ports, { sessionId: 's', turnId: 'new' }), '');
+    assert.equal(requests.filter(({ path }) => path === '/asset/fetch').length, 1);
+    assert.deepEqual(await ports.sessions.read('s'), state);
+  });
+}
+
+test('a tool-result callback cannot take a replacement epoch strategy when the host reuses its turn ID', { timeout: 10_000 }, async (t) => {
+  const second = {
+    ...ASSET, asset_id: 'sha256:' + 'c'.repeat(64), short_title: 'Replacement report strategy',
+    signals_match: ['replacement report'],
+  };
+  const { ports, advance } = await fileHarness(t, { assets: [ASSET, second] });
+  const target = { sessionId: 's', turnId: 'reused-id' };
+  const hold = { ...target, waitMs: 5_000, holdForToolResult: true };
+  const old = await promptSubmitted(ports, { ...hold, prompt: PROMPT });
+  const enteringUpdate = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const sessions = ports.sessions;
+  const pending = takeWaitingStrategy({
+    ...ports,
+    sessions: {
+      ...sessions,
+      async update(...args) {
+        enteringUpdate.resolve();
+        await release.promise;
+        return sessions.update(...args);
+      },
+    },
+  }, target);
+  try {
+    await enteringUpdate.promise;
+    await sessions.update('s', () => ({}));
+    advance(1);
+    const replacement = await promptSubmitted(ports, { ...hold, prompt: 'Review the replacement report.' });
+    assert.equal(replacement.turn, old.turn);
+    assert.notEqual(replacement.sessionEpoch, old.sessionEpoch);
+  } finally {
+    release.resolve();
+  }
+  assert.equal(await pending, '');
+  assert.match(await takeWaitingStrategy(ports, target), /Replacement report strategy/);
+  assert.equal(await takeWaitingStrategy(ports, target), '');
+  assert.deepEqual(Object.keys((await sessions.read('s')).injected), [second.asset_id]);
 });
 
 test('a recall that misses the hook deadline aborts only its outstanding work', async () => {

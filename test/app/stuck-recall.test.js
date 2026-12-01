@@ -32,6 +32,7 @@ test('a failed check recalls for what it printed, with the task and language as 
   assert.match(strategy, /^\[Evolution Memory\] Fix flaky Redis connection retries[\s\S]*Apply them where they fit\.$/);
   assert.deepEqual(stuckFetches(requests).at(-1).body, {
     text: 'changed: maxRetriesPerRequest | AssertionError: expected 3 to equal null | files: redis.js',
+    local_limit: 3,
     context: { task: PROMPT, trigger: 'check_failed', language: ['JavaScript'] },
     timeout_ms: 5_000,
     signals: ['AssertionError', 'changed', 'maxretriesperrequest', 'expected', 'equal', 'null', 'files', 'redis.js'],

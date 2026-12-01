@@ -76,6 +76,28 @@ test('a Recipe missing a required step, or not kept by the Hub, gives way to the
   assert.deepEqual(unfit.stepFetches(), [], 'a Recipe the Hub judged unfit costs no step fetch');
 });
 
+test('a Recipe with a malformed required step gives way before fetching any steps', async (t) => {
+  for (const [name, step] of [
+    ['missing id', { position: 2, optional: false }],
+    ['blank id', { asset_id: '  ', position: 2 }],
+    ['null row', null],
+  ]) {
+    await t.test(name, async () => {
+      const incomplete = { ...RECIPE, steps: [...RECIPE.steps, step] };
+      const stub = proxy({ recipes: [incomplete] });
+      assert.deepEqual((await recalled(stub.proxyFetch)).ids, ['sha256:gene']);
+      assert.deepEqual(stub.stepFetches(), []);
+    });
+  }
+});
+
+test('a malformed optional step leaves the required steps usable', async () => {
+  const optional = { ...RECIPE, steps: [...RECIPE.steps, { asset_id: ' ', position: 4, optional: true }] };
+  const stub = proxy({ recipes: [optional] });
+  assert.deepEqual((await recalled(stub.proxyFetch)).ids, ['sha256:retry', 'sha256:alert']);
+  assert.deepEqual(stub.stepFetches().map(({ body }) => body.asset_ids), [['sha256:retry', 'sha256:alert', 'sha256:docs']]);
+});
+
 test('an unjudged Recipe answer, as through a Proxy that drops the context, injects no Recipe however its words match', async () => {
   const unjudged = proxy({ judged: false });
   assert.deepEqual((await recalled(unjudged.proxyFetch)).ids, ['sha256:gene']);

@@ -101,6 +101,22 @@ test('an exit-code header decides, a timeout fails, and a run still going waits 
   assert.deepEqual(checksOf(running, bash(RESPONSES_0144['bash.finishedExited'])), [{ command: 'npm test', exit: 1, failed: true }]);
 });
 
+test('workspace verification and Node test-runner flags preserve the Codex check verdict', () => {
+  for (const command of ['corepack pnpm verify', 'node --experimental-test-isolation=none --test --test-reporter=tap',
+    'node --no-warnings --test-reporter tap --test']) {
+    for (const [response, exit, failed] of [
+      [RESPONSES_0144['bash.exitHeaderPassed'], 0, false],
+      [RESPONSES_0144['bash.exitHeaderFailed'], 1, true],
+      [RESPONSES_0144['bash.timedOut'], null, true],
+      ['Done.\n', null, null],
+    ]) assert.deepEqual(checksOf(bash(response, { command })), [{ command, exit, failed }]);
+  }
+  for (const command of ['node --test-reporter=tap script.mjs', 'node script.mjs --test',
+    'node --require --test script.mjs', 'node --print "\'--test\'"', 'gh run watch 123 --exit-status']) {
+    assert.deepEqual(checksOf(bash(RESPONSES_0144['bash.exitHeaderPassed'], { command })), [], command);
+  }
+});
+
 test('a patch a Bash command applies is an edit; beside a check in the same command, the check', () => {
   const patch = RESPONSES_0144['patch.everyHeader'];
   const applying = `apply_patch <<'PATCH'\n${patch}\nPATCH`;
