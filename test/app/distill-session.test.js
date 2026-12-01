@@ -230,7 +230,9 @@ test('a turn whose last check ran in another worktree snapshots that tree, not t
   await turnOf(made.ports, 's1', { steps: [['edit', '/proj/b.js'], ['pass', 'npm test']] });
   await turnOf(made.ports, 's1', { steps: [['edit', '/proj wt/c.js'], ['pass', 'cd "/proj wt" && npm test']] });
   await turnOf(made.ports, 's1', { steps: [['edit', '/proj wt/d.js'], ['pass', 'cd /proj\\ wt && npm test']] });
-  assert.deepEqual(made.snapshotDirs, ['/proj-wt', '/proj', '/proj wt', '/proj wt']);
+  await turnOf(made.ports, 's1', { steps: [['edit', 'C:\\proj-wt\\e.js'], ['pass', 'cd /d C:\\proj-wt && npm test']] });
+  await turnOf(made.ports, 's1', { steps: [['edit', 'C:\\proj wt\\f.js'], ['pass', 'cd "C:\\proj wt" && npm test']] });
+  assert.deepEqual(made.snapshotDirs, ['/proj-wt', '/proj', '/proj wt', '/proj wt', 'C:\\proj-wt', 'C:\\proj wt']);
 });
 
 test('a diff is left out as too large when it would push the request past the Proxy\'s 256 KiB, and as secret when a saved one holds a credential', async () => {
