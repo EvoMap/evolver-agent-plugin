@@ -134,6 +134,36 @@ test('a Recipe still pending at the cutoff gives way to the single strategy that
   assert.deepEqual((await recalled(proxy().proxyFetch, { recipeCutoff: new Promise(() => {}) })).ids, ['sha256:retry', 'sha256:alert'], 'one that lands first still wins');
 });
 
+test('a completed Recipe at the cutoff does not wait for a pending text recall', async () => {
+  const text = Promise.withResolvers();
+  const cutoff = Promise.withResolvers();
+  const { proxyFetch } = proxy();
+  const recall = recalled((method, path, body) => (
+    body?.text ? text.promise : proxyFetch(method, path, body)
+  ), { recipeCutoff: cutoff.promise });
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  await tick();
+  cutoff.resolve();
+  const match = await Promise.race([recall, tick()]);
+  text.resolve({ ok: true, data: { assets: [GENE] } });
+  await recall;
+  assert.deepEqual(match?.ids, ['sha256:retry', 'sha256:alert']);
+});
+
+test('a caller recording trial controls still receives the withholding from text recall', async () => {
+  const text = Promise.withResolvers();
+  const { proxyFetch } = proxy();
+  const controls = [];
+  const withholding = { asset_id: 'sha256:trial', withheld_id: 'trial-1' };
+  const recall = recalled((method, path, body) => (
+    body?.text ? text.promise : proxyFetch(method, path, body)
+  ), { recipeCutoff: Promise.resolve(), onWithheld: (control) => controls.push(control) });
+  await new Promise(setImmediate);
+  text.resolve({ ok: true, data: { assets: [], trial_withheld: withholding } });
+  assert.deepEqual((await recall).ids, ['sha256:retry', 'sha256:alert']);
+  assert.deepEqual(controls, [withholding]);
+});
+
 test('a Proxy without Recipe search still recalls a single strategy', async () => {
   const proxyFetch = async (method, path) => (path === '/recipe/search' ? { ok: false, error: 'HTTP 501' } : { ok: true, data: { assets: [GENE] } });
   assert.deepEqual((await recalled(proxyFetch)).ids, ['sha256:gene']);
