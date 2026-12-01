@@ -235,6 +235,17 @@ test('a turn whose last check ran in another worktree snapshots that tree, not t
   assert.deepEqual(made.snapshotDirs, ['/proj-wt', '/proj', '/proj wt', '/proj wt', 'C:\\proj-wt', 'C:\\proj wt']);
 });
 
+test('a turn whose last check ran in a worktree that cannot be read records no tree, never the session\'s', async () => {
+  const made = memoryPorts({ distillAnswer: DRAFTED, project: PROJECT });
+  made.ports.project.snapshot = async (dir, { within } = {}) => {
+    if (dir !== '/gone-wt') return PROJECT;
+    if (within) return { diff_omitted: 'unavailable' };
+    throw new Error('not reached');
+  };
+  await turnOf(made.ports, 's1', { steps: [['edit', '/gone-wt/a.js'], ['pass', 'cd /gone-wt && npm test']] });
+  assert.deepEqual((await made.ports.candidates.read()).s1.project, { diff_omitted: 'unavailable' });
+});
+
 test('a diff is left out as too large when it would push the request past the Proxy\'s 256 KiB, and as secret when a saved one holds a credential', async () => {
   const rows = [
     ['too large', 'x'.repeat(256 * 1024 - 100), 'too_large'],

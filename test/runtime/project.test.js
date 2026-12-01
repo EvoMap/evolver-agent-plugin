@@ -186,6 +186,8 @@ test('a tree is snapshotted within a project only when it is a worktree of the s
   const snapshots = projectSnapshotOf();
   assert.match((await snapshots.snapshot(worktree, { within: dir })).diff, /export const a = 2/);
   assert.equal(await snapshots.snapshot(other, { within: dir }), null);
+  rmSync(worktree, { recursive: true, force: true });
+  assert.deepEqual(await snapshots.snapshot(worktree, { within: dir }), { diff_omitted: 'unavailable' });
 });
 
 test('a folder outside any git repository, or one before its first commit, has no snapshot', async (t) => {
