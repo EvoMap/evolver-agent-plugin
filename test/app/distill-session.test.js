@@ -224,6 +224,13 @@ test('the range\'s diff is taken from the commit its first work turn began on, s
   assert.deepEqual(made.snapshotBases, ['a'.repeat(40), 'a'.repeat(40)]);
 });
 
+test('a turn whose last check ran in another worktree snapshots that tree, not the session\'s directory', async () => {
+  const made = memoryPorts({ distillAnswer: DRAFTED, project: PROJECT });
+  await turnOf(made.ports, 's1', { steps: [['edit', '/proj-wt/a.js'], ['pass', 'cd /proj-wt && npm test 2>&1 | tail -3']] });
+  await turnOf(made.ports, 's1', { steps: [['edit', '/proj/b.js'], ['pass', 'npm test']] });
+  assert.deepEqual(made.snapshotDirs, ['/proj-wt', '/proj']);
+});
+
 test('a diff is left out as too large when it would push the request past the Proxy\'s 256 KiB, and as secret when a saved one holds a credential', async () => {
   const rows = [
     ['too large', 'x'.repeat(256 * 1024 - 100), 'too_large'],

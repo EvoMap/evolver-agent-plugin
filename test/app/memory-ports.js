@@ -78,6 +78,7 @@ export function memoryPorts({ assets = [ASSET], recipes = [], stepAssets = [], d
   const wakeUps = [];
   const retained = [];
   const snapshotBases = [];
+  const snapshotDirs = [];
   let time = now;
   const ports = {
     identity: { agent: 'testagent', label: 'Test Agent' },
@@ -145,7 +146,7 @@ export function memoryPorts({ assets = [ASSET], recipes = [], stepAssets = [], d
     model,
     owner: { current: () => owner, self: () => 7, isGone: (pid) => gone.has(pid) },
     project: {
-      snapshot: async (dir, { base = null } = {}) => { snapshotBases.push(base); return project; },
+      snapshot: async (dir, { base = null } = {}) => { snapshotBases.push(base); snapshotDirs.push(dir); return project; },
       head: async () => (heads.length > 0 ? { root: '/proj', head: heads.shift() } : null),
     },
     scheduler: { schedule: (tasks) => scheduled.push(...tasks), wakeAt: (at, tasks) => wakeUps.push({ at, tasks }) },
@@ -159,5 +160,5 @@ export function memoryPorts({ assets = [ASSET], recipes = [], stepAssets = [], d
     cli: { run: async (args, { cwd } = {}) => ({ ok: true, text: `ran ${args.join(' ')}${cwd ? ` in ${cwd}` : ''}` }) },
     signIn: { latest: async () => null, joinOrStart: async () => null, forget: async () => {} },
   };
-  return { ports, requests, queued, scheduled, wakeUps, retained, sessions, snapshotBases, advance: (ms) => { time += ms; } };
+  return { ports, requests, queued, scheduled, wakeUps, retained, sessions, snapshotBases, snapshotDirs, advance: (ms) => { time += ms; } };
 }
