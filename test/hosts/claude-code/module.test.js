@@ -306,6 +306,7 @@ test('a failed check recalls for its output and hands the strategy to the model 
   const stuckRecall = cc.proxy.requests.find((request) => request.path === '/asset/fetch' && request.body?.context?.trigger === 'check_failed');
   assert.deepEqual(stuckRecall.body, {
     text: 'changed: maxRetriesPerRequest | AssertionError: expected 3 to equal null | files: redis.js',
+    local_limit: 3,
     context: { task: PROMPT, trigger: 'check_failed', language: ['JavaScript'] },
     signals: ['AssertionError', 'changed', 'maxretriesperrequest', 'expected', 'equal', 'null', 'files', 'redis.js'],
     project_dir: cc.project,

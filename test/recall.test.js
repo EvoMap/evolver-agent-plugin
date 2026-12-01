@@ -68,6 +68,28 @@ test('a CJK task of 4000 characters leaves for the Proxy whole within its 16 KiB
   for (const sent of [calls[0].body.context, searches[0].context]) assert.equal(sent.task, task);
 });
 
+test('a task with escaped characters keeps the longest prefix that fits the Proxy byte budget', async () => {
+  const task = taskTextOf('Recover the old binary before releasing authority. ' + '\u0001'.repeat(3999));
+  const { proxyFetch, calls, searches } = stubProxy({ assets: [] });
+  await recallStrategy(proxyFetch, 'verify installer rollback', { context: { task, trigger: 'turn_start' } });
+  const fitted = calls[0].body.context;
+  assert.ok(fitted.task.startsWith('Recover the old binary'));
+  assert.ok(task.startsWith(fitted.task) && fitted.task.length < task.length);
+  const size = (context) => Buffer.byteLength(JSON.stringify(context));
+  assert.ok(size(fitted) <= 16_384);
+  assert.ok(size({ ...fitted, task: task.slice(0, fitted.task.length + 1) }) > 16_384);
+  assert.deepEqual(searches[0].context, fitted);
+});
+
+test('an oversized context with no usable budget falls back to the plain text lookup', async () => {
+  const { proxyFetch, calls, searches } = stubProxy({ assets: [] });
+  await recallStrategy(proxyFetch, 'verify installer rollback', {
+    context: { task: 'Fix the rollback', title: '界'.repeat(7000), trigger: 'turn_start' },
+  });
+  assert.equal(calls[0].body.context, undefined);
+  assert.deepEqual(searches, []);
+});
+
 test('recent turns over the Proxy limit go oldest first, a prompt with its answer, and the task stays whole', async () => {
   const { proxyFetch, calls, searches } = stubProxy({ assets: [] });
   const task = taskTextOf('上传失败后重试'.repeat(600));
@@ -123,7 +145,7 @@ test('one call recalls by text and injects that asset\'s strategy alone', async 
   const { ids, text } = await recallStrategy(proxyFetch, 'add a retry to the uploader');
 
   assert.deepEqual(calls.map((call) => call.path), ['/asset/fetch']);
-  assert.deepEqual(calls[0].body, { text: 'add a retry to the uploader', signals: ['retry', 'uploader'] }, 'no limit: the Hub default applies');
+  assert.deepEqual(calls[0].body, { text: 'add a retry to the uploader', signals: ['retry', 'uploader'], local_limit: 3 }, 'only the local shortlist expands');
   assert.ok(!('asset_ids' in calls[0].body), 'ids would turn the recall back into a lookup');
   assert.deepEqual(ids, ['sha256:abc']);
   assert.match(text, /\[Evolution Memory\] Retry the upload with backoff\. \(EvoMap network\)/);
@@ -328,6 +350,158 @@ test('a strategy too thin to reuse gives way to one that fits', async () => {
   assert.deepEqual(ids, ['sha256:fits']);
   assert.match(text, /^4\. Record it\.$/m);
   assert.doesNotMatch(text, /Try harder/);
+});
+
+test('a compact local Gene carries its conditions and verification in one strategy', async () => {
+  const compact = {
+    ...ASSET,
+    asset_id: 'sha256:compact',
+    similarity: 0.9,
+    signals_match: ['upload retry'],
+    strategy: ['Reproduce the retryable upload failure.', 'Add jittered backoff.'],
+    validation: ['npm test -- uploader.test.js'],
+    recall: { source: 'local' },
+  };
+  const local = { candidates: [compact.asset_id] };
+  const prompt = 'add a retry to the uploader';
+  const picked = await recallStrategy(stubProxy({ assets: [compact, ASSET], local_recall: local }).proxyFetch, prompt);
+  assert.deepEqual(picked.ids, ['sha256:compact']);
+  assert.match(picked.text, /upload retry.*Reproduce the retryable upload failure.*npm test -- uploader\.test\.js/s);
+  const check = 'node --test --test-name-pattern="escape  sequence"';
+  const constrained = { ...compact, preconditions: ['The upload is idempotent.', 'The retry window is bounded.'], validation: [...compact.validation, check] };
+  const withConditions = await recallStrategy(stubProxy({ assets: [constrained], local_recall: local }).proxyFetch, prompt);
+  for (const required of [...constrained.preconditions, ...constrained.validation]) assert.ok(withConditions.text.includes(required), required);
+  const tooLong = { ...constrained, validation: [...constrained.validation, '界'.repeat(1200)] };
+  assert.deepEqual((await recallStrategy(stubProxy({ assets: [tooLong, ASSET], local_recall: local }).proxyFetch, prompt)).ids, [ASSET.asset_id]);
+  for (const rejected of [
+    { ...compact, validation: [' '] },
+    { ...compact, signals_match: [] },
+    { ...compact, strategy: ['Add backoff.'] },
+    { ...compact, recall: { source: 'local', trial: true } },
+    { ...compact, asset_type: 'Capsule' },
+  ]) assert.deepEqual(await recallStrategy(stubProxy({ assets: [rejected], local_recall: local }).proxyFetch, prompt), { ids: [], text: '' });
+  assert.deepEqual(await recallStrategy(stubProxy({ assets: [compact] }).proxyFetch, prompt), { ids: [], text: '' }, 'a raw asset cannot qualify itself');
+});
+
+test('qualified local candidates keep the Proxy order and can cover an already injected result', async () => {
+  const primary = { ...ASSET, similarity: 0.72 };
+  const secondary = { ...ASSET, asset_id: 'sha256:next', similarity: 0.95 };
+  const assets = [secondary, primary];
+  const local_recall = { candidates: [primary.asset_id, secondary.asset_id] };
+  const { proxyFetch } = stubProxy({ assets, local_recall });
+  const prompt = 'add a retry to the uploader';
+  assert.deepEqual((await recallStrategy(proxyFetch, prompt)).ids, [primary.asset_id]);
+  assert.deepEqual((await recallStrategy(proxyFetch, prompt, { listedIds: new Set([primary.asset_id]) })).ids, [secondary.asset_id]);
+  assert.deepEqual((await recallStrategy(proxyFetch, prompt, { minSimilarity: 0.8 })).ids, [secondary.asset_id]);
+});
+
+test('the best-fitting qualified local Gene wins even with a longer strategy', async () => {
+  const longAction = `Preserve the full platform-specific check ${'境'.repeat(112)} before retrying.`;
+  const detailed = { ...ASSET, strategy: [longAction, 'Record the original exit code.', 'Apply the cap.', 'Recheck the stderr marker.'], similarity: 0.84 };
+  const brief = { ...ASSET, asset_id: 'sha256:brief', signals_match: ['upload retry'], strategy: ['Apply the retry cap.', 'Run the focused check.'], similarity: 0.91 };
+  const assets = [brief, detailed];
+  const prompt = 'add a retry to the uploader';
+  const local = (candidates) => stubProxy({ assets, local_recall: { candidates } }).proxyFetch;
+  const match = await recallStrategy(local([detailed.asset_id, brief.asset_id]), prompt);
+  assert.deepEqual(match.ids, [detailed.asset_id]);
+  assert.ok(match.text.includes(longAction), 'no per-step cut for a complete local Gene that fits');
+  assert.match(match.text, /Recheck the stderr marker/);
+  assert.ok(!match.text.includes(brief.strategy[0]));
+  assert.deepEqual((await recallStrategy(local([brief.asset_id, detailed.asset_id]), prompt)).ids, [brief.asset_id]);
+});
+
+test('an over-budget, unsuitable or unsafe local Gene gives way to a complete candidate', async () => {
+  const overBudget = { ...ASSET, asset_id: 'sha256:over', strategy: Array.from({ length: 6 }, (_, index) => `${index}: ${'境'.repeat(200)}`) };
+  const irrelevant = { ...ASSET, asset_id: 'sha256:wrong', similarity: 0.29 };
+  const unsafe = { ...ASSET, asset_id: 'sha256:unsafe', strategy: [...ASSET.strategy.slice(0, 3), 'Use {"token":"fixtureCredential123456"} for the retry.'] };
+  const unsafeTitle = { ...ASSET, asset_id: 'sha256:unsafe-title', short_title: 'Retry Authorization: Bearer fixtureCredential123456' };
+  const brief = { ...ASSET, asset_id: 'sha256:brief', signals_match: ['upload retry'], strategy: ['Cap retries.', 'Run the focused check.'] };
+  const prompt = 'add a retry to the uploader';
+  for (const rejected of [overBudget, irrelevant, unsafe, unsafeTitle]) {
+    const local_recall = { candidates: [rejected.asset_id, brief.asset_id] };
+    const { proxyFetch } = stubProxy({ assets: [rejected, brief], local_recall });
+    const match = await recallStrategy(proxyFetch, prompt);
+    assert.deepEqual(match.ids, [brief.asset_id], rejected.asset_id);
+    assert.doesNotMatch(match.text, /fixtureCredential123456|境|steps omitted/);
+  }
+  const onlyOverBudget = stubProxy({ assets: [overBudget], local_recall: { candidates: [overBudget.asset_id] } });
+  assert.deepEqual(await recallStrategy(onlyOverBudget.proxyFetch, prompt), { ids: [], text: '' });
+});
+
+test('a qualified rollback Gene includes every declared precondition and validation', async () => {
+  const rollback = {
+    asset_id: 'sha256:rollback',
+    asset_type: 'Gene',
+    summary: 'Verify rollback after the candidate fails attestation.',
+    strategy: [
+      'Record the old executable hash and permission bits before staging the replacement.',
+      'Start the controller with the old executable and wait for its readiness marker.',
+      'Stage the candidate and trigger the attestation refusal in the installer fixture.',
+      'Wait for the child to exit and the old executable to report ready after rollback.',
+      'Check the old hash, permission bits and rollback journal before checking authority release.',
+    ],
+    preconditions: ['Use a disposable installer fixture and an independently verified old executable.', 'Keep the transaction journal and lifecycle attestation enabled.'],
+    validation: ['corepack pnpm exec vitest run recovery-controller.test.ts', 'corepack pnpm verify'],
+  };
+  const alternate = { ...ASSET, asset_id: 'sha256:fallback', similarity: 0.65 };
+  const local_recall = { candidates: [rollback.asset_id, alternate.asset_id] };
+  const prompt = 'verify installer rollback after rejecting the replacement attestation';
+  const recall = (asset) => recallStrategy(stubProxy({ assets: [{ ...asset, similarity: 0.9 }, alternate], local_recall }).proxyFetch, prompt);
+  const match = await recall(rollback);
+  assert.deepEqual(match.ids, [rollback.asset_id]);
+  for (const line of [...rollback.preconditions, ...rollback.strategy, ...rollback.validation]) assert.ok(match.text.includes(line), line);
+  const overflow = { ...rollback, preconditions: [...rollback.preconditions, '境'.repeat(1100)] };
+  const unsafe = { ...rollback, validation: [...rollback.validation, 'Read {"token":"fixtureCredential123456"} before the smoke test.'] };
+  for (const rejected of [overflow, unsafe]) assert.deepEqual((await recall(rejected)).ids, [alternate.asset_id]);
+});
+
+test('a local Gene with an incomplete required field yields to a complete method', async (t) => {
+  const primary = {
+    ...ASSET, similarity: 0.95, preconditions: ['The journal belongs to this attempt.'],
+    validation: ['Verify the restored binary hash.'],
+  };
+  const fallback = { ...ASSET, asset_id: 'sha256:complete-fallback', similarity: 0.75 };
+  const prompt = 'add a retry to the uploader';
+  for (const [name, malformed] of [
+    ['missing validation entry alongside a valid check', { validation: [...primary.validation, null] }],
+    ['declared null preconditions', { preconditions: null }],
+    ['blank declared precondition', { preconditions: [...primary.preconditions, ' '] }],
+    ['strategy contains a step the host cannot render', { strategy: [...primary.strategy, { command: 'Check ownership.' }] }],
+    ['invalid trigger among valid ones', { signals_match: ['upload retry', false] }],
+  ]) {
+    await t.test(name, async () => {
+      const assets = [{ ...primary, ...malformed }, fallback];
+      const local_recall = { candidates: assets.map(({ asset_id }) => asset_id) };
+      const match = await recallStrategy(stubProxy({ assets, local_recall }).proxyFetch, prompt);
+      assert.deepEqual(match.ids, [fallback.asset_id]);
+    });
+  }
+  const legacy = { ...ASSET, preconditions: [] };
+  const local_recall = { candidates: [legacy.asset_id] };
+  assert.deepEqual((await recallStrategy(stubProxy({ assets: [legacy], local_recall }).proxyFetch, prompt)).ids, [legacy.asset_id]);
+});
+
+test('only the selected local Gene may carry a short verified case, within the strategy budget', async () => {
+  const evidence = { gene_asset_id: ASSET.asset_id, capsule_asset_id: 'sha256:capsule', summary: 'Recovered from a retryable upload failure.' };
+  const asset = { ...ASSET, similarity: 0.9, recall: { source: 'local', evidence } };
+  const other = { ...ASSET, asset_id: 'sha256:other' };
+  const local = { candidates: [asset.asset_id, other.asset_id], evidence: [evidence, { ...evidence, gene_asset_id: other.asset_id, summary: 'Other case.' }] };
+  const prompt = 'add a retry to the uploader';
+  const picked = await recallStrategy(stubProxy({ assets: [asset, other], local_recall: local }).proxyFetch, prompt);
+  assert.deepEqual(picked.ids, [ASSET.asset_id]);
+  assert.match(picked.text, /Recorded successful case: Recovered from a retryable upload failure\./);
+  assert.doesNotMatch(picked.text, /Other case/);
+  for (const [candidate, diagnostics] of [[asset, undefined], [{ ...asset, recall: { trial: true } }, local]]) {
+    const picked = await recallStrategy(stubProxy({ assets: [candidate], local_recall: diagnostics }).proxyFetch, prompt);
+    assert.doesNotMatch(picked.text, /Recorded successful case/);
+  }
+  const longStrategy = Array.from({ length: 9 }, (_, index) => `${index}: ${'境'.repeat(103)}`);
+  const withLongEvidence = { ...evidence, summary: 'し'.repeat(360) };
+  const longGene = { ...asset, strategy: longStrategy };
+  const withoutEvidence = await recallStrategy(stubProxy({ assets: [longGene], local_recall: { candidates: [longGene.asset_id] } }).proxyFetch, prompt);
+  const withEvidence = await recallStrategy(stubProxy({ assets: [longGene], local_recall: { ...local, evidence: [withLongEvidence] } }).proxyFetch, prompt);
+  assert.deepEqual(withoutEvidence.ids, [asset.asset_id], 'the complete Gene itself still fits');
+  assert.deepEqual(withEvidence, withoutEvidence, 'the case cannot push out more useful steps');
 });
 
 test('a long strategy is injected whole, with no upper bound on its steps', async () => {
