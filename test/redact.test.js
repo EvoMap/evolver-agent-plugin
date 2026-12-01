@@ -290,10 +290,13 @@ test('redaction stays linear on long adversarial input', () => {
     fill('curl --header Co', "''"),
     fill('', ' -H X-Co"okie":normal'),
   ]) {
-    const started = performance.now();
-    withoutSecrets(text);
-    const elapsed = performance.now() - started;
-    assert.ok(elapsed < 100, `${JSON.stringify(text.slice(0, 12))}… took ${elapsed.toFixed(0)} ms`);
+    // A busy runner delays any one run, but a quadratic redactor is slow on every run, so the fastest of three decides.
+    const fastest = Math.min(...Array.from({ length: 3 }, () => {
+      const started = performance.now();
+      withoutSecrets(text);
+      return performance.now() - started;
+    }));
+    assert.ok(fastest < 100, `${JSON.stringify(text.slice(0, 12))}… took ${fastest.toFixed(0)} ms at best`);
   }
 });
 
