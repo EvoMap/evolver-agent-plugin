@@ -224,6 +224,28 @@ test('the range\'s diff is taken from the commit its first work turn began on, s
   assert.deepEqual(made.snapshotBases, ['a'.repeat(40), 'a'.repeat(40)]);
 });
 
+test('a turn whose last check ran in another worktree snapshots that tree, not the session\'s directory', async () => {
+  const made = memoryPorts({ distillAnswer: DRAFTED, project: PROJECT });
+  await turnOf(made.ports, 's1', { steps: [['edit', '/proj-wt/a.js'], ['pass', 'cd /proj-wt && npm test 2>&1 | tail -3']] });
+  await turnOf(made.ports, 's1', { steps: [['edit', '/proj/b.js'], ['pass', 'npm test']] });
+  await turnOf(made.ports, 's1', { steps: [['edit', '/proj wt/c.js'], ['pass', 'cd "/proj wt" && npm test']] });
+  await turnOf(made.ports, 's1', { steps: [['edit', '/proj wt/d.js'], ['pass', 'cd /proj\\ wt && npm test']] });
+  await turnOf(made.ports, 's1', { steps: [['edit', 'C:\\proj-wt\\e.js'], ['pass', 'cd /d C:\\proj-wt && npm test']] });
+  await turnOf(made.ports, 's1', { steps: [['edit', 'C:\\proj wt\\f.js'], ['pass', 'cd "C:\\proj wt" && npm test']] });
+  assert.deepEqual(made.snapshotDirs, ['/proj-wt', '/proj', '/proj wt', '/proj wt', 'C:\\proj-wt', 'C:\\proj wt']);
+});
+
+test('a turn whose last check ran in a worktree that cannot be read records no tree, never the session\'s', async () => {
+  const made = memoryPorts({ distillAnswer: DRAFTED, project: PROJECT });
+  made.ports.project.snapshot = async (dir, { within } = {}) => {
+    if (dir !== '/gone-wt') return PROJECT;
+    if (within) return { diff_omitted: 'unavailable' };
+    throw new Error('not reached');
+  };
+  await turnOf(made.ports, 's1', { steps: [['edit', '/gone-wt/a.js'], ['pass', 'cd /gone-wt && npm test']] });
+  assert.deepEqual((await made.ports.candidates.read()).s1.project, { diff_omitted: 'unavailable' });
+});
+
 test('a diff is left out as too large when it would push the request past the Proxy\'s 256 KiB, and as secret when a saved one holds a credential', async () => {
   const rows = [
     ['too large', 'x'.repeat(256 * 1024 - 100), 'too_large'],
