@@ -235,6 +235,13 @@ test('a turn whose last check ran in another worktree snapshots that tree, not t
   assert.deepEqual(made.snapshotDirs, ['/proj-wt', '/proj', '/proj wt', '/proj wt', 'C:\\proj-wt', 'C:\\proj wt']);
 });
 
+test('a PowerShell check with a single-quoted path snapshots its worktree', async () => {
+  const made = memoryPorts({ distillAnswer: DRAFTED, project: PROJECT });
+  await turnOf(made.ports, 's1', { steps: [['edit', 'C:\\proj wt\\a.js'], ['pass', "cd 'C:\\proj wt' && npm test"]] });
+  await turnOf(made.ports, 's1', { steps: [['edit', "C:\\owner's worktree\\b.js"], ['pass', "cd 'C:\\owner''s worktree' && npm test"]] });
+  assert.deepEqual(made.snapshotDirs, ['C:\\proj wt', "C:\\owner's worktree"]);
+});
+
 test('a turn whose last check ran in a worktree that cannot be read records no tree, never the session\'s', async () => {
   const made = memoryPorts({ distillAnswer: DRAFTED, project: PROJECT });
   made.ports.project.snapshot = async (dir, { within } = {}) => {
