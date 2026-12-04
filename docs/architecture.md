@@ -364,6 +364,14 @@ scripts/               pack.mjs, publish-tag.sh
   one JSON report: the gate's pass rate and why the rest fell below it, the model's answers, each IR's outcome and
   rejection reason, and per IR its references per rule, failure repairs, unknowns, contracts and project notes. A
   change to the prompt, the gate or a limit is compared on it with the version before.
+- **Offline evaluation.** `node scripts/distill-eval.mjs` measures what an extraction prompt draws from the corpus,
+  on sessions that stay fixed: `freeze` copies the corpus into a snapshot with its sha256, `extract` asks a candidate
+  prompt for knowledge points segment by segment (a point whose evidence is not verbatim in the record, or that is
+  project-bound, never reaches a judge), `judge` drops a point that two of three trigger-only answers already cover
+  and has a stronger model score the rest blind, then groups the kept points that state the same fact, `label`
+  writes a sheet for the person's own keep or drop, and `report` prints a run's funnel, or pairs two runs of the same
+  snapshot segment by segment with a 95% bootstrap interval. Snapshots and runs hold the person's sessions and stay
+  on their machine; the default model commands load no settings, plugins or MCP servers.
 
 ## Indexed native sessions and isolated ACP completion
 
