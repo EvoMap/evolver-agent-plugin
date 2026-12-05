@@ -109,6 +109,7 @@ function startedRun(runDir, run) {
 
 async function extractedRow({ entry, index }, { instructions, model }) {
   const row = { index, session_id: entry.session_id };
+  // sessionRecordOf redacts every turn again by today's rules, so the model reads what the plugin itself would send.
   const { record } = sessionRecordOf(rangeOfCorpusEntry(entry));
   const numbered = numberedRecordOf(record);
   let answer;
@@ -167,7 +168,7 @@ function groupsIn(answer, keys) {
 
 async function writeDuplicates(runDir, candidates, judged, judgeModel) {
   const path = files(runDir).duplicates;
-  const keptKeys = judged.filter((row) => isJudged(row) && isKept(row)).map((row) => row.key);
+  const keptKeys = judged.filter(isKept).map((row) => row.key);
   if (existsSync(path) && JSON.stringify(readJson(path).kept_keys) === JSON.stringify(keptKeys)) return;
   const pointOf = new Map(candidates.map(({ key, point }) => [key, point]));
   const groups = keptKeys.length > 1 ? groupsIn(jsonIn(await answerOf(judgeModel, duplicatesPromptOf(keptKeys.map((key) => pointOf.get(key))))), keptKeys) : [];

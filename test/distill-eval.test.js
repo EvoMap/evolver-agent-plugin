@@ -122,6 +122,9 @@ test('the evaluator resumes a failed extraction and keeps a snapshot, a run, lab
   const other = join(dir, 'other');
   await evaluator('extract', single, other, '--prompt', PROMPT, '--model', model('lean'));
   await refused(['report', run, other], /read different snapshots/);
+  const failed = join(dir, 'failed');
+  await evaluator('extract', snapshot, failed, '--prompt', PROMPT, '--model', model('error'));
+  await refused(['report', run, failed], /share no segment both answered/);
   appendFileSync(join(single, 'corpus.json'), ' ');
   await refused(['extract', single, join(dir, 'late'), '--prompt', PROMPT], /no longer matches its manifest/);
 });

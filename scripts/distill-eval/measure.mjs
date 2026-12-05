@@ -38,7 +38,7 @@ export const isJudged = (row) => isVerdict(row?.verdict) && Array.isArray(row.vo
 const meetsKeepRule = (verdict) => verdict.transferable === 2 && verdict.novel >= 1 && verdict.actionable >= 1
   && verdict.correct === 2 && !verdict.leak && !verdict.boilerplate;
 
-export const isKept = (judged) => !isCoarseDropped(judged.votes) && meetsKeepRule(judged.verdict);
+export const isKept = (judged) => isJudged(judged) && !isCoarseDropped(judged.votes) && meetsKeepRule(judged.verdict);
 
 export const latestByKey = (rows, keyOf) => [...new Map(rows.map((row) => [keyOf(row), row])).values()];
 
@@ -124,8 +124,9 @@ export function pairedComparisonOf(left, right) {
   const answered = (run) => new Set(run.extracted.filter((row) => !row.error).map((row) => row.index));
   const leftAnswered = answered(left);
   const shared = [...answered(right)].filter((index) => leftAnswered.has(index)).sort((a, b) => a - b);
+  if (shared.length === 0) throw new Error('the runs share no segment both answered; there is nothing to compare');
   const keptPerSegment = (run) => {
-    const counts = countBy(run.judged.filter((row) => isJudged(row) && isKept(row)).map((row) => row.index));
+    const counts = countBy(run.judged.filter(isKept).map((row) => row.index));
     return shared.map((index) => counts[index] ?? 0);
   };
   const leftKept = keptPerSegment(left);
