@@ -2,7 +2,6 @@
 // Copyright (c) 2026 EvoMap
 
 import { spawn } from 'node:child_process';
-import { tmpdir } from 'node:os';
 
 import { withoutSecrets } from '../lib/redact.js';
 import { endTree } from '../lib/runtime/process/spawn.js';
@@ -39,12 +38,12 @@ function answerTextOf(stdout, command) {
 
 /**
  * The answer of a model `command` that reads the prompt on stdin and prints the answer, or `{ "result": "<answer>" }`
- * as `claude -p --output-format json` does. The command runs headless, so the plugin's own hooks leave it alone, and
- * outside any project, so no project instructions reach it.
+ * as `claude -p --output-format json` does. The command runs headless, so the plugin's own hooks leave it alone, in
+ * `cwd` when given, else where this process runs.
  */
-export function modelAnswer(command, prompt) {
+export function modelAnswer(command, prompt, { cwd } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, { shell: true, cwd: tmpdir(), detached: process.platform !== 'win32', env: { ...process.env, EVOLVER_HEADLESS: '1' }, stdio: ['pipe', 'pipe', 'inherit'] });
+    const child = spawn(command, { shell: true, cwd, detached: process.platform !== 'win32', env: { ...process.env, EVOLVER_HEADLESS: '1' }, stdio: ['pipe', 'pipe', 'inherit'] });
     models.add(child);
     let timedOut = false;
     const timer = setTimeout(() => {

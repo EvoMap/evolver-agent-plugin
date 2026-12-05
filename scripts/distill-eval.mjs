@@ -12,13 +12,15 @@
 //   node scripts/distill-eval.mjs report <run-dir> [<other-run-dir>]
 //
 // A model command reads the prompt on stdin and prints the answer, or `{ "result": "<answer>" }`. The default Claude
-// commands load no settings, plugins, hooks or MCP servers, so nothing but the prompt reaches the model: a trigger-only
-// baseline that a plugin fed memory would not be one. Export gateway or model variables in the shell. Snapshots and runs
+// commands load no settings, plugins, hooks or MCP servers and run outside any project, so nothing but the prompt
+// reaches the model: a trigger-only baseline that a plugin fed memory would not be one. Export gateway or model
+// variables in the shell. A command passed with --model runs where this script runs, so its relative paths hold. Snapshots and runs
 // hold the person's own sessions: keep them on this machine, outside the repository. `extract` and `judge` resume
 // where an earlier run stopped or failed.
 
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -26,18 +28,19 @@ import { rangeOfCorpusEntry } from '../lib/distill/corpus.js';
 import { numberedRecordOf } from '../lib/distill/ir-prompt.js';
 import { sessionRecordOf } from '../lib/distill/record.js';
 import { withoutSecrets } from '../lib/redact.js';
-import { candidatesOf, COARSE_SAMPLES, isCoarseDropped, isKept, isVerbatim, latestByKey, pairedComparisonOf, runSummaryOf } from './distill-eval/measure.mjs';
+import { candidatesOf, COARSE_SAMPLES, isCoarseDropped, isKept, isVerdict, isVerbatim, latestByKey, pairedComparisonOf, runSummaryOf } from './distill-eval/measure.mjs';
 import { baselinePromptOf, coveredPromptOf, duplicatesPromptOf, extractPromptOf, judgePromptOf, jsonIn } from './distill-eval/prompts.mjs';
 import { isStopped, modelAnswer } from './model-answer.mjs';
 
 const ISOLATED_CLAUDE = 'claude -p --output-format json --max-turns 1 --tools "" --strict-mcp-config --setting-sources ""';
-const MODELS = {
+const DEFAULT_MODELS = {
   extract: `${ISOLATED_CLAUDE} --model sonnet`,
   baseline: `${ISOLATED_CLAUDE} --model sonnet`,
   judge: `${ISOLATED_CLAUDE} --model opus`,
 };
+const modelOf = (given, role) => (given ? { command: given } : { command: DEFAULT_MODELS[role], cwd: tmpdir() });
+const answerOf = (model, prompt) => modelAnswer(model.command, prompt, { cwd: model.cwd });
 const DEFAULT_CONCURRENCY = 3;
-const SCORES = ['transferable', 'novel', 'actionable', 'correct'];
 const LABEL_COLUMNS = ['key', 'coarse_dropped', 'judge_keep', 'human_keep', 'surface', 'trigger', 'insight', 'action'];
 
 const sha256Of = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -109,7 +112,7 @@ async function extractedRow({ entry, index }, { instructions, model }) {
   const numbered = numberedRecordOf(sessionRecordOf(rangeOfCorpusEntry(entry)).record);
   let answer;
   try {
-    answer = await modelAnswer(model, extractPromptOf(instructions, numbered));
+    answer = await answerOf(model, extractPromptOf(instructions, numbered));
   } catch (error) {
     return { ...row, error: messageOf(error) };
   }
@@ -125,8 +128,8 @@ async function extract([snapshotDir, runDir], values) {
   const concurrency = countOf(values.concurrency, 'concurrency', DEFAULT_CONCURRENCY);
   const { sha256, corpus } = frozenCorpusOf(snapshotDir);
   const instructions = readFileSync(values.prompt, 'utf8');
-  const model = values.model ?? MODELS.extract;
-  startedRun(runDir, { snapshot_sha256: sha256, prompt_sha256: sha256Of(instructions), prompt: values.prompt, model: withoutSecrets(model) });
+  const model = modelOf(values.model, 'extract');
+  startedRun(runDir, { snapshot_sha256: sha256, prompt_sha256: sha256Of(instructions), prompt: values.prompt, model: withoutSecrets(model.command) });
   const path = files(runDir).extracted;
   const done = new Set(latestByKey(readJsonl(path), (row) => row.index).filter((row) => !row.error).map((row) => row.index));
   const todo = corpus.slice(0, limit).map((entry, index) => ({ entry, index })).filter(({ entry, index }) => !done.has(index) && entry.turns?.length > 0);
@@ -135,19 +138,18 @@ async function extract([snapshotDir, runDir], values) {
   printJson({ segments: rows.length, failed: rows.filter((row) => row.error).length });
 }
 
-const isVerdict = (verdict) => typeof verdict?.keep === 'boolean' && SCORES.every((score) => Number.isInteger(verdict[score]));
-
 async function judgedRow({ key, index, point }, { baselineModel, judgeModel }) {
   try {
     const answers = [];
     const votes = [];
     for (let sample = 0; sample < COARSE_SAMPLES; sample += 1) {
-      const answer = await modelAnswer(baselineModel, baselinePromptOf(point));
-      const covered = jsonIn(await modelAnswer(baselineModel, coveredPromptOf(point, answer)))?.covered;
+      const answer = await answerOf(baselineModel, baselinePromptOf(point));
+      const covered = jsonIn(await answerOf(baselineModel, coveredPromptOf(point, answer)))?.covered;
       answers.push(answer);
-      votes.push(typeof covered === 'boolean' ? covered : null);
+      votes.push(covered);
     }
-    const verdict = jsonIn(await modelAnswer(judgeModel, judgePromptOf(point, answers[0])));
+    if (!votes.every((vote) => typeof vote === 'boolean')) return { key, index, votes: [], verdict: null, error: 'unparsed_vote' };
+    const verdict = jsonIn(await answerOf(judgeModel, judgePromptOf(point, answers[0])));
     if (!isVerdict(verdict)) return { key, index, votes, verdict: null, error: 'unparsed' };
     return { key, index, votes, verdict, baseline: answers[0].slice(0, 600) };
   } catch (error) {
@@ -167,14 +169,14 @@ async function writeDuplicates(runDir, candidates, judged, judgeModel) {
   const keptKeys = judged.filter((row) => row.verdict && isKept(row)).map((row) => row.key);
   if (existsSync(path) && JSON.stringify(readJson(path).kept_keys) === JSON.stringify(keptKeys)) return;
   const pointOf = new Map(candidates.map(({ key, point }) => [key, point]));
-  const groups = keptKeys.length > 1 ? groupsIn(jsonIn(await modelAnswer(judgeModel, duplicatesPromptOf(keptKeys.map((key) => pointOf.get(key))))), keptKeys) : [];
+  const groups = keptKeys.length > 1 ? groupsIn(jsonIn(await answerOf(judgeModel, duplicatesPromptOf(keptKeys.map((key) => pointOf.get(key))))), keptKeys) : [];
   writeFileSync(path, `${JSON.stringify({ kept_keys: keptKeys, groups }, null, 2)}\n`);
 }
 
 async function judge([runDir], values) {
   if (!runDir || !existsSync(files(runDir).run)) throw new Error('Usage: distill-eval.mjs judge <run-dir> (a directory extract wrote)');
   const concurrency = countOf(values.concurrency, 'concurrency', DEFAULT_CONCURRENCY);
-  const models = { baselineModel: values['baseline-model'] ?? MODELS.baseline, judgeModel: values['judge-model'] ?? MODELS.judge };
+  const models = { baselineModel: modelOf(values['baseline-model'], 'baseline'), judgeModel: modelOf(values['judge-model'], 'judge') };
   const candidates = candidatesOf(latestByKey(readJsonl(files(runDir).extracted), (row) => row.index));
   const path = files(runDir).judged;
   const judgedKeys = () => new Set(readJsonl(path).filter((row) => row.verdict).map((row) => row.key));

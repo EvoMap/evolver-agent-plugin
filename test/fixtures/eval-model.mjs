@@ -1,15 +1,19 @@
 // A model command for scripts/distill-eval.mjs: reads the prompt on stdin and answers as `claude -p --output-format json`
 // does. Extraction answers four points per record: one sharp, one project-bound, one with made-up evidence and one a
 // trigger-only answer already covers; `lean` answers only the covered one; `error` reports an error with exit 0, as a
-// rate-limited `claude -p` does.
+// rate-limited `claude -p` does; `novote` answers no vote on coverage. The judge keeps every point, even one its own
+// scores fail; `lax` scores every point less than correct; `wild` scores outside the 0 to 2 scale. It refuses a prompt that still holds the credential the tests plant in a session.
 const mode = process.argv[2];
 const lean = mode === 'lean';
 let prompt = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (chunk) => { prompt += chunk; });
-process.stdin.on('end', () => process.stdout.write(JSON.stringify(mode === 'error'
+process.stdin.on('end', () => {
+  if (prompt.includes('sk-live-')) process.exit(4);
+  process.stdout.write(JSON.stringify(mode === 'error'
   ? { type: 'result', is_error: true, result: 'API Error: 429 rate limited' }
-  : { type: 'result', result: answerTo(prompt) })));
+    : { type: 'result', result: answerTo(prompt) }));
+});
 
 const pointOf = (name, fields) => ({
   scope: 'portable', bound_identifiers: [], surface: 'ioredis', trigger: `${name} trigger`, insight: `${name} insight`,
@@ -29,9 +33,12 @@ function answerTo(text) {
     ] });
   }
   if (text.startsWith('You are a senior engineer.')) return 'Raise the retry limit.';
-  if (text.includes('TRIGGER-ONLY ANSWER:')) return JSON.stringify({ covered: text.includes('OBVIOUS') });
+  if (text.includes('TRIGGER-ONLY ANSWER:')) return mode === 'novote' ? 'maybe' : JSON.stringify({ covered: text.includes('OBVIOUS') });
   if (text.includes('You grade knowledge items')) {
-    return `Verdict: ${JSON.stringify({ transferable: 2, novel: 2, actionable: 2, correct: 2, leak: false, boilerplate: false, keep: true, why: 'sharp' })}`;
+    const novel = text.includes('OBVIOUS') ? 0 : 2;
+    const correct = mode === 'lax' ? 1 : 2;
+    const transferable = mode === 'wild' ? 3 : 2;
+    return `Verdict: ${JSON.stringify({ transferable, novel, actionable: 2, correct, leak: false, boilerplate: false, keep: true, why: 'sharp' })}`;
   }
   if (text.startsWith('Group items')) return JSON.stringify({ groups: [] });
   return 'unexpected prompt';

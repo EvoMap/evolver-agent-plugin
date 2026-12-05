@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -22,6 +22,11 @@ async function evaluator(...args) {
   return JSON.parse(stdout);
 }
 
+async function evaluatorIn(cwd, ...args) {
+  const { stdout } = await promisify(execFile)(process.execPath, [SCRIPT, ...args], { cwd });
+  return JSON.parse(stdout);
+}
+
 const refused = (args, message) => assert.rejects(promisify(execFile)(process.execPath, [SCRIPT, ...args]), (error) => error.code === 1 && message.test(error.stderr), message.source);
 
 async function workspace(t) {
@@ -34,7 +39,9 @@ async function workspace(t) {
   const dir = mkdtempSync(join(tmpdir(), 'evolver-eval-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const corpus = join(dir, 'corpus.json');
-  writeFileSync(corpus, JSON.stringify(await made.ports.corpus.read()));
+  const kept = await made.ports.corpus.read();
+  kept[0].turns[0].prompt += ` API_TOKEN=${['sk-live-', 'Ab3dEf7Gh9Jk2Lm5Np8Qr1St'].join('')}`;
+  writeFileSync(corpus, JSON.stringify(kept));
   return { dir, corpus };
 }
 
@@ -69,7 +76,7 @@ test('the evaluator gates, judges and labels the points a prompt draws from a fr
     'project-bound points and points whose evidence is not in the record never reach the judges; covered points drop at the coarse filter',
   );
   assert.deepEqual([summary.coarse_vs_judge, summary.duplicates, summary.human], [
-    { dropped_but_judge_kept: 2, passed_but_not_novel: 0 },
+    { dropped_but_judge_kept: 0, passed_but_not_novel: 0 },
     { groups: 0, duplicates: 0, rate: 0 },
     { labeled: 2, agree: 2, judge_precision: 1, human_kept: 1 },
   ]);
@@ -89,8 +96,18 @@ test('the evaluator resumes a failed extraction and keeps a snapshot, a run, lab
 
   const run = join(dir, 'run');
   assert.deepEqual(await evaluator('extract', snapshot, run, '--prompt', PROMPT, '--model', model('error')), { segments: 2, failed: 2 }, 'an error the model reports with exit 0 is a failed call, not an answer');
-  assert.deepEqual(await evaluator('extract', snapshot, run, '--prompt', PROMPT, '--model', model()), { segments: 2, failed: 0 });
+  const relativeModel = `"${process.execPath}" ./eval-model.mjs`;
+  assert.deepEqual(await evaluatorIn(dirname(FIXTURE), 'extract', snapshot, run, '--prompt', PROMPT, '--model', relativeModel), { segments: 2, failed: 0 }, 'a model command named on the command line runs where the evaluator runs');
   assert.equal(readFileSync(join(run, 'extract.jsonl'), 'utf8').trim().split('\n').length, 4, 'a resumed run asks again only for the segments that failed');
+  assert.deepEqual(await evaluator('judge', run, '--baseline-model', model('novote'), '--judge-model', model()), { candidates: 4, pending: 4 }, 'a point missing a coverage vote is not judged');
+  assert.deepEqual(await evaluator('judge', run, '--baseline-model', model(), '--judge-model', model('wild')), { candidates: 4, pending: 4 }, 'a verdict scored outside 0 to 2 is not taken');
+  assert.deepEqual(await evaluator('judge', run, '--baseline-model', model(), '--judge-model', model('lax')), { candidates: 4, pending: 0 });
+  const { summary } = await evaluator('report', run);
+  assert.deepEqual(
+    [summary.judged, summary.coarse_dropped, summary.kept, summary.duplicates],
+    [4, 2, 0, { groups: 0, duplicates: 0, rate: null }],
+    'a point whose scores fail the keep rule is dropped, and left out of the duplicate check, whatever the judge answered for keep',
+  );
   writeFileSync(join(dir, 'other.md'), 'another prompt');
   await refused(['extract', snapshot, run, '--prompt', join(dir, 'other.md')], /holds a run of another snapshot or prompt/);
 

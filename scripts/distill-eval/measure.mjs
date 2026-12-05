@@ -22,7 +22,16 @@ export function gateOf(point) {
 
 export const isCoarseDropped = (votes) => votes.filter((vote) => vote === true).length * 2 > COARSE_SAMPLES;
 
-export const isKept = (judged) => !isCoarseDropped(judged.votes) && judged.verdict?.keep === true;
+const SCORES = ['transferable', 'novel', 'actionable', 'correct'];
+
+export const isVerdict = (verdict) => SCORES.every((score) => [0, 1, 2].includes(verdict?.[score]))
+  && typeof verdict.leak === 'boolean' && typeof verdict.boilerplate === 'boolean';
+
+// A judge's own `keep` can disagree with its scores; the rule its prompt states decides.
+const meetsKeepRule = (verdict) => verdict.transferable === 2 && verdict.novel >= 1 && verdict.actionable >= 1
+  && verdict.correct === 2 && !verdict.leak && !verdict.boilerplate;
+
+export const isKept = (judged) => !isCoarseDropped(judged.votes) && meetsKeepRule(judged.verdict);
 
 export const latestByKey = (rows, keyOf) => [...new Map(rows.map((row) => [keyOf(row), row])).values()];
 
@@ -81,7 +90,7 @@ export function runSummaryOf({ extracted, judged, duplicates = null, labels = []
   const judgedByKey = new Map(judged.filter((row) => row.verdict).map((row) => [row.key, row]));
   const scored = [...judgedByKey.values()];
   const passed = scored.filter((row) => !isCoarseDropped(row.votes));
-  const kept = passed.filter((row) => row.verdict.keep === true);
+  const kept = passed.filter((row) => meetsKeepRule(row.verdict));
   return {
     segments: { answered: answered.length, failed: extracted.length - answered.length, producing: answered.filter((row) => (row.points ?? []).length > 0).length },
     sessions: new Set(answered.map((row) => row.session_id)).size,
@@ -95,7 +104,7 @@ export function runSummaryOf({ extracted, judged, duplicates = null, labels = []
     scores: { transferable: mean(passed, 'transferable'), novel: mean(passed, 'novel'), actionable: mean(passed, 'actionable'), correct: mean(passed, 'correct') },
     flags: { leak: passed.filter((row) => row.verdict.leak).length, boilerplate: passed.filter((row) => row.verdict.boilerplate).length, not_correct: passed.filter((row) => row.verdict.correct < 2).length },
     coarse_vs_judge: {
-      dropped_but_judge_kept: scored.filter((row) => isCoarseDropped(row.votes) && row.verdict.keep === true).length,
+      dropped_but_judge_kept: scored.filter((row) => isCoarseDropped(row.votes) && meetsKeepRule(row.verdict)).length,
       passed_but_not_novel: passed.filter((row) => row.verdict.novel === 0).length,
     },
     duplicates: duplicatesOf(duplicates, kept.map((row) => row.key)),
