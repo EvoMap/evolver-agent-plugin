@@ -923,7 +923,7 @@ test('the model may decline, which settles the session\'s work without calling t
 });
 
 test('a failing headless model keeps the work, tries again only after a doubling wait, and three failed tries give it up', async () => {
-  const { ports, advance } = await fixedSession({ model: { complete: async () => { throw new Error('Authentication required'); } } });
+  const { ports, advance } = await fixedSession({ model: { complete: async () => { throw new Error('The model request timed out'); } } });
   await sessionEnded(ports, { sessionId: 's1', projectDir: '/proj' });
   assert.equal((await distillDue(ports))[0].status, 'model_failed');
   advance(RETRY_BASE_MS - 1);

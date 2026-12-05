@@ -50,6 +50,7 @@ function relayEnv(options: PluginOptions): Record<string, string> {
     ...(options.proxy_port ? { EVOMAP_PROXY_PORT: String(options.proxy_port) } : {}),
     ...(options.recall_enabled === false ? { EVOLVER_RECALL: 'off' } : {}),
     ...(options.auto_distill === false ? { EVOLVER_AUTO_DISTILL: 'off' } : {}),
+    ...(typeof options.distill_fallback_models === 'string' && options.distill_fallback_models.trim() ? { EVOLVER_DISTILL_FALLBACK_MODELS: options.distill_fallback_models.trim() } : {}),
   }
 }
 

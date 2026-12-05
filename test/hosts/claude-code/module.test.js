@@ -53,7 +53,7 @@ function streamOf(child) {
 }
 
 /** A Claude Code session over the packed module: `call(event, input, ran)` raises a hook as the engine does. */
-async function session(t, { options = { node_path: process.execPath }, spawnOf, delays, assets, late } = {}) {
+async function session(t, { options = { node_path: process.execPath }, spawnOf, delays, assets, late, complete } = {}) {
   const proxy = await fakeProxy({ distillAnswer: DRAFTED, delays, ...(assets && { assets }) });
   const project = realpathSync(mkdtempSync(join(tmpdir(), 'evolver-claude-code-project-')));
   mkdirSync(join(project, 'lib'));
@@ -96,7 +96,7 @@ async function session(t, { options = { node_path: process.execPath }, spawnOf, 
     },
     model: { complete: async (request) => {
       seen.completions.push(request);
-      return { isAnswered: true, text: JSON.stringify(IR), usage: { input_tokens: 900, output_tokens: 120 } };
+      return complete ? complete(request) : { isAnswered: true, text: JSON.stringify(IR), usage: { input_tokens: 900, output_tokens: 120 } };
     } },
     command: { register: async (spec) => { seen.commands.push(spec); } },
     prompt: { submit: async ({ text }) => { seen.submitted.push(text); } },
@@ -182,6 +182,35 @@ test('the relay\'s distillation runs on the session\'s own model through the mod
   assert.match(cc.seen.completions[0].prompt, /npm test/);
   const { body } = cc.proxy.requests.find((request) => request.path === '/conversation/distill');
   assert.deepEqual([body.platform, body.persist, body.publish], ['claude-code', true, false]);
+});
+
+// What the host's `model.complete` answers for a model the organization's gateway refuses, as the module relays it.
+const REFUSED = (model) => ({ isAnswered: false, reason: `model "${model}" is not in this organization's allowlist` });
+const ANSWERED = { isAnswered: true, text: JSON.stringify(IR), usage: { input_tokens: 900, output_tokens: 120 } };
+
+test('a model the gateway refuses blocks the distillation and keeps the work, which the next command can still distill', async (t) => {
+  let allowed = false;
+  const cc = await session(t, { options: { node_path: process.execPath }, complete: (request) => (allowed ? ANSWERED : REFUSED(request.model)) });
+  await cc.call('session.start', captured.sessionStart);
+  await verifiedTurn(cc);
+  const refused = await cc.call('command.run', { command: 'evolver-distill', args: '', origin: { kind: 'composer' } });
+  assert.match(refused.text, /blocked \(model_not_allowed: model "[^"]+" is not in this organization's allowlist\)/);
+  assert.equal(cc.proxy.requests.filter((request) => request.path === '/conversation/distill').length, 0);
+  allowed = true;
+  const answer = await cc.call('command.run', { command: 'evolver-distill', args: '', origin: { kind: 'composer' } });
+  assert.match(answer.text, /Distilled "Stabilise Redis retries" into a draft/);
+});
+
+test('the distill_fallback_models option names the models the relay\'s distillation falls back to when the session\'s is refused', async (t) => {
+  const cc = await session(t, {
+    options: { node_path: process.execPath, distill_fallback_models: ' fallback-one , fallback-two ' },
+    complete: (request) => (request.model === 'fallback-two' ? ANSWERED : REFUSED(request.model)),
+  });
+  await cc.call('session.start', captured.sessionStart);
+  await verifiedTurn(cc);
+  const answer = await cc.call('command.run', { command: 'evolver-distill', args: '', origin: { kind: 'composer' } });
+  assert.match(answer.text, /Distilled "Stabilise Redis retries" into a draft/);
+  assert.deepEqual(cc.seen.completions.map((request) => request.model), [captured.session.model, 'fallback-one', 'fallback-two']);
 });
 
 test('commands answer as Claude Code shows them: evolve is sent as a prompt, others answer text, foreign ones pass on', async (t) => {

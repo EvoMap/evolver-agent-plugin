@@ -32,8 +32,9 @@ Evolver flags from hooks; its persistent preferences are described below.
 | `EVOMAP_PROXY_PORT` | `19820` | Fallback Proxy port when `~/.evolver/settings.json` names no URL. |
 | `EVOLVER_RECALL` | (on) | `off` turns recall off. |
 | `EVOLVER_AUTO_DISTILL` | (on) | `off` leaves distillation to an explicit command. |
+| `EVOLVER_DISTILL_FALLBACK_MODELS` | (empty) | Comma-separated model ids (at most 8) a distillation asks, in order, when the upstream refuses the session's own model. Empty asks only the session's model. |
 
-MiniMax stores boolean `recall` and `autoDistill` preferences in `<PLUGIN_DATA>/minimax-settings.json`.
+MiniMax stores boolean `recall` and `autoDistill` preferences, and an optional `distillFallbackModels` list of model ids, in `<PLUGIN_DATA>/minimax-settings.json`.
 `evolver-config recall off` and `evolver-config auto-distill off` update them without opening a model turn.
 Status reports the effective values and any invalid preferences; invalid/unreadable files pause both automatic
 activities instead of silently enabling them. Explicit environment values win where the host preserves them.
@@ -45,6 +46,7 @@ Claude Code's options, editable from the `/config` menu, set the same things for
 | `proxy_port` | `$EVOMAP_PROXY_PORT`, then `19820` | Fallback Proxy port. |
 | `recall_enabled` | `true` | Recall one strategy per prompt. |
 | `auto_distill` | `true` | Distill the session's verified work once it holds three work turns or a fixed error, 10 minutes after the fix, 30 minutes after the session went quiet or when it ends, with one completion on your plan. `/evolver-distill` works either way. |
+| `distill_fallback_models` | (empty) | Comma-separated model ids a distillation falls back to when the gateway refuses the session's model (`EVOLVER_DISTILL_FALLBACK_MODELS` for the relay). |
 | `node_path` | `node` | The Node.js 22.13+ that runs the relay. |
 
 ## Troubleshooting
@@ -67,6 +69,13 @@ State lives in `~/.evolver/state/` (WorkBuddy and MiniMax: their plugin data fol
   (and why), declined by the model, rejected by the Proxy (with its reason and the terms it refused), drafted, or
   failed. The last 20 outcomes are kept in `<host>-distill-outcomes.json`. A due distillation runs in the background
   without another event (a hook host's waiting worker is named in `<host>-distill-waiter.json`).
+- **A distillation is `blocked` with `model_not_allowed` or `model_auth_rejected`.** The upstream refused the session's
+  model (it is not in the organization's allowlist) or its credential. Nothing is lost and no try is spent: the work
+  stays waiting, is asked for again by the next work turn of the session or by `/evolver-distill`, and a host whose agent
+  can write the Gene itself is handed the request. Name models the organization allows in
+  `distill_fallback_models` / `EVOLVER_DISTILL_FALLBACK_MODELS` to have them asked in turn. A captured route that is more
+  than a plain model id is never swapped for a fallback. A throttled call (HTTP 429, no deployment available) waits its
+  `retry-after` (at least a minute, base 10 minutes without one) and does not count as a failed try.
 - **Claude Code: installed, but no recall or turn summary.** Check `claude plugin list` shows it enabled and that
   Claude Code is 2.1.286 or newer. Hooks modules of installed plugins are behind a Claude Code rollout flag
   (`tengu_plugin_hooks_modules`); a `--plugin-dir` working copy always loads them. The relay needs `node` on the
