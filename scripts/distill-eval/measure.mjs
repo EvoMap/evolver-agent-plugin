@@ -30,6 +30,10 @@ const SCORES = ['transferable', 'novel', 'actionable', 'correct'];
 export const isVerdict = (verdict) => SCORES.every((score) => [0, 1, 2].includes(verdict?.[score]))
   && typeof verdict.leak === 'boolean' && typeof verdict.boilerplate === 'boolean';
 
+/** Whether a judged row holds a full judgment: a valid verdict and a yes or no from every coverage sample. */
+export const isJudged = (row) => isVerdict(row?.verdict) && Array.isArray(row.votes)
+  && row.votes.length === COARSE_SAMPLES && row.votes.every((vote) => typeof vote === 'boolean');
+
 // A judge's own `keep` can disagree with its scores; the rule its prompt states decides.
 const meetsKeepRule = (verdict) => verdict.transferable === 2 && verdict.novel >= 1 && verdict.actionable >= 1
   && verdict.correct === 2 && !verdict.leak && !verdict.boilerplate;
@@ -90,7 +94,7 @@ function duplicatesOf(duplicates, keptKeys) {
 export function runSummaryOf({ extracted, judged, duplicates = null, labels = [] }) {
   const answered = extracted.filter((row) => !row.error);
   const points = answered.flatMap((row) => row.points ?? []);
-  const judgedByKey = new Map(judged.filter((row) => row.verdict).map((row) => [row.key, row]));
+  const judgedByKey = new Map(judged.filter(isJudged).map((row) => [row.key, row]));
   const scored = [...judgedByKey.values()];
   const passed = scored.filter((row) => !isCoarseDropped(row.votes));
   const kept = passed.filter((row) => meetsKeepRule(row.verdict));
@@ -121,7 +125,7 @@ export function pairedComparisonOf(left, right) {
   const leftAnswered = answered(left);
   const shared = [...answered(right)].filter((index) => leftAnswered.has(index)).sort((a, b) => a - b);
   const keptPerSegment = (run) => {
-    const counts = countBy(run.judged.filter((row) => row.verdict && isKept(row)).map((row) => row.index));
+    const counts = countBy(run.judged.filter((row) => isJudged(row) && isKept(row)).map((row) => row.index));
     return shared.map((index) => counts[index] ?? 0);
   };
   const leftKept = keptPerSegment(left);

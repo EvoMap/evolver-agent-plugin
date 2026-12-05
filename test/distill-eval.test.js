@@ -108,6 +108,11 @@ test('the evaluator resumes a failed extraction and keeps a snapshot, a run, lab
     [4, 2, 0, { groups: 0, duplicates: 0, rate: null }],
     'a point whose scores fail the keep rule is dropped, and left out of the duplicate check, whatever the judge answered for keep',
   );
+  const sharpVerdict = { transferable: 2, novel: 2, actionable: 2, correct: 2, leak: false, boilerplate: false, keep: true };
+  appendFileSync(join(run, 'judged.jsonl'), `${JSON.stringify({ key: '0:0', index: 0, votes: [false, null, null], verdict: sharpVerdict })}\n`);
+  assert.equal((await evaluator('report', run)).summary.judged, 3, 'a row without a yes or no from every coverage sample is no judgment');
+  assert.deepEqual(await evaluator('judge', run, '--baseline-model', model(), '--judge-model', model('lax')), { candidates: 4, pending: 0 });
+  assert.equal((await evaluator('report', run)).summary.judged, 4, 'and the next run judges that point again');
   writeFileSync(join(dir, 'other.md'), 'another prompt');
   await refused(['extract', snapshot, run, '--prompt', join(dir, 'other.md')], /holds a run of another snapshot or prompt/);
 

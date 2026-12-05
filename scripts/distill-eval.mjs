@@ -28,7 +28,7 @@ import { rangeOfCorpusEntry } from '../lib/distill/corpus.js';
 import { numberedRecordOf } from '../lib/distill/ir-prompt.js';
 import { sessionRecordOf } from '../lib/distill/record.js';
 import { withoutSecrets } from '../lib/redact.js';
-import { candidatesOf, COARSE_SAMPLES, isCoarseDropped, isKept, isVerdict, isVerbatim, latestByKey, pairedComparisonOf, runSummaryOf } from './distill-eval/measure.mjs';
+import { candidatesOf, COARSE_SAMPLES, isCoarseDropped, isJudged, isKept, isVerdict, isVerbatim, latestByKey, pairedComparisonOf, runSummaryOf } from './distill-eval/measure.mjs';
 import { baselinePromptOf, coveredPromptOf, duplicatesPromptOf, extractPromptOf, judgePromptOf, jsonIn } from './distill-eval/prompts.mjs';
 import { isStopped, modelAnswer } from './model-answer.mjs';
 
@@ -167,7 +167,7 @@ function groupsIn(answer, keys) {
 
 async function writeDuplicates(runDir, candidates, judged, judgeModel) {
   const path = files(runDir).duplicates;
-  const keptKeys = judged.filter((row) => row.verdict && isKept(row)).map((row) => row.key);
+  const keptKeys = judged.filter((row) => isJudged(row) && isKept(row)).map((row) => row.key);
   if (existsSync(path) && JSON.stringify(readJson(path).kept_keys) === JSON.stringify(keptKeys)) return;
   const pointOf = new Map(candidates.map(({ key, point }) => [key, point]));
   const groups = keptKeys.length > 1 ? groupsIn(jsonIn(await answerOf(judgeModel, duplicatesPromptOf(keptKeys.map((key) => pointOf.get(key))))), keptKeys) : [];
@@ -180,7 +180,7 @@ async function judge([runDir], values) {
   const models = { baselineModel: modelOf(values['baseline-model'], 'baseline'), judgeModel: modelOf(values['judge-model'], 'judge') };
   const candidates = candidatesOf(latestByKey(readJsonl(files(runDir).extracted), (row) => row.index));
   const path = files(runDir).judged;
-  const judgedKeys = () => new Set(readJsonl(path).filter((row) => row.verdict).map((row) => row.key));
+  const judgedKeys = () => new Set(latestByKey(readJsonl(path), (row) => row.key).filter(isJudged).map((row) => row.key));
   const done = judgedKeys();
   await inPool(candidates.filter(({ key }) => !done.has(key)), concurrency, async (candidate) => appendJsonl(path, await judgedRow(candidate, models)));
   const pending = candidates.filter(({ key }) => !judgedKeys().has(key)).length;
@@ -195,7 +195,7 @@ function label([runDir]) {
   const { labels: path, judged, extracted } = files(runDir);
   if (existsSync(path)) throw new Error(`${path} already exists; it may hold labels, so it is not overwritten`);
   const pointOf = new Map(candidatesOf(latestByKey(readJsonl(extracted), (row) => row.index)).map(({ key, point }) => [key, point]));
-  const rows = latestByKey(readJsonl(judged), (row) => row.key).filter((row) => row.verdict).map((row) => {
+  const rows = latestByKey(readJsonl(judged), (row) => row.key).filter(isJudged).map((row) => {
     const point = pointOf.get(row.key);
     return [row.key, Number(isCoarseDropped(row.votes)), Number(isKept(row)), '', point.surface, point.trigger, point.insight, point.action].map(cellOf).join('\t');
   });
