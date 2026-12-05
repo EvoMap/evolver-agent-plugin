@@ -9,10 +9,13 @@ const BOOTSTRAP_ROUNDS = 5000;
 // none of that makes a quote less verbatim.
 const comparable = (text) => String(text).replace(/[\s↵`"'“”*]/g, '').toLowerCase();
 
-export function isVerbatim(quotes, recordText) {
-  const record = comparable(recordText);
-  return Array.isArray(quotes) && quotes.length > 0
-    && quotes.every((quote) => comparable(quote).length >= MIN_QUOTE_CHARS && record.includes(comparable(quote)));
+/** Whether every quote is copied from the text of one record line; a quote spliced across lines is not. */
+export function isVerbatim(quotes, recordTexts) {
+  const lines = recordTexts.map(comparable);
+  return Array.isArray(quotes) && quotes.length > 0 && quotes.every((quote) => {
+    const wanted = comparable(quote);
+    return wanted.length >= MIN_QUOTE_CHARS && lines.some((line) => line.includes(wanted));
+  });
 }
 
 export function gateOf(point) {

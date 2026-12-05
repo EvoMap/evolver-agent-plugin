@@ -109,7 +109,8 @@ function startedRun(runDir, run) {
 
 async function extractedRow({ entry, index }, { instructions, model }) {
   const row = { index, session_id: entry.session_id };
-  const numbered = numberedRecordOf(sessionRecordOf(rangeOfCorpusEntry(entry)).record);
+  const { record } = sessionRecordOf(rangeOfCorpusEntry(entry));
+  const numbered = numberedRecordOf(record);
   let answer;
   try {
     answer = await answerOf(model, extractPromptOf(instructions, numbered));
@@ -118,7 +119,7 @@ async function extractedRow({ entry, index }, { instructions, model }) {
   }
   const parsed = jsonIn(answer);
   if (!Array.isArray(parsed?.insights)) return { ...row, error: 'unparsed' };
-  const points = parsed.insights.map((point) => ({ ...point, evidence_ok: isVerbatim(point.evidence, numbered) }));
+  const points = parsed.insights.map((point) => ({ ...point, evidence_ok: isVerbatim(point.evidence, record.map((line) => line.text)) }));
   return { ...row, points, ...(parsed.reason && { reason: String(parsed.reason) }) };
 }
 

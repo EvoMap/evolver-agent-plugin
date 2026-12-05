@@ -72,8 +72,8 @@ test('the evaluator gates, judges and labels the points a prompt draws from a fr
   const { summary } = await evaluator('report', sharp);
   assert.deepEqual(
     [summary.segments, summary.points, summary.gates, summary.judged, summary.coarse_dropped, summary.kept, summary.retention],
-    [{ answered: 2, failed: 0, producing: 2 }, 8, { candidate: 4, project_bound: 2, not_verbatim: 2 }, 4, 2, 2, 1],
-    'project-bound points and points whose evidence is not in the record never reach the judges; covered points drop at the coarse filter',
+    [{ answered: 2, failed: 0, producing: 2 }, 10, { candidate: 4, project_bound: 2, not_verbatim: 4 }, 4, 2, 2, 1],
+    'project-bound points, and points whose evidence is made up or spliced across record lines, never reach the judges; covered points drop at the coarse filter',
   );
   assert.deepEqual([summary.coarse_vs_judge, summary.duplicates, summary.human], [
     { dropped_but_judge_kept: 0, passed_but_not_novel: 0 },

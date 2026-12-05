@@ -1,6 +1,6 @@
 // A model command for scripts/distill-eval.mjs: reads the prompt on stdin and answers as `claude -p --output-format json`
-// does. Extraction answers four points per record: one sharp, one project-bound, one with made-up evidence and one a
-// trigger-only answer already covers; `lean` answers only the covered one; `error` reports an error with exit 0, as a
+// does. Extraction answers five points per record: one sharp, one project-bound, one with made-up evidence, one a
+// trigger-only answer already covers and one whose quote splices two record lines; `lean` answers only the covered one; `error` reports an error with exit 0, as a
 // rate-limited `claude -p` does; `novote` answers no vote on coverage. The judge keeps every point, even one its own
 // scores fail; `lax` scores every point less than correct; `wild` scores outside the 0 to 2 scale. It refuses a prompt that still holds the credential the tests plant in a session.
 const mode = process.argv[2];
@@ -22,7 +22,7 @@ const pointOf = (name, fields) => ({
 
 function answerTo(text) {
   if (text.includes('WORK RECORD (numbered lines):')) {
-    const quote = /^R2 [^:]+: (.+)$/m.exec(text)[1];
+    const [, quote, next] = /^R2 [^:]+: (.+)\n(R3 .+)$/m.exec(text);
     const obvious = pointOf('OBVIOUS', { evidence: [quote] });
     if (lean) return JSON.stringify({ insights: [obvious] });
     return JSON.stringify({ insights: [
@@ -30,6 +30,7 @@ function answerTo(text) {
       pointOf('bound', { scope: 'project_bound', bound_identifiers: ['lib/redis.js'], evidence: [quote] }),
       pointOf('invented', { evidence: ['this sentence never appears in the record'] }),
       obvious,
+      pointOf('spliced', { evidence: [`${quote}\n${next}`] }),
     ] });
   }
   if (text.startsWith('You are a senior engineer.')) return 'Raise the retry limit.';
