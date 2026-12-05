@@ -11,7 +11,6 @@
 // `claude -p --output-format json`). Every IR goes to `POST /conversation/distill` with `persist: false`, so the Proxy
 // judges it and keeps nothing.
 
-import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
@@ -22,54 +21,11 @@ import { irProblemOf, irReplyOf } from '../lib/distill/ir.js';
 import { distillBodiesOf } from '../lib/distill/request.js';
 import { distillResultOf } from '../lib/distill/result.js';
 import { withoutSecrets } from '../lib/redact.js';
-import { endTree } from '../lib/runtime/process/spawn.js';
 import { proxyFetchOf } from '../lib/runtime/proxy.js';
+import { isStopped, modelAnswer } from './model-answer.mjs';
 
 const DEFAULT_MODEL = 'claude -p --output-format json';
-const MODEL_TIMEOUT_MS = 300_000;
 const PROXY_TIMEOUT_MS = 120_000;
-
-// The model runs in a process group of its own, so a timeout ends whatever the shell started, not the shell alone. That
-// group no longer gets the terminal's Ctrl-C, so a stop of this run ends it too.
-const models = new Set();
-let stopped = false;
-for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.once(signal, () => {
-    stopped = true;
-    for (const child of models) endTree(child.pid);
-  });
-}
-
-function modelAnswer(command, prompt) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, { shell: true, detached: process.platform !== 'win32', env: { ...process.env, EVOLVER_HEADLESS: '1' }, stdio: ['pipe', 'pipe', 'inherit'] });
-    models.add(child);
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      endTree(child.pid);
-    }, MODEL_TIMEOUT_MS);
-    let stdout = '';
-    child.stdout.on('data', (chunk) => { stdout += chunk; });
-    child.on('error', reject);
-    child.on('close', (code) => {
-      models.delete(child);
-      clearTimeout(timer);
-      if (code === 0 && !timedOut) return resolve(answerTextOf(stdout));
-      return reject(new Error(`${withoutSecrets(command)} ${timedOut ? `timed out after ${MODEL_TIMEOUT_MS / 1000} s` : `exited ${code}`}`));
-    });
-    child.stdin.end(prompt);
-  });
-}
-
-function answerTextOf(stdout) {
-  try {
-    const printed = JSON.parse(stdout);
-    return typeof printed?.result === 'string' ? printed.result : stdout;
-  } catch {
-    return stdout;
-  }
-}
 
 function proxyOf(url) {
   if (!url) {
@@ -164,7 +120,7 @@ async function main() {
   const calibrated = [];
   for (const entry of entries) {
     calibrated.push({ entry, ...(await calibratedEntry(entry, { model: values.model, proxy })) });
-    if (stopped) throw new Error('stopped');
+    if (isStopped()) throw new Error('stopped');
   }
   process.stdout.write(`${JSON.stringify(reportOf(corpusPath, values.model, calibrated), null, 2)}\n`);
 }
