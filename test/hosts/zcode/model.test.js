@@ -115,6 +115,121 @@ test('ZCode rejects model overrides that could change the selected Responses rou
   }
 });
 
+test('ZCode isolates a personal Anthropic Messages route as it does an OpenAI one', () => {
+  const document = config();
+  document.config.providerConfigRules.providerRules[1].config.api = { type: 'anthropic-messages', baseUrl: 'https://api.fixture.example' };
+  const { content, files } = prepare(document);
+  const isolated = JSON.parse(content).config;
+  assert.deepEqual(isolated.providerConfigRules.providerRules[0].config.api, { type: 'anthropic-messages', baseUrl: 'https://api.fixture.example' });
+  assert.deepEqual(JSON.parse(files['builtin-providers.json']).config.providerConfigRules, { templateRules: [], providerRules: [] });
+});
+
+test('ZCode names an unsupported protocol or an unoffered model on a personal route', () => {
+  const cases = [
+    ['a protocol outside the supported ones', (source) => {
+      source.providerConfigRules.providerRules[1].config.api.type = 'gemini-generate-content';
+    }, selection, 'protocol_unsupported'],
+    ['a model the provider does not offer', null, { ...selection, modelId: 'unknown-model' }, 'model_unsupported'],
+  ];
+  for (const [name, edit, chosen, reason] of cases) {
+    const document = config();
+    edit?.(document.config);
+    assert.throws(() => headlessZCode.configFile.prepare([JSON.stringify(document), builtin], { selection: chosen }), { code: 'MODEL_UNAVAILABLE', reason }, name);
+  }
+});
+
+const templatedSelection = { providerId: 'fixture-anthropic', modelId: 'fixture-pro', options: { reasoningLevel: 'high' } };
+// ZCode keeps the provider templates and the rules of their models in its builtin configuration.
+const template = {
+  templateId: 'fixture-template', templateNameMap: { 'en-US': 'Fixture' }, config: {
+    logo: { type: 'builtin', key: 'fixture' },
+    access: { type: 'api-key', apiKeyManagementUrl: 'https://fixture.example/keys' },
+    api: { type: 'anthropic-messages', baseUrl: 'https://api.fixture.example' },
+    builtinModelIds: ['fixture-flash', 'fixture-pro'],
+  },
+};
+function builtinWithTemplates() {
+  return { schemaVersion: 1, config: {
+    providerConfigRules: {
+      templateRules: [structuredClone(template), { ...structuredClone(template), templateId: 'other-template' }],
+      providerRules: [{ providerId: 'builtin-provider' }],
+    },
+    modelConfigRules: { modelRules: [], modelApiRules: [],
+      templateModelRules: [{ templateId: 'fixture-template', modelId: 'fixture-pro', config: { enabled: true } },
+        { templateId: 'other-template', modelId: 'fixture-pro', config: { enabled: true } }] },
+  } };
+}
+// A provider built on a template names it and adds its key: the API and the models come from the template.
+function templatedConfig() {
+  return { schemaVersion: 1, config: {
+    providerConfigRules: { providerRules: [
+      { providerId: 'other-provider', config: { access: { apiKey: 'other-fixture-key' } } },
+      { providerId: 'fixture-anthropic', providerName: 'Fixture', templateId: 'fixture-template', config: {
+        access: { apiKey: 'selected-fixture-key' }, personalModelIds: [],
+      } },
+    ] },
+    modelConfigRules: { providerModelRules: [], manualProviderModelRules: [] },
+  } };
+}
+const prepareTemplated = (source, builtinConfig = builtinWithTemplates(), chosen = templatedSelection) =>
+  headlessZCode.configFile.prepare([JSON.stringify(source), JSON.stringify(builtinConfig)], { selection: chosen });
+
+test('ZCode isolates a route built on a provider template together with that template alone', () => {
+  const { content, files } = prepareTemplated(templatedConfig());
+  const isolated = JSON.parse(content).config;
+  assert.deepEqual(isolated.defaultModelSelection, templatedSelection);
+  assert.deepEqual(isolated.providerConfigRules.providerRules, [{
+    providerId: 'fixture-anthropic', providerName: 'Fixture', templateId: 'fixture-template', config: {
+      access: { apiKey: 'selected-fixture-key' }, personalModelIds: ['fixture-pro'],
+    },
+  }]);
+  const isolatedBuiltin = JSON.parse(files['builtin-providers.json']).config;
+  assert.deepEqual(isolatedBuiltin.providerConfigRules, { templateRules: [template], providerRules: [] });
+  assert.deepEqual(isolatedBuiltin.modelConfigRules, builtinWithTemplates().config.modelConfigRules);
+  assert.doesNotMatch(content, /other-provider|other-fixture-key/);
+  assert.doesNotMatch(files['builtin-providers.json'], /fixture-key/);
+});
+
+test('ZCode keeps a personal model added beside the provider template', () => {
+  const source = templatedConfig();
+  source.config.providerConfigRules.providerRules[1].config.personalModelIds = ['personal-model'];
+  const { content, files } = prepareTemplated(source, builtinWithTemplates(), { ...templatedSelection, modelId: 'personal-model' });
+  const [rule] = JSON.parse(content).config.providerConfigRules.providerRules;
+  assert.deepEqual([rule.templateId, rule.config.personalModelIds], ['fixture-template', ['personal-model']]);
+  assert.deepEqual(JSON.parse(files['builtin-providers.json']).config.providerConfigRules.templateRules, [template]);
+});
+
+test('ZCode names why a route built on a provider template is unavailable', () => {
+  const own = (source) => source.config.providerConfigRules.providerRules[1];
+  const selected = (builtinConfig) => builtinConfig.config.providerConfigRules.templateRules[0];
+  const cases = [
+    ['a template missing from the builtin configuration', (source) => { own(source).templateId = 'missing-template'; }, templatedSelection, 'template_unsupported'],
+    ['a template the builtin configuration lists twice', (source, builtinConfig) => {
+      builtinConfig.config.providerConfigRules.templateRules.push(structuredClone(template));
+    }, templatedSelection, 'template_unsupported'],
+    ['a template with more than its access, API and models', (source, builtinConfig) => {
+      selected(builtinConfig).config.api.headers = { 'X-Fixture': '1' };
+    }, templatedSelection, 'template_unsupported'],
+    ['a personal endpoint beside a template', (source) => {
+      own(source).config.api = { type: 'openai-chat-completions', baseUrl: 'https://other.example/v1' };
+    }, templatedSelection, 'auth_unsupported'],
+    ['a protocol outside the supported ones', (source, builtinConfig) => {
+      selected(builtinConfig).config.api.type = 'gemini-generate-content';
+    }, templatedSelection, 'protocol_unsupported'],
+    ['a model the provider does not offer', null, { ...templatedSelection, modelId: 'unknown-model' }, 'model_unsupported'],
+    ['no key', (source) => { own(source).config.access = {}; }, templatedSelection, 'credential_missing'],
+    ['an endpoint that is neither HTTPS nor loopback', (source, builtinConfig) => {
+      selected(builtinConfig).config.api.baseUrl = 'http://api.fixture.example';
+    }, templatedSelection, 'route_unresolved'],
+  ];
+  for (const [name, edit, chosen, reason] of cases) {
+    const source = templatedConfig();
+    const builtinConfig = builtinWithTemplates();
+    edit?.(source, builtinConfig);
+    assert.throws(() => prepareTemplated(source, builtinConfig, chosen), { code: 'MODEL_UNAVAILABLE', reason }, name);
+  }
+});
+
 test('standalone ZCode requires an explicit regular CLI bundle', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'evolver-zcode-cli-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

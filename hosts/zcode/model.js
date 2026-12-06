@@ -78,19 +78,41 @@ function configFor([text, builtinText], { selection }) {
   const matching = Array.isArray(rules) ? rules.filter((rule) => rule?.providerId === selection.providerId) : [];
   const [rule] = matching;
   const provider = rule?.config;
-  const api = provider?.api;
-  const key = provider?.access?.apiKey;
+  const builtin = json(builtinText);
+  const builtInConfig = builtin?.config;
+  const builtInProviders = builtInConfig?.providerConfigRules?.providerRules;
+  const builtInTemplates = builtInConfig?.providerConfigRules?.templateRules;
+  const modelRules = builtInConfig?.modelConfigRules;
   // shortcut: admit the verified personal API-key schema; support OAuth once ZCode exposes a stable account binding.
   if (document?.schemaVersion !== 1 || !only(source, ['providerConfigRules', 'modelConfigRules', 'defaultModelSelection', 'providerOrder'])
     || !order(source.providerOrder)
-    || !only(source.providerConfigRules, ['providerRules']) || matching.length !== 1 || !only(rule, ['providerId', 'providerName', 'config'])
-    || !only(provider, ['group', 'access', 'api', 'personalModelIds', 'modelOrder']) || !order(provider.modelOrder)
-    || provider.group !== 'standard-personal' || !only(provider.access, ['type', 'apiKey'])
-    || provider.access.type !== 'api-key' || !only(api, ['type', 'baseUrl'])
-    || !['openai-chat-completions', 'openai-responses'].includes(api.type)
-    || !Array.isArray(provider.personalModelIds) || !provider.personalModelIds.includes(selection.modelId)) {
+    || !only(source.providerConfigRules, ['providerRules']) || matching.length !== 1 || !only(rule, ['providerId', 'providerName', 'templateId', 'config'])) {
     throw unavailable('auth_unsupported');
   }
+  // ZCode resolves a rule that names a provider template as the template's config overlaid with the personal one, and
+  // its models find their rules through the template id, so the template travels with the rule instead of being flattened.
+  const templated = rule.templateId !== undefined;
+  const templates = templated && Array.isArray(builtInTemplates) ? builtInTemplates.filter((candidate) => candidate?.templateId === rule.templateId) : [];
+  const [template] = templates;
+  const base = template?.config;
+  if (templated && (templates.length !== 1 || !only(template, ['templateId', 'templateNameMap', 'config'])
+    || !only(base, ['access', 'api', 'builtinModelIds', 'logo']) || !only(base.access, ['type', 'apiKeyManagementUrl'])
+    || !only(base.api, ['type', 'baseUrl']) || !Array.isArray(base.builtinModelIds))) {
+    throw unavailable('template_unsupported');
+  }
+  // The template supplies the API and the models; the personal rule adds its key and may group and sort them.
+  const api = templated ? base.api : provider?.api;
+  const key = provider?.access?.apiKey;
+  const group = templated && provider?.group === undefined ? 'standard-personal' : provider?.group;
+  const accessType = templated ? (provider?.access?.type ?? 'api-key') : provider?.access?.type;
+  const personalModels = templated ? (provider?.personalModelIds ?? []) : provider?.personalModelIds;
+  if (!only(provider, templated ? ['group', 'access', 'personalModelIds', 'modelOrder'] : ['group', 'access', 'api', 'personalModelIds', 'modelOrder'])
+    || !order(provider.modelOrder) || group !== 'standard-personal' || !only(provider.access, ['type', 'apiKey'])
+    || accessType !== 'api-key' || (!templated && !only(api, ['type', 'baseUrl'])) || !Array.isArray(personalModels)) {
+    throw unavailable('auth_unsupported');
+  }
+  if (!['openai-chat-completions', 'openai-responses', 'anthropic-messages'].includes(api?.type)) throw unavailable('protocol_unsupported');
+  if (![...(templated ? base.builtinModelIds : []), ...personalModels].includes(selection.modelId)) throw unavailable('model_unsupported');
   const modelConfigRules = modelRulesFor(source.modelConfigRules, selection);
   if (typeof key !== 'string' || !key.trim() || /[\u0000-\u001f\u007f]/.test(key)) throw unavailable('credential_missing');
   let url;
@@ -98,24 +120,21 @@ function configFor([text, builtinText], { selection }) {
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if (!(url.protocol === 'https:' || (url.protocol === 'http:' && loopback))
     || url.username || url.password || url.search || url.hash) throw unavailable('route_unresolved');
-  const builtin = json(builtinText);
-  const builtInProviders = builtin?.config?.providerConfigRules?.providerRules;
-  const modelRules = builtin?.config?.modelConfigRules;
   if (builtin?.schemaVersion !== 1 || !Array.isArray(builtInProviders) || !Array.isArray(modelRules?.modelRules)
-    || !Array.isArray(modelRules.modelApiRules) || builtInProviders.some((rule) => rule?.providerId === selection.providerId)) {
+    || !Array.isArray(modelRules.modelApiRules) || builtInProviders.some((candidate) => candidate?.providerId === selection.providerId)) {
     throw unavailable('unsafe_runtime');
   }
   return {
     content: JSON.stringify({ schemaVersion: 1, config: {
       providerConfigRules: { providerRules: [{ ...rule, config: {
-        group: provider.group, access: provider.access, api, personalModelIds: [selection.modelId],
+        group: provider.group, access: provider.access, api: templated ? undefined : api, personalModelIds: [selection.modelId],
       } }] },
       modelConfigRules,
       defaultModelSelection: selection,
     } }),
     // Keep ZCode's model/endpoint-specific option mapping without exposing other providers.
     files: { [BUILTIN_FILE]: JSON.stringify({ schemaVersion: 1, revision: builtin.revision, config: {
-      providerConfigRules: { templateRules: [], providerRules: [] },
+      providerConfigRules: { templateRules: templated ? [template] : [], providerRules: [] },
       modelConfigRules: modelRules,
     } }) },
   };
