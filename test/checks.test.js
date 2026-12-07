@@ -78,6 +78,14 @@ test('a shell line reduces to the last check it ran, in the directory it last ch
     ['cd a; cd b\nnpm test', 'cd b && npm test'],
     ['python3 - <<EOF\nprint("npm test")\nEOF\nnpm run lint', 'npm run lint'],
     ['echo hi', 'echo hi'],
+    ['node --test test/redact.test.js 2>&1 | grep -E "^(ok|not ok);|fail)" ; echo done', 'node --test test/redact.test.js'],
+    ['npm test || echo "failed; see log"', 'npm test'],
+    ['cd web && ./node_modules/.bin/vitest run src/a.test.ts 2>&1 | tail -30', 'cd web && npx vitest run src/a.test.ts'],
+    ['/Users/me/app/.venv/bin/python -m pytest tests/test_api.py -q', 'python -m pytest tests/test_api.py -q'],
+    ['.venv/bin/python3 -m pytest -x', 'python -m pytest -x'],
+    ['(cd deploy/api && .venv/bin/python -m pytest tests -q 2>&1 | tail -1) && git push -q', 'cd deploy/api && python -m pytest tests -q'],
+    ['npm run -s lint | tail -4; (npm test > /tmp/test.log 2>&1; echo "exit $?" >> /tmp/test.log)', 'npm test'],
+    ['npm test -- $(git diff --name-only)', 'npm test -- $(git diff --name-only)'],
   ];
   for (const [command, check] of rows) assert.equal(checkCommandOf(command), check, command);
 });
