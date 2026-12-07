@@ -61,7 +61,7 @@ test('a verified turn is reported with its last check and joins the session\'s w
   const [turn] = range.turns;
   assert.deepEqual([turn.prompt, turn.answer], [PROMPT, 'Set maxRetriesPerRequest to null; the suite passes.']);
   assert.deepEqual(range.model, { provider: 'deepseek-official', model: 'deepseek-flash' });
-  assert.deepEqual(turn.steps.filter(({ kind }) => kind === 'check'), [{ kind: 'check', command: 'npm test 2>&1 | tail -5', exit: null, failed: false }]);
+  assert.deepEqual(turn.steps.filter(({ kind }) => kind === 'check'), [{ kind: 'check', command: 'npm test 2>&1 | tail -5', exit: null, failed: false, output: 'ℹ pass 4\nℹ fail 0' }]);
   assert.equal(range.pid, process.pid);
 });
 
@@ -80,7 +80,7 @@ test('a session dsh disposes is distilled through the model service on the sessi
   assert.equal(call.model, 'deepseek-flash');
   assert.equal(call.messages.length, 1);
   assert.deepEqual(call.messages[0].source, { kind: 'plugin:evolver', form: 'instructions' });
-  assert.match(call.messages[0].content[0].text, /^Evolver distillation, prompt session-gene-ir-v1\./);
+  assert.match(call.messages[0].content[0].text, /^Evolver distillation, prompt atomic-point-v1\./);
   const [{ body }] = distills(proxy);
   assert.equal(body.platform, 'dsh');
   assert.equal(body.trigger, 'session_end');

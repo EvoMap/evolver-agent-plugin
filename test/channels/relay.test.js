@@ -68,8 +68,8 @@ test('a model request waits for the module, which answers it by id; an abandoned
   const completion = queue.port.complete('claude-haiku-5-5', 'distill this', new AbortController().signal);
   const request = await queue.next(1_000);
   assert.deepEqual([request.model, request.prompt], ['claude-haiku-5-5', 'distill this']);
-  assert.equal(queue.answer({ id: request.id, text: '{"skip":"nothing"}', usage: { input_tokens: 9 } }), true);
-  assert.deepEqual(await completion, { answer: '{"skip":"nothing"}', usage: { input_tokens: 9 } });
+  assert.equal(queue.answer({ id: request.id, text: '{"insights":[],"reason":"nothing"}', usage: { input_tokens: 9 } }), true);
+  assert.deepEqual(await completion, { answer: '{"insights":[],"reason":"nothing"}', usage: { input_tokens: 9 } });
 
   const stop = new AbortController();
   const abandoned = queue.port.complete('m', 'p', stop.signal);

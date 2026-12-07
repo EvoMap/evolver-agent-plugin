@@ -13,7 +13,6 @@ import { memoryPorts } from './app/memory-ports.js';
 import { changeTurn, fixTurn, modelAnswering } from './app/work-turns.js';
 
 const SCRIPT = fileURLToPath(new URL('../scripts/distill-eval.mjs', import.meta.url));
-const PROMPT = fileURLToPath(new URL('../scripts/distill-eval/atomic-v3.md', import.meta.url));
 const FIXTURE = fileURLToPath(new URL('./fixtures/eval-model.mjs', import.meta.url));
 const model = (mode = '') => `"${process.execPath}" "${FIXTURE}" ${mode}`;
 
@@ -30,7 +29,7 @@ async function evaluatorIn(cwd, ...args) {
 const refused = (args, message) => assert.rejects(promisify(execFile)(process.execPath, [SCRIPT, ...args]), (error) => error.code === 1 && message.test(error.stderr), message.source);
 
 async function workspace(t) {
-  const made = memoryPorts({ model: modelAnswering({ skip: 'not now' }) });
+  const made = memoryPorts({ model: modelAnswering({ insights: [], reason: 'not now' }) });
   for (const [sessionId, work] of [['fixed', fixTurn], ['small', changeTurn]]) {
     await work(made.ports, sessionId);
     await sessionEnded(made.ports, { sessionId, projectDir: '/proj' });
@@ -46,7 +45,7 @@ async function workspace(t) {
 }
 
 async function judgedRun(snapshot, run, mode) {
-  await evaluator('extract', snapshot, run, '--prompt', PROMPT, '--model', model(mode), '--concurrency', '2');
+  await evaluator('extract', snapshot, run, '--model', model(mode), '--concurrency', '2');
   return evaluator('judge', run, '--baseline-model', model(), '--judge-model', model());
 }
 
@@ -95,9 +94,9 @@ test('the evaluator resumes a failed extraction and keeps a snapshot, a run, lab
   await evaluator('freeze', join(dir, 'one.json'), single);
 
   const run = join(dir, 'run');
-  assert.deepEqual(await evaluator('extract', snapshot, run, '--prompt', PROMPT, '--model', model('error')), { segments: 2, failed: 2 }, 'an error the model reports with exit 0 is a failed call, not an answer');
+  assert.deepEqual(await evaluator('extract', snapshot, run, '--model', model('error')), { segments: 2, failed: 2 }, 'an error the model reports with exit 0 is a failed call, not an answer');
   const relativeModel = `"${process.execPath}" ./eval-model.mjs`;
-  assert.deepEqual(await evaluatorIn(dirname(FIXTURE), 'extract', snapshot, run, '--prompt', PROMPT, '--model', relativeModel), { segments: 2, failed: 0 }, 'a model command named on the command line runs where the evaluator runs');
+  assert.deepEqual(await evaluatorIn(dirname(FIXTURE), 'extract', snapshot, run, '--model', relativeModel), { segments: 2, failed: 0 }, 'a model command named on the command line runs where the evaluator runs');
   assert.equal(readFileSync(join(run, 'extract.jsonl'), 'utf8').trim().split('\n').length, 4, 'a resumed run asks again only for the segments that failed');
   assert.deepEqual(await evaluator('judge', run, '--baseline-model', model('novote'), '--judge-model', model()), { candidates: 4, pending: 4 }, 'a point missing a coverage vote is not judged');
   assert.deepEqual(await evaluator('judge', run, '--baseline-model', model(), '--judge-model', model('wild')), { candidates: 4, pending: 4 }, 'a verdict scored outside 0 to 2 is not taken');
@@ -120,11 +119,11 @@ test('the evaluator resumes a failed extraction and keeps a snapshot, a run, lab
   await refused(['label', run], /not overwritten/);
 
   const other = join(dir, 'other');
-  await evaluator('extract', single, other, '--prompt', PROMPT, '--model', model('lean'));
+  await evaluator('extract', single, other, '--model', model('lean'));
   await refused(['report', run, other], /read different snapshots/);
   const failed = join(dir, 'failed');
-  await evaluator('extract', snapshot, failed, '--prompt', PROMPT, '--model', model('error'));
+  await evaluator('extract', snapshot, failed, '--model', model('error'));
   await refused(['report', run, failed], /share no segment both answered/);
   appendFileSync(join(single, 'corpus.json'), ' ');
-  await refused(['extract', single, join(dir, 'late'), '--prompt', PROMPT], /no longer matches its manifest/);
+  await refused(['extract', single, join(dir, 'late')], /no longer matches its manifest/);
 });

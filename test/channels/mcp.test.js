@@ -8,7 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 import { PROMPT } from '../app/memory-ports.js';
-import { IR } from '../app/work-turns.js';
+import { DRAFTED, POINT_ANSWER, POINT_TITLE } from '../app/work-turns.js';
 import { installFakeEvolver } from '../helpers/fake-evolver.js';
 import { closeProxyWhenSettled, fakeProxy } from '../helpers/fake-proxy.js';
 
@@ -17,8 +17,8 @@ let proxy;
 before(async () => {
   proxy = await fakeProxy({ distillAnswer: {
     ok: true, status: 'draft', distill_id: 'd'.repeat(16), quality: { ok: true },
-    gene: { type: 'Gene', asset_id: 'sha256:' + 'g'.repeat(64), summary: IR.capability_summary },
-    capsule: { type: 'Capsule', asset_id: 'sha256:' + 'c'.repeat(64), summary: IR.capability_summary },
+    gene: DRAFTED.gene,
+    capsule: DRAFTED.capsule,
   } });
 });
 after(() => closeProxyWhenSettled(proxy));
@@ -39,7 +39,7 @@ test('an official MCP client sees exactly the seven Evolver tools', async (t) =>
   assert.deepEqual(tools.map((tool) => tool.name).sort(), ['evolver_distill', 'evolver_drafts', 'evolver_login', 'evolver_recall', 'evolver_report', 'evolver_search', 'evolver_status']);
 });
 
-test('a recalled turn that fixed an error is reported under its turn_id, agent-reported, and its IRs become a draft', async (t) => {
+test('a recalled turn that fixed an error is reported under its turn_id, agent-reported, and its point becomes a draft', async (t) => {
   const client = await connected(t);
   const recalled = textOf(await call(client, 'evolver_recall', { task: PROMPT }));
   assert.match(recalled, /Apply them where they fit\./);
@@ -48,18 +48,18 @@ test('a recalled turn that fixed an error is reported under its turn_id, agent-r
   const reported = textOf(await call(client, 'evolver_report', { turn_id: turnId, outcome: 'success', summary: 'Fixed the retries.', checks, files: ['lib/redis.js'] }));
   const writtenFor = /written_for "(v2-[A-Za-z0-9_-]{43})"/.exec(reported)?.[1];
   assert.ok(writtenFor);
-  assert.match(textOf(await call(client, 'evolver_distill', { written_for: 'wrong-reference', gene: [IR] })), /changed after this answer was asked for/);
-  const legacy = await call(client, 'evolver_distill', { written_for: 123, gene: [IR] });
+  assert.match(textOf(await call(client, 'evolver_distill', { written_for: 'wrong-reference', gene: JSON.parse(POINT_ANSWER) })), /changed after this answer was asked for/);
+  const legacy = await call(client, 'evolver_distill', { written_for: 123, gene: JSON.parse(POINT_ANSWER) });
   assert.equal(legacy.isError, true);
   assert.match(textOf(legacy), /written_for/);
-  assert.match(textOf(await call(client, 'evolver_distill', { written_for: writtenFor, gene: [IR] })), /Distilled "Stabilise Redis retries" into a draft/);
-  assert.match(textOf(await call(client, 'evolver_drafts')), /Stabilise Redis retries/);
+  assert.ok(textOf(await call(client, 'evolver_distill', { written_for: writtenFor, gene: JSON.parse(POINT_ANSWER) })).includes(`Distilled "${POINT_TITLE}" into a draft`));
+  assert.ok(textOf(await call(client, 'evolver_drafts')).includes(POINT_TITLE));
   for (const args of ['publish 1', 'discard 1']) {
     const refused = await call(client, 'evolver_drafts', { args });
     assert.equal(refused.isError, true);
     assert.match(textOf(refused), /Draft changes require a direct command/);
   }
-  assert.match(textOf(await call(client, 'evolver_drafts')), /Stabilise Redis retries/);
+  assert.ok(textOf(await call(client, 'evolver_drafts')).includes(POINT_TITLE));
   assert.ok(!proxy.requests.some(({ path }) => ['/asset/reverify', '/asset/submit'].includes(path)));
   const delivered = () => proxy.requests.find((request) => request.path === '/asset/reuse-result')?.body;
   for (let tries = 0; tries < 50 && !delivered(); tries += 1) await new Promise((resolve) => setTimeout(resolve, 50));
