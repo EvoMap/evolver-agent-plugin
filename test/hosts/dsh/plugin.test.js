@@ -80,7 +80,7 @@ test('a session dsh disposes is distilled through the model service on the sessi
   assert.equal(call.model, 'deepseek-flash');
   assert.equal(call.messages.length, 1);
   assert.deepEqual(call.messages[0].source, { kind: 'plugin:evolver', form: 'instructions' });
-  assert.match(call.messages[0].content[0].text, /^Evolver distillation, prompt atomic-point-v1\./);
+  assert.match(call.messages[0].content[0].text, /^You extract transferable engineering knowledge /);
   const [{ body }] = distills(proxy);
   assert.equal(body.platform, 'dsh');
   assert.equal(body.trigger, 'session_end');

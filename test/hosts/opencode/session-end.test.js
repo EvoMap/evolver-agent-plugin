@@ -38,7 +38,7 @@ test('a fixed error is distilled once its session is deleted, in a tool-less hel
   assert.equal(typeof callsNamed(client, 'update')[0].options.body.time.archived, 'number');
   const [prompt] = callsNamed(client, 'prompt');
   assert.deepEqual(prompt.options.body.model, { providerID: 'anthropic', modelID: 'claude-sonnet' });
-  assert.match(prompt.options.body.parts[0].text, /^Evolver distillation, prompt atomic-point-v1\.[\s\S]*\nR3 check \(exit 1\): npm test\n/);
+  assert.match(prompt.options.body.parts[0].text, /^You extract transferable engineering knowledge [\s\S]*\nR3 check \(exit 1\): npm test\n/);
   await until(() => callsNamed(client, 'delete').length === 1, 'the helper session to go');
 
   const [{ body }] = distills(proxy);
