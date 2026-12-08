@@ -16,7 +16,7 @@ them is in `hosts/README.md`):
 | `/evolver-status` | One JSON object: the plugin's, agent's, installed Evolver's and running Proxy's versions; Proxy state; engine setup, where a failure recorded before a new enough Proxy came up shows as `ready` with that failure as `previous`; Hub sign-in, the session's work turns waiting to be distilled, the last distillation's outcome (its status, the Proxy's reason and the terms it refused, how long ago) and waiting drafts; where the Proxy reports it, its background publishing: whether its verifier is available and why not, how many Genes await verification or were published, and the last attempt's result. |
 | `/evolver-login` | Sign in to the EvoMap Hub: set Evolver up when its Proxy does not answer, start `evolver login` in the background and answer its link and code; once approved, the node the Proxy registered. |
 | `/evolver-search <task or error text>` | Find the best matching strategy or Recipe. Where the host shows the answer to the model, it joins the injection ledger, so the turn's end reports its reuse. |
-| `/evolver-distill [focus]` | Distill the session's work since its last distillation into drafts now, optionally steered by the focus text. It waives the three-turn threshold, never the passing last check. |
+| `/evolver-distill [focus]` | Distill the session's work since its last distillation into drafts now, optionally steered by the focus text. One work turn is enough. Work missing verification evidence may produce an experiential draft if no check failure remains unfixed. |
 | `/evolver-drafts [publish\|discard <number>]` | List drafts; publish one to the Hub for review through `POST /asset/submit`, or drop it. |
 | `/evolver-evolve [focus]` | An evolution checkpoint the agent answers: recall, reflect, record the lesson. |
 | `/evolver-sync`, `/evolver-review`, `/evolver-run`, `/evolver-solidify` | Run the `evolver` CLI in the project (`npx -y @evomap/evolver@2.0.50` when it is not installed), ten minutes at most. |
@@ -44,7 +44,7 @@ Claude Code's options, editable from the `/config` menu, set the same things for
 |---|---|---|
 | `proxy_port` | `$EVOMAP_PROXY_PORT`, then `19820` | Fallback Proxy port. |
 | `recall_enabled` | `true` | Recall one strategy per prompt. |
-| `auto_distill` | `true` | Distill the session's verified work once it holds three work turns or a fixed error, 10 minutes after the fix, 30 minutes after the session went quiet or when it ends, with one completion on your plan. `/evolver-distill` works either way. |
+| `auto_distill` | `true` | Distill eligible work when the session ends, 10 minutes after a verified fix, or after 30 quiet minutes. Verified work needs three work turns or a fixed error. Experiential work needs three turns. A distillation uses one completion on your plan. `/evolver-distill` works either way. |
 | `node_path` | `node` | The Node.js 22.13+ that runs the relay. |
 
 ## Troubleshooting
@@ -61,9 +61,10 @@ State lives in `~/.evolver/state/` (WorkBuddy and MiniMax: their plugin data fol
   kept its state in Claude Code's plugin store, which `evolver-plugin` does not read.
 - **A reuse report seems lost.** Reports wait in `<host>-reports-outbox.json` until the Proxy accepts them, retried
   at every turn end and session start for 8 days.
-- **No draft after verified work.** A session's work turns wait in `<host>-distill-pending.json` until there are
-  three of them or one fixed an error, and the last one's last check passed; one turn of routine work is below that
-  threshold. `/evolver-status` says how many work turns wait and what the last distillation did: below the threshold
+- **No draft after work.** A session's work turns wait in `<host>-distill-pending.json`. A verified range needs a
+  passing final check and three work turns or a fixed error. An experiential range needs three work turns with
+  incomplete check evidence and no unfixed check failure. `/evolver-status` says how many work turns wait and what
+  the last distillation did: below the threshold
   (and why), declined by the model, rejected by the Proxy (with its reason and the terms it refused), drafted, or
   failed. The last 20 outcomes are kept in `<host>-distill-outcomes.json`. A due distillation runs in the background
   without another event (a hook host's waiting worker is named in `<host>-distill-waiter.json`).
@@ -148,11 +149,18 @@ run arms again, so a session left open needs no further event. A hook host keeps
 state folder, `bin/worker.mjs <host> --at=<ms> distill` recorded in `<host>-distill-waiter.json` and replaced only for
 an earlier time; a resident plugin or server keeps one timer.
 
-A due range first meets the gate, with no model call: at least three work turns or one closed error episode (a check,
-compared without its output trimming or redirects, failed, files were edited, and the same check passed), at least
-one check with a known result, and the last work turn's last check passed. Below it, the outcome `below_threshold`
-is logged and nothing else happens: a session still open keeps its range and waits for more work, an ended one drops
-it. A range that passes is kept, as it would be sent, in `<host>-distill-corpus.json` (the last 200, on this machine
+A due range meets one of two gates before the model is called:
+
+- **Verified.** The last work turn's last check passed, and the range has at least three work turns or a closed
+  error episode. An episode closes when an edit follows a failed check and a later passing check covers the same
+  targets. The comparison ignores recognized output trimming and redirects and preserves quoted arguments.
+- **Experiential.** The range has at least three work turns, no unfixed check failure and no final passing check
+  to verify the work. The request carries an empty execution trace. The result stays a local draft until reuse
+  provides evidence for promotion.
+
+Asking for distillation lowers the amount of work required to one turn and keeps the evidence rules for both
+tiers. A range below the gate logs `below_threshold`. An open session waits for more work and an ended session
+drops the range. A range that passes is kept, as it would be sent, in `<host>-distill-corpus.json` (the last 200, on this machine
 only) for `scripts/distill-calibrate.mjs`, and the host's model gets the `session-gene-ir-v1` prompt: the IR's fields
 and rules, a supplement for the record's default kind (`fix` with an error episode, `investigate` with no edits,
 `configure` when only configuration, manifest or CI files changed, else `change`), and the record as numbered lines
@@ -345,8 +353,8 @@ scripts/               pack.mjs, publish-tag.sh
   differently is still the same check. The outcome follows the last check; with none it follows how the turn ended.
   A finished check with no native exit code is unknown (`failed: null`) unless its output contains failure
   evidence or a supported Node/TAP summary with a positive pass count and zero failed tests. An unknown last
-  result keeps the report at tier `none`, keeps the session's work below the distillation gate and claims no saving;
-  it never falls back to an earlier passing check. For Codex runs without an exit code, text-only Jest, Vitest,
+  result keeps the report at tier `none` and claims no saving. An otherwise eligible range can still produce an
+  experiential draft with an empty execution trace. For Codex runs without an exit code, text-only Jest, Vitest,
   pytest, Go and Cargo successes stay unknown unless they emit a supported summary. This can reduce L1 evidence and
   distillation in those projects. An unknown check is a plain command in the distillation record and provides no
   execution trace row; a check whose result is known without an exit code is a check line with no `exit` (and
