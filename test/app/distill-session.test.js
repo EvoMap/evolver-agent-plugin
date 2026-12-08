@@ -294,6 +294,11 @@ test('the gate decides without a model call whether a session\'s work is distill
       ['edit', '/proj/case  spacing.cjs'],
       ['pass', 'node --test "case spacing.cjs"'],
     ] }), ['below_threshold'], 0],
+    ['one fixed error in a directory change followed by a broader check', (ports) => turnOf(ports, 's1', { steps: [
+      ['note', { kind: 'shell', command: 'cd "/proj x" && python -m pytest "tests/case spacing.py::test_one"', exit: 1, output: 'E   TypeError: int\n1 failed in 0.21s' }],
+      ['edit', '/proj x/src/rewrite.py'],
+      ['note', { kind: 'shell', command: 'cd "/proj x" && python -m pytest "tests/case spacing.py" -q 2>&1 | tail -3', exit: 0, output: '4 passed in 0.12s' }],
+    ] }), ['drafted'], 1],
     ['one fixed error, checked again over the whole file through tail', (ports) => turnOf(ports, 's1', { steps: [
       ['note', { kind: 'shell', command: 'python -m pytest testing/test_rewrite.py::TestIssue::test_number', exit: 1, output: 'E   TypeError: int\n1 failed in 0.21s' }],
       ['edit', '/proj/src/rewrite.py'],
