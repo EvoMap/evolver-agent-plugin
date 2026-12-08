@@ -60,7 +60,7 @@ test('a recalled turn that fixed an error is reported under its turn_id, agent-r
     assert.match(textOf(refused), /Draft changes require a direct command/);
   }
   assert.ok(textOf(await call(client, 'evolver_drafts')).includes(POINT_TITLE));
-  assert.ok(!proxy.requests.some(({ path }) => ['/asset/reverify', '/asset/submit'].includes(path)));
+  assert.ok(!proxy.requests.some(({ path }) => path.startsWith('/asset/submit')));
   const delivered = () => proxy.requests.find((request) => request.path === '/asset/reuse-result')?.body;
   for (let tries = 0; tries < 50 && !delivered(); tries += 1) await new Promise((resolve) => setTimeout(resolve, 50));
   assert.deepEqual([delivered().evidence.tier, delivered().evidence.reported_by], ['none', 'agent']);

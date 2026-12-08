@@ -27,15 +27,13 @@ Everything runs from the host's hooks or plugin API:
   never distilled, and nothing reaches the network until you publish a draft. `/evolver-status` names the last
   distillation's outcome, including why the Proxy refused one.
 
-Publishing execution-backed drafts requires a trusted Proxy verifier and its publish receipt.
-When you publish a draft marked `publishable: false`, or a legacy draft without a receipt, the plugin first asks `POST /asset/reverify`
-to run trusted verification. If the verifier is unavailable or rejects the draft, it stays local
-with the reason shown. HTTP execution traces alone cannot authorize publication. A successful
-reverification saves the new bundle and receipt before submission, so a failed submission can
-be retried. The Proxy validates the exact receipt and Gene/Capsule/Event bundle when you publish.
-This plugin does not configure or enable a trusted verifier; the Proxy's platform and isolation
-requirements and validation-command policy still apply. Automatic distillation never calls
-reverification or publication.
+A draft the Proxy verified carries its publish receipt, and publishing it sends `POST /asset/submit`
+with that exact receipt and Gene/Capsule/Event bundle. A draft marked `publishable: false`, or a
+legacy draft without a receipt, goes to `POST /asset/submit-candidate` instead: the Proxy accepts only a
+pair it stored itself and publishes the Gene as a candidate whose Capsule claims no success and keeps
+no execution trace, and the Hub's trial decides whether it is promoted. The session trace stays
+in the local draft. If the Proxy or Hub refuses, the draft stays local with the reason shown and can be
+published again under the same request id. Automatic distillation never publishes.
 
 ## Hosts
 
