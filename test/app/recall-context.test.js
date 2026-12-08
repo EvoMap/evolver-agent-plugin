@@ -95,6 +95,59 @@ test('a host that tells the answer among its tool notes, not at the turn end, st
   assert.deepEqual(fetchContexts(requests).at(-1).recent_turns.at(-1), { role: 'assistant', text: 'Three uploads failed on a 413.' });
 });
 
+test('a late answer updates only the matching historical turn', async (t) => {
+  for (const scenario of ['next turn', 'late re-judge', 'superseded', 'new epoch']) await t.test(scenario, async () => {
+    const { ports, requests, advance } = memoryPorts();
+    const firstPrompt = 'Prepare uploader retries';
+    const secondPrompt = 'Proceed with cache cleanup';
+    const record = (answer) => ({ checks: [], commands: [], paths: [], edits: [], answer });
+    const end = (turnId, recordOf) => turnEnded(ports, { sessionId: 's', turnId, reason: 'answer', recordOf });
+    const reading = Promise.withResolvers(), older = Promise.withResolvers();
+    const oldAnswer = record('Three uploader tests passed.');
+    if (scenario === 'new epoch') {
+      // Let the old end read its evidence before the session is replaced.
+      const take = ports.notes.take;
+      ports.notes.take = async (...args) => {
+        const notes = await take(...args);
+        ports.notes.take = take;
+        return { ...notes, commit: async () => { reading.resolve(); await older.promise; await notes.commit(); } };
+      };
+    }
+    await turn(ports, firstPrompt, undefined, { turnId: 'first' });
+    if (scenario === 'late re-judge') await end('first', () => record('The uploader tests are queued.'));
+    const late = end('first', () => {
+      if (scenario === 'new epoch') return oldAnswer;
+      reading.resolve();
+      return older.promise;
+    });
+    await reading.promise;
+    try {
+      advance(2_001);
+      if (scenario === 'superseded') await end('first', () => record('Uploader runs are still pending.'));
+      if (scenario === 'new epoch') {
+        await ports.sessions.update('s', () => ({}));
+        await turn(ports, firstPrompt, 'A new session has no uploader result yet.', { turnId: 'first' });
+      }
+      await turn(ports, secondPrompt, 'Cache cleanup complete.', { turnId: 'second' });
+    } finally {
+      older.resolve(oldAnswer);
+      await late;
+    }
+    await turn(ports, 'Summarize the last two results');
+    assert.deepEqual(fetchContexts(requests).at(-1).recent_turns, [
+      { role: 'user', text: firstPrompt },
+      { role: 'assistant', text: {
+        'next turn': 'Three uploader tests passed.',
+        'late re-judge': 'Three uploader tests passed.',
+        superseded: 'Uploader runs are still pending.',
+        'new epoch': 'A new session has no uploader result yet.',
+      }[scenario] },
+      { role: 'user', text: secondPrompt },
+      { role: 'assistant', text: 'Cache cleanup complete.' },
+    ]);
+  });
+});
+
 test('a re-judged host turn keeps its newest answer even if another record has none', async () => {
   const { ports, requests } = memoryPorts();
   await turn(ports, 'Add retries to the uploader client', undefined, { turnId: 'first' });
