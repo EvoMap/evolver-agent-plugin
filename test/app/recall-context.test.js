@@ -5,6 +5,7 @@ import { promptSubmitted } from '../../lib/app/prompt.js';
 import { sessionEnded } from '../../lib/app/session-end.js';
 import { toolFinished } from '../../lib/app/tool-result.js';
 import { turnEnded } from '../../lib/app/turn-end.js';
+import { sessionOf, withRecentAnswer } from '../../lib/session/state.js';
 import { memoryPorts } from './memory-ports.js';
 
 const fetchContexts = (requests) => requests.filter(({ path }) => path === '/asset/fetch').map(({ body }) => body.context);
@@ -93,6 +94,11 @@ test('a host that tells the answer among its tool notes, not at the turn end, st
   await turnEnded(ports, { sessionId: 's', reason: 'answer' });
   await turn(ports, 'Fix those');
   assert.deepEqual(fetchContexts(requests).at(-1).recent_turns.at(-1), { role: 'assistant', text: 'Three uploads failed on a 413.' });
+});
+
+test('an unidentified late answer cannot replace a legacy historical answer', () => {
+  const session = sessionOf({ recentTurns: [{ prompt: 'Check uploader retries', answer: 'The uploader tests passed.' }] });
+  assert.equal(withRecentAnswer(session, {}, 'A different completion.'), undefined);
 });
 
 test('a late answer updates only the matching historical turn', async (t) => {

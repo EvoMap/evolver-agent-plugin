@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { recallStrategy } from '../lib/recall.js';
+import { rankedRecipes } from '../lib/recipe.js';
 import { recipeSearchAnswer } from './helpers/recipe-search.js';
 
 const PROMPT = 'set up retry with backoff for the flaky upload client';
@@ -153,11 +154,14 @@ test('a Recipe with a missing required step gives way to the next ranked Recipe'
 });
 
 test('Recipe fallbacks stay within the search limit', async () => {
-  const recipes = Array.from({ length: 6 }, (_, index) => ({
+  const recipes = Array.from({ length: 5 }, (_, index) => ({
     ...HOLLOW_RECIPE, id: 'missing-' + index,
     steps: HOLLOW_RECIPE.steps.map((step) => ({ ...step, asset_id: step.asset_id + index })),
   }));
-  const stub = proxy({ recipes: [...recipes, RECIPE] });
+  recipes.push(RECIPE);
+  const ranked = rankedRecipes(recipeSearchAnswer(recipes, { context: CONTEXT }), new Set());
+  assert.deepEqual(ranked.map(({ recipe }) => recipe.id), recipes.map(({ id }) => id));
+  const stub = proxy({ recipes });
   assert.deepEqual((await recalled(stub.proxyFetch)).ids, ['sha256:gene']);
   assert.equal(stub.stepFetches().length, 5);
 });
