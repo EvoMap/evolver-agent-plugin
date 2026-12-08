@@ -13,7 +13,7 @@ import { environmentFor, RESIDENT } from '../../../lib/runtime/environment.js';
 import { ownerIsGone } from '../../../lib/runtime/process/owner.js';
 import { transcripts } from '../../../lib/runtime/transcripts.js';
 import { PROMPT } from '../../app/memory-ports.js';
-import { IR } from '../../app/work-turns.js';
+import { POINT_ANSWER } from '../../app/work-turns.js';
 import { fakeProxy } from '../../helpers/fake-proxy.js';
 import { useProcessHome } from '../../helpers/process-home.js';
 
@@ -32,7 +32,7 @@ async function fixture({ failFirst = false } = {}) {
   const { ports } = environmentFor({ profile, env, lifetime: RESIDENT, runBackground: runBackgroundTasks, overrides: {
     owner: { current: () => owner, self: () => process.pid, isGone: ownerIsGone },
     clock: { now: () => Date.now() + skew, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) },
-    model: { complete: async () => { calls += 1; if (failFirst && calls === 1) throw new Error('transient model failure'); return { answer: JSON.stringify(IR), usage: null }; } },
+    model: { complete: async () => { calls += 1; if (failFirst && calls === 1) throw new Error('transient model failure'); return { answer: POINT_ANSWER, usage: null }; } },
     engine: { needsSetup: async () => false, takeUnannounced: async () => null },
   } });
   const driver = createDriver({ profile, ports, transcripts, env, lifetime: RESIDENT });

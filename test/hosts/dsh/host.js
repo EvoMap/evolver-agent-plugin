@@ -15,11 +15,11 @@ import { pathToFileURL } from 'node:url';
 import { pack } from '../../../scripts/pack.mjs';
 import { fakeProxy } from '../../helpers/fake-proxy.js';
 import { ASSET, PROMPT } from '../../app/memory-ports.js';
-import { IR } from '../../app/work-turns.js';
+import { POINT_ANSWER } from '../../app/work-turns.js';
 
 export { ASSET, PROMPT };
 export const DSH = JSON.parse(readFileSync(new URL('../../fixtures/dsh/payloads.json', import.meta.url), 'utf8'));
-export const GENE = JSON.stringify(IR);
+export const GENE = POINT_ANSWER;
 export const DRAFTED = { ok: true, distill_id: 'distill_1', quality: { ok: true, score: 0.9 }, gene: { asset_id: 'sha256:gene' }, capsule: { asset_id: 'sha256:capsule', summary: 'Retry Redis deterministically.' } };
 
 const PACKAGE = '@evomap/dsh-evolver';

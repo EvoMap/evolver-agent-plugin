@@ -18,7 +18,7 @@ import { EPISODE_QUIET_MS } from '../../lib/distill/range.js';
 import { sessionOf as sessionOfStored } from '../../lib/session/state.js';
 import { contentHashOf, fileStoresOf } from '../../lib/runtime/store/file-stores.js';
 import { ASSET, PROMPT, memoryPorts } from './memory-ports.js';
-import { DRAFTED, IR, fixTurn, modelAnswering } from './work-turns.js';
+import { DRAFTED, fixTurn, modelAnswering } from './work-turns.js';
 
 const WAIT = { waitMs: 5_000 };
 const nativePassingCheck = JSON.parse(readFileSync(new URL('../fixtures/node-spec-passing-errors.json', import.meta.url), 'utf8'));
@@ -65,10 +65,11 @@ test('a recalled strategy ends with the spec line, and its turn end reports it w
   assert.equal(ended.reports.length, 1);
   assert.equal(ended.reports[0].task_id, 'testagent:s1:1');
   assert.equal(ended.reports[0].outcome, 'success');
+  assert.equal(ended.reports[0].platform, 'testagent', 'the receipt names the platform, as a trial report does');
   assert.deepEqual(ended.reports[0].evidence, { tier: 'L1', applied: 'used', check: { kind: 'test', passed: true, fail_then_pass: true }, source: 'observed', aborted: false, stage: 'immediate' });
   assert.deepEqual(ended.record.checks.at(-1), { command: nativePassingCheck.command, exit: 0, failed: false });
   const range = (await ports.candidates.read()).s1;
-  assert.deepEqual(range.turns[0].steps.at(-1), { kind: 'check', command: nativePassingCheck.command, exit: 0, failed: false });
+  assert.deepEqual(range.turns[0].steps.at(-1), { kind: 'check', command: nativePassingCheck.command, exit: 0, failed: false, output: nativePassingCheck.output.trimEnd() }, 'a passing check keeps its output too');
   assert.equal(ended.isDistillable, true, 'the observed failure, edit and pass leave no failed-check gate');
   assert.deepEqual(queued.map(({ report }) => report.task_id), ['testagent:s1:1']);
   assert.ok(scheduled.includes('drain'));
@@ -605,7 +606,7 @@ test('a session end closes its final range when the verified turn lands after an
 });
 
 test('a session end closes its late final turn after the range in its snapshot was distilled', async () => {
-  const { ports } = memoryPorts({ model: modelAnswering(IR), distillAnswer: { status: 'stored', gene: DRAFTED.gene } });
+  const { ports } = memoryPorts({ model: modelAnswering(), distillAnswer: { status: 'stored', gene: DRAFTED.gene } });
   await verifiedTurn(ports, 's1');
   await end(ports, 's1', { model: 'model-x' });
   await verifiedTurn(ports, 's1', { prompt: 'continue the Redis repair' });
@@ -725,7 +726,7 @@ test('a prompt waits until session and range cleanup finish before opening a new
 });
 
 test('late session cleanup cannot close a replacement range after a prompt bypasses the held lifecycle lock', async (t) => {
-  const { ports } = memoryPorts({ model: modelAnswering(IR), distillAnswer: { status: 'stored', gene: DRAFTED.gene } });
+  const { ports } = memoryPorts({ model: modelAnswering(), distillAnswer: { status: 'stored', gene: DRAFTED.gene } });
   const dir = mkdtempSync(join(tmpdir(), 'evolver-session-end-fallback-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const { sessions, candidates } = fileStoresOf({ dir, agent: 'testagent' });
