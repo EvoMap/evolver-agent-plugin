@@ -1,29 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 EvoMap
 
-export const COARSE_SAMPLES = 3;
-const MIN_QUOTE_CHARS = 8;
+import { isCommonKnowledge, SCREEN_SAMPLES } from '../../lib/distill/screen.js';
+
 const BOOTSTRAP_ROUNDS = 5000;
-
-// Models re-type quotes with other whitespace, quoting and markdown emphasis, and the record writes a line break as ↵;
-// none of that makes a quote less verbatim.
-const comparable = (text) => String(text).replace(/[\s↵`"'“”*]/g, '').toLowerCase();
-
-/** Whether every quote is copied from the text of one record line; a quote spliced across lines is not. */
-export function isVerbatim(quotes, recordTexts) {
-  const lines = recordTexts.map(comparable);
-  return Array.isArray(quotes) && quotes.length > 0 && quotes.every((quote) => {
-    const wanted = comparable(quote);
-    return wanted.length >= MIN_QUOTE_CHARS && lines.some((line) => line.includes(wanted));
-  });
-}
 
 export function gateOf(point) {
   if (point.scope === 'project_bound') return 'project_bound';
   return point.evidence_ok ? 'candidate' : 'not_verbatim';
 }
 
-export const isCoarseDropped = (votes) => votes.filter((vote) => vote === true).length * 2 > COARSE_SAMPLES;
+export const isCoarseDropped = isCommonKnowledge;
 
 const SCORES = ['transferable', 'novel', 'actionable', 'correct'];
 
@@ -32,7 +19,7 @@ export const isVerdict = (verdict) => SCORES.every((score) => [0, 1, 2].includes
 
 /** Whether a judged row holds a full judgment: a valid verdict and a yes or no from every coverage sample. */
 export const isJudged = (row) => isVerdict(row?.verdict) && Array.isArray(row.votes)
-  && row.votes.length === COARSE_SAMPLES && row.votes.every((vote) => typeof vote === 'boolean');
+  && row.votes.length === SCREEN_SAMPLES && row.votes.every((vote) => typeof vote === 'boolean');
 
 // A judge's own `keep` can disagree with its scores; the rule its prompt states decides.
 const meetsKeepRule = (verdict) => verdict.transferable === 2 && verdict.novel >= 1 && verdict.actionable >= 1

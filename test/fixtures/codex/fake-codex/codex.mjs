@@ -1,6 +1,6 @@
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync } from 'node:fs';
 
-const GENE = JSON.parse(readFileSync(new URL('../../session-ir.json', import.meta.url), 'utf8'));
+import { pointAnswerTo } from '../../point-answer.mjs';
 
 // `mcp list --json` answers FAKE_CODEX_MCP (a JSON listing; `fail` exits 1), and is logged like a run.
 if (process.argv.slice(2).includes('mcp')) {
@@ -18,7 +18,7 @@ process.stdin.on('end', () => {
   const events = [
     { type: 'thread.started', thread_id: '01a17b41-234d-7660-97de-2514627287b0' },
     { type: 'turn.started' },
-    { type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: process.env.FAKE_CODEX_ANSWER ?? JSON.stringify(GENE) } },
+    { type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: process.env.FAKE_CODEX_ANSWER ?? pointAnswerTo(prompt) } },
     { type: 'turn.completed', usage: { input_tokens: 900, cached_input_tokens: 0, cache_write_input_tokens: 0, output_tokens: 120, reasoning_output_tokens: 0 } },
   ];
   process.stdout.write(events.map((event) => `${JSON.stringify(event)}\n`).join(''));

@@ -13,7 +13,7 @@ import { promptSubmitted } from '../../../lib/app/prompt.js';
 import { turnEnded } from '../../../lib/app/turn-end.js';
 import { modelRunnerOf } from '../../../lib/runtime/model-executor.js';
 import { PROMPT, RECIPE, RECIPE_STEPS, memoryPorts } from '../../app/memory-ports.js';
-import { IR } from '../../app/work-turns.js';
+import { POINT_ANSWER } from '../../app/work-turns.js';
 import { closeProxyWhenSettled, fakeProxy } from '../../helpers/fake-proxy.js';
 
 async function fixture(t) {
@@ -126,7 +126,7 @@ function appServer(f, file = f.env.ZCODE_CLI_PATH) {
       const child = params.prompt === 'cancel' ? spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']) : null;
       fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify({ cwd, pid: process.pid, child: child?.pid, selection: params.selection }));
       if (child) return;
-      const text = ${JSON.stringify(JSON.stringify(IR))};
+      const text = ${JSON.stringify(POINT_ANSWER)};
       const reply = JSON.stringify({ id, result: { selection: params.selection, finishReason: 'stop', text } });
       process.stdout.write(reply.slice(0, 12));
       setImmediate(() => process.stdout.write(reply.slice(12) + '\\n'));
@@ -215,8 +215,8 @@ test('only matching native turn and tool IDs count towards a verified turn', asy
   assert.equal(existsSync(request.cwd), false);
   assert.equal(f.read('zcode-distill-drafts.json', [])[0]?.publishable, false);
   assert.equal(f.proxy.requests.filter(({ path }) => path === '/conversation/distill').length, 1);
-  const { ir_version, ir, publish } = f.proxy.requests.find(({ path }) => path === '/conversation/distill').body;
-  assert.deepEqual([ir_version, ir, publish], ['session-gene-ir-v1', IR, false]);
+  const { ir_version, point, screen, publish } = f.proxy.requests.find(({ path }) => path === '/conversation/distill').body;
+  assert.deepEqual([ir_version, point, screen, publish], ['atomic-point-v1', JSON.parse(POINT_ANSWER).insights[0], null, false]);
   assert.equal(f.proxy.requests.some(({ path }) => path === '/asset/submit'), false);
 });
 
@@ -256,7 +256,7 @@ test('Desktop runs its bundled CLI when no explicit CLI path is configured', asy
   await delay(2_000);
   model.configDigest = desktop.configStamp().split(':').at(-1);
   const { answer } = await desktop.complete(model, 'verify fixture');
-  assert.deepEqual(JSON.parse(answer), IR);
+  assert.equal(answer, POINT_ANSWER);
   const request = JSON.parse(readFileSync(marker, 'utf8'));
   assert.deepEqual(request.selection, f.selection);
   assert.equal(existsSync(request.cwd), false);

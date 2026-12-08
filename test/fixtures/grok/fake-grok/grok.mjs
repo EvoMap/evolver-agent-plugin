@@ -1,10 +1,12 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 
-const GENE = JSON.parse(readFileSync(new URL('../../session-ir.json', import.meta.url), 'utf8'));
+import { pointAnswerTo } from '../../point-answer.mjs';
+
 const ANSWER = JSON.parse(readFileSync(new URL('../print-answer.json', import.meta.url), 'utf8'));
 
 const args = process.argv.slice(2);
 const promptFile = args[args.indexOf('--prompt-file') + 1];
 const isolation = Object.fromEntries(Object.entries(process.env).filter(([name]) => /^GROK_/.test(name)));
-appendFileSync(process.env.FAKE_GROK_LOG, `${JSON.stringify({ args, prompt: readFileSync(promptFile, 'utf8'), cwd: process.cwd(), headless: process.env.EVOLVER_HEADLESS ?? null, isolation })}\n`);
-process.stdout.write(`${JSON.stringify({ ...ANSWER, text: JSON.stringify(GENE), cwd: process.cwd() }, null, 2)}\n`);
+const prompt = readFileSync(promptFile, 'utf8');
+appendFileSync(process.env.FAKE_GROK_LOG, `${JSON.stringify({ args, prompt, cwd: process.cwd(), headless: process.env.EVOLVER_HEADLESS ?? null, isolation })}\n`);
+process.stdout.write(`${JSON.stringify({ ...ANSWER, text: pointAnswerTo(prompt), cwd: process.cwd() }, null, 2)}\n`);

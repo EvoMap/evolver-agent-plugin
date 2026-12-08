@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 
 import { createPluginChannel } from '../../../lib/channels/plugin/adapter.js';
-import { isIrPrompt } from '../../../lib/distill/ir-prompt.js';
+import { isDistillPrompt } from '../../../lib/distill/point-prompt.js';
 import { withoutSecrets } from '../../../lib/redact.js';
 import { isVerificationCommand } from '../../../lib/verification.js';
 import profile from '../profile.js';
@@ -197,7 +197,7 @@ export async function connectCopilot(joinSession, { env = process.env, overrides
     const occurredAt = timestamp instanceof Date ? timestamp.getTime() : timestamp;
     if (closed || ending || current || !id(sessionId) || (native?.sessionId && native.sessionId !== sessionId)
       || (session && session.sessionId !== sessionId) || typeof workingDirectory !== 'string' || !isAbsolute(workingDirectory)
-      || typeof prompt !== 'string' || typeof transformedPrompt !== 'string' || !Number.isFinite(occurredAt) || isIrPrompt(prompt)
+      || typeof prompt !== 'string' || typeof transformedPrompt !== 'string' || !Number.isFinite(occurredAt) || isDistillPrompt(prompt)
       || !(await flushTerminal())) return {};
     const at = { sessionId, cwd: workingDirectory, turnId: randomUUID() };
     if (!session) {

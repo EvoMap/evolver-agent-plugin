@@ -3,10 +3,10 @@
 // Copyright (c) 2026 EvoMap
 
 // The offline evaluator for distillation: freezes a calibration corpus, extracts knowledge points from it with a
-// candidate prompt, has them judged blind, and compares runs segment by segment on the same frozen sessions.
+// candidate prompt (the plugin's own, or other rules in its frame from --prompt), has them judged blind, and compares runs segment by segment on the same frozen sessions.
 //
 //   node scripts/distill-eval.mjs freeze <corpus.json> <snapshot-dir>
-//   node scripts/distill-eval.mjs extract <snapshot-dir> <run-dir> --prompt <file> [--model "<cmd>"] [--limit <n>] [--concurrency <n>]
+//   node scripts/distill-eval.mjs extract <snapshot-dir> <run-dir> [--prompt <file>] [--model "<cmd>"] [--limit <n>] [--concurrency <n>]
 //   node scripts/distill-eval.mjs judge <run-dir> [--baseline-model "<cmd>"] [--judge-model "<cmd>"] [--concurrency <n>]
 //   node scripts/distill-eval.mjs label <run-dir>
 //   node scripts/distill-eval.mjs report <run-dir> [<other-run-dir>]
@@ -25,11 +25,14 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { rangeOfCorpusEntry } from '../lib/distill/corpus.js';
-import { numberedRecordOf } from '../lib/distill/ir-prompt.js';
+import { jsonIn } from '../lib/distill/model-json.js';
+import { isVerbatim } from '../lib/distill/point.js';
+import { POINT_RULES, pointPromptOf } from '../lib/distill/point-prompt.js';
 import { sessionRecordOf } from '../lib/distill/record.js';
+import { baselinePromptOf, coveredPromptOf, SCREEN_SAMPLES } from '../lib/distill/screen.js';
 import { withoutSecrets } from '../lib/redact.js';
-import { candidatesOf, COARSE_SAMPLES, isCoarseDropped, isJudged, isKept, isVerdict, isVerbatim, latestByKey, pairedComparisonOf, runSummaryOf } from './distill-eval/measure.mjs';
-import { baselinePromptOf, coveredPromptOf, duplicatesPromptOf, extractPromptOf, judgePromptOf, jsonIn } from './distill-eval/prompts.mjs';
+import { candidatesOf, isCoarseDropped, isJudged, isKept, isVerdict, latestByKey, pairedComparisonOf, runSummaryOf } from './distill-eval/measure.mjs';
+import { duplicatesPromptOf, judgePromptOf } from './distill-eval/prompts.mjs';
 import { isStopped, modelAnswer } from './model-answer.mjs';
 
 const ISOLATED_CLAUDE = 'claude -p --output-format json --max-turns 1 --tools "" --strict-mcp-config --setting-sources ""';
@@ -111,10 +114,9 @@ async function extractedRow({ entry, index }, { instructions, model }) {
   const row = { index, session_id: entry.session_id };
   // sessionRecordOf redacts every turn again by today's rules, so the model reads what the plugin itself would send.
   const { record } = sessionRecordOf(rangeOfCorpusEntry(entry));
-  const numbered = numberedRecordOf(record);
   let answer;
   try {
-    answer = await answerOf(model, extractPromptOf(instructions, numbered));
+    answer = await answerOf(model, pointPromptOf({ record, rules: instructions }));
   } catch (error) {
     return { ...row, error: messageOf(error) };
   }
@@ -125,13 +127,14 @@ async function extractedRow({ entry, index }, { instructions, model }) {
 }
 
 async function extract([snapshotDir, runDir], values) {
-  if (!snapshotDir || !runDir || !values.prompt) throw new Error('Usage: distill-eval.mjs extract <snapshot-dir> <run-dir> --prompt <file>');
+  if (!snapshotDir || !runDir) throw new Error('Usage: distill-eval.mjs extract <snapshot-dir> <run-dir> [--prompt <file>]');
   const limit = countOf(values.limit, 'limit', Infinity);
   const concurrency = countOf(values.concurrency, 'concurrency', DEFAULT_CONCURRENCY);
   const { sha256, corpus } = frozenCorpusOf(snapshotDir);
-  const instructions = readFileSync(values.prompt, 'utf8');
+  const instructions = values.prompt ? readFileSync(values.prompt, 'utf8') : POINT_RULES;
   const model = modelOf(values.model, 'extract');
-  startedRun(runDir, { snapshot_sha256: sha256, prompt_sha256: sha256Of(instructions), prompt: values.prompt, model: withoutSecrets(model.command) });
+  const promptSha256 = sha256Of(pointPromptOf({ record: [], rules: instructions }));
+  startedRun(runDir, { snapshot_sha256: sha256, prompt_sha256: promptSha256, prompt: values.prompt ?? 'the plugin\'s own rules', model: withoutSecrets(model.command) });
   const path = files(runDir).extracted;
   const done = new Set(latestByKey(readJsonl(path), (row) => row.index).filter((row) => !row.error).map((row) => row.index));
   const todo = corpus.slice(0, limit).map((entry, index) => ({ entry, index })).filter(({ entry, index }) => !done.has(index) && entry.turns?.length > 0);
@@ -144,7 +147,7 @@ async function judgedRow({ key, index, point }, { baselineModel, judgeModel }) {
   try {
     const answers = [];
     const votes = [];
-    for (let sample = 0; sample < COARSE_SAMPLES; sample += 1) {
+    for (let sample = 0; sample < SCREEN_SAMPLES; sample += 1) {
       const answer = await answerOf(baselineModel, baselinePromptOf(point));
       const covered = jsonIn(await answerOf(baselineModel, coveredPromptOf(point, answer)))?.covered;
       answers.push(answer);
