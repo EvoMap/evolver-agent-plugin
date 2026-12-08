@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { after, before, test } from 'node:test';
 
+import gemini from '../../hosts/gemini/profile.js';
 import { defineProfile } from '../../lib/agent/profile.js';
 import { runHookProcess } from '../../lib/channels/hook/runner.js';
 import { PROMPT } from '../app/memory-ports.js';
@@ -62,6 +63,37 @@ test('corrupt hook state stays intact and emits a diagnostic alongside the neutr
   assert.match(diagnostic, /EINVALIDSTATE/);
   assert.doesNotMatch(diagnostic, /private text/);
   assert.equal(readFileSync(file, 'utf8'), '{"private text":');
+});
+
+test('a recall-only hook reports corrupt state without exposing its contents', async () => {
+  const env = { ...proxy.env, GEMINI_CLI_HOME: proxy.env.HOME };
+  const sessionId = 'gemini-corrupt';
+  const key = createHash('sha256').update(sessionId).digest('hex').slice(0, 16);
+  const dir = gemini.stateDir(env);
+  const file = join(dir, 'gemini-session-' + key + '.json');
+  const corrupt = '{"fixture-only detail":';
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, corrupt);
+  const requestCount = proxy.requests.length;
+  const stdin = Readable.from([JSON.stringify({
+    hook_event_name: 'BeforeAgent', session_id: sessionId, cwd: proxy.env.HOME, timestamp: new Date().toISOString(), prompt: PROMPT,
+  })]);
+  let output = '';
+  let diagnostic = '';
+  let exitCode;
+  await runHookProcess('gemini', 'BeforeAgent', {
+    stdin, env,
+    stdout: { write: (text, done) => { output += text; done(); } },
+    stderr: { write: (text, done) => { diagnostic += text; done(); } },
+    exit: (code) => { exitCode = code; },
+    profileOf: async () => ({ ...gemini, owner: 'self' }),
+  });
+  assert.deepEqual(JSON.parse(output), {});
+  assert.equal(exitCode, 0);
+  assert.match(diagnostic, /EINVALIDSTATE/);
+  assert.doesNotMatch(diagnostic, /fixture-only detail/);
+  assert.equal(readFileSync(file, 'utf8'), corrupt);
+  assert.equal(proxy.requests.length, requestCount);
 });
 
 test('a failed Windows worker launch is reported by the hook', { skip: process.platform !== 'win32' }, () => {
