@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { checkEvidenceOf, checkIdentityOf, checkKindOf, staleSignalOf } from '../lib/checks.js';
+import { checkEvidenceOf, checkIdentityOf, checkKindOf, coversCheck, staleSignalOf } from '../lib/checks.js';
 
 test('every check command maps onto the four kinds the Hub accepts', () => {
   assert.equal(checkKindOf('npx -p typescript tsc -p .'), 'typecheck');
@@ -40,6 +40,16 @@ test('different checks stay different, and a logical or is not an output pipe', 
   assert.notEqual(checkIdentityOf('cd a && npm test'), checkIdentityOf('cd b && npm test'));
   assert.equal(checkIdentityOf('npm test || true'), 'npm test || true');
   assert.equal(checkEvidenceOf([{ command: 'npm run lint | tail -3', failed: true }, { command: 'npm test | tail -3', failed: false }]).fail_then_pass, false);
+});
+
+test('check identity preserves quoted argument contents and word boundaries', () => {
+  assert.equal(checkIdentityOf('node  --test "case  spacing.cjs" 2>&1 | tail -9'), 'node --test "case  spacing.cjs"');
+  assert.equal(checkIdentityOf('node --test "case | tail.cjs" > "test log.txt"'), 'node --test "case | tail.cjs"');
+  assert.equal(coversCheck('node --test "case spacing.cjs"', 'node --test "case  spacing.cjs"'), false);
+  assert.equal(coversCheck('pytest "case first.py"', 'pytest "case second.py"'), false);
+  assert.equal(coversCheck('pytest', 'pytest "case second.py"'), true);
+  assert.equal(coversCheck('python -m pytest "tests/case spacing.py" -q', 'python -m pytest "tests/case spacing.py::test_one"'), true);
+  assert.equal(coversCheck('pytest "tests/case spacing.py" -k "works once"', 'pytest "tests/case spacing.py"'), false);
 });
 
 test('a failed check whose output names a deprecated endpoint, unknown flag, missing export or missing path yields a sanitized stale signal', () => {
