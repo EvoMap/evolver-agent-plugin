@@ -52,6 +52,53 @@ test('a turn recalls once per distinct failure and for two failures at most', as
   assert.equal(stuckFetches(requests).length, 2);
 });
 
+test('a failed check cannot claim or write a recall in a replacement epoch with the same turn number', async (t) => {
+  for (const pause of ['before claim', 'after request']) await t.test(pause, async () => {
+    const { ports, requests, advance } = memoryPorts();
+    await stuckTurn(ports);
+    const old = await ports.sessions.read('s1');
+    const entered = Promise.withResolvers(), release = Promise.withResolvers();
+    if (pause === 'before claim') {
+      const read = ports.notes.read;
+      ports.notes.read = async (...args) => {
+        const notes = await read(...args);
+        entered.resolve();
+        await release.promise;
+        return notes;
+      };
+    } else {
+      const request = ports.proxy.request;
+      ports.clock.sleep = (_ms, signal) => new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+      ports.proxy.request = async (method, path, body) => {
+        const result = await request(method, path, body);
+        if (path !== '/asset/fetch' || body.context?.trigger !== 'check_failed') return result;
+        entered.resolve();
+        await release.promise;
+        return { ...result, data: {
+          ...result.data, trial_withheld: { asset_id: 'sha256:' + 'b'.repeat(64), withheld_id: 'old-trial' },
+        } };
+      };
+    }
+    const running = stuck(ports, FAILED);
+    let replacement;
+    try {
+      await entered.promise;
+      await ports.sessions.update('s1', () => ({}));
+      advance(1);
+      ports.settings = { recall: false };
+      await promptSubmitted(ports, { sessionId: 's1', prompt: 'Review the new uploader report.', waitMs: 0 });
+      replacement = await ports.sessions.read('s1');
+      assert.equal(replacement.turn, old.turn);
+      assert.notEqual(replacement.sessionEpoch, old.sessionEpoch);
+    } finally {
+      release.resolve();
+    }
+    assert.equal(await running, '');
+    assert.deepEqual(await ports.sessions.read('s1'), replacement);
+    assert.equal(stuckFetches(requests).length, pause === 'before claim' ? 0 : 1);
+  });
+});
+
 test('a passing check, a non-check, an error-free failure, a command turn or recall turned off recalls nothing', async () => {
   const cases = [
     [{ kind: 'shell', command: 'npm test', exit: 0, output: 'ℹ pass 3\nℹ fail 0' }],
