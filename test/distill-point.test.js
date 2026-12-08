@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { pointProblemOf } from '../lib/distill/point.js';
+import { pointProblemOf, pointsAnswerOf } from '../lib/distill/point.js';
 import { screenOf } from '../lib/distill/screen.js';
 
 const RECORD = [{ kind: 'prompt', text: 'fix the flaky redis retries' }, { kind: 'output', text: 'MaxRetriesPerRequestError: Reached the max ↵ retries per request limit' }];
@@ -52,4 +52,35 @@ test('the screen samples a trigger-only answer three times and stops once most c
   assert.equal(known.asked.length, 4);
 
   assert.equal(await screenOf(POINT, answering(['maybe']).ask), null);
+});
+
+const LONG_TRIGGER = `Tests fail with MaxRetriesPerRequestError ${'while the Redis connection drops '.repeat(5)}`.trim();
+
+test('an answer is repaired to the Proxy\'s limits where it can be, and what no repair fixes is named for the rewrite', () => {
+  const pointIn = (fields) => JSON.stringify({ insights: [{ ...POINT, ...fields }] });
+  const rows = [
+    ['a sound point is left as it is', pointIn({}), { point: POINT }],
+    ['a long trigger is cut at a word', pointIn({ trigger: LONG_TRIGGER }), { trigger: (text) => text.length <= 160 && text.endsWith('…') && LONG_TRIGGER.startsWith(`${text.slice(0, -1)} `) }],
+    ['an insight of four sentences keeps three', pointIn({ insight: 'One here. Two here. Three here. Four here.' }), { insight: 'One here. Two here. Three here.' }],
+    ['a Chinese condition keeps its first sentence', pointIn({ applies_when: '测试共用一个 Redis 客户端。连接在负载下断开。' }), { applies_when: '测试共用一个 Redis 客户端。' }],
+    ['a lone step becomes a list of one, and a fourth step goes', pointIn({ action: ['Run `a`.', 'Run `b`.', 'Run `c`.', 'Run `d`.'] }), { action: ['Run `a`.', 'Run `b`.', 'Run `c`.'] }],
+    ['a lone quote becomes a list', pointIn({ evidence: POINT.evidence[0] }), { evidence: POINT.evidence }],
+    ['a quote too long is dropped whole', pointIn({ evidence: ['y'.repeat(401), ...POINT.evidence] }), { evidence: POINT.evidence }],
+    ['a portable point binds nothing and gets the default not_when', pointIn({ bound_identifiers: undefined, not_when: '' }), { bound_identifiers: [], not_when: (text) => typeof text === 'string' && text.length > 0 }],
+    ['text that is no JSON', 'Nothing worth sharing here.', { problem: 'it holds no JSON object' }],
+    ['JSON with no insights list', '{"points": []}', { problem: 'its JSON object has no "insights" list' }],
+    ['a point with no evidence or trigger', pointIn({ evidence: [], trigger: ' ' }), { problem: 'insights[0] has no "trigger", "evidence"' }],
+    ['a project-bound point naming no identifiers', pointIn({ scope: 'project_bound', bound_identifiers: undefined }), { problem: 'insights[0] has no "bound_identifiers"' }],
+  ];
+  for (const [name, reply, expected] of rows) {
+    const { points, problem } = pointsAnswerOf(reply);
+    if (expected.problem) { assert.equal(problem, expected.problem, name); continue; }
+    assert.equal(problem, undefined, name);
+    const [point] = points;
+    if (expected.point) { assert.deepEqual(point, expected.point, name); continue; }
+    for (const [field, wanted] of Object.entries(expected)) {
+      if (typeof wanted === 'function') assert.ok(wanted(point[field]), `${name}: ${JSON.stringify(point[field])}`);
+      else assert.deepEqual(point[field], wanted, name);
+    }
+  }
 });

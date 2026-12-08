@@ -33,6 +33,20 @@ Evolver flags from hooks; its persistent preferences are described below.
 | `EVOLVER_RECALL` | (on) | `off` turns recall off. |
 | `EVOLVER_AUTO_DISTILL` | (on) | `off` leaves distillation to an explicit command. |
 
+`~/.evolver/settings.json` may name, per agent and in order, the models a distillation asks before the session's own
+route. Each entry has the shape that agent's session model is recorded in. The file is read again at each
+distillation; the Proxy keeps the key when it rewrites the file:
+
+```json
+{ "distill": { "models": { "<agent>": ["<model>", "<fallback>"], "<other agent>": [{ "model": "<model>" }] } } }
+```
+
+The point extraction and its three screening samples run on the model that answered first. A rate limit naming a
+wait of up to a minute is waited out on that model; a longer one, or none, leaves the range for later without
+counting a try. An authentication or allowlist refusal passes to the next model. When none may be used, the range
+waits, and `/evolver-distill` hands the work to the in-session agent. Runtimes that bind a distillation to its
+session's captured route (an account and config digest) refuse configured models.
+
 MiniMax stores boolean `recall` and `autoDistill` preferences in `<PLUGIN_DATA>/minimax-settings.json`.
 `evolver-config recall off` and `evolver-config auto-distill off` update them without opening a model turn.
 Status reports the effective values and any invalid preferences; invalid/unreadable files pause both automatic

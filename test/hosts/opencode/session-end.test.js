@@ -81,7 +81,8 @@ test('a distillation the model failed keeps the session\'s work, and a session s
   assert.equal(kept.closed, true);
   assert.equal(kept.claimedBy, null);
   assert.deepEqual(distills(proxy), []);
-  assert.equal(callsNamed(client, 'delete').length, 1, 'the helper session is removed');
+  assert.equal(callsNamed(client, 'prompt').length, 2, 'an answer with no JSON is asked for once more');
+  assert.equal(callsNamed(client, 'delete').length, 2, 'each helper session is removed');
 
   assert.ok(kept.retryAt > Date.now(), 'the next try waits');
   await stores.candidates.update((pending) => ({ ...pending, ses_f: { ...pending.ses_f, retryAt: 0 } }));

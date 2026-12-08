@@ -460,7 +460,8 @@ test('exhausting shape retries leaves a turn that joined while the model answere
   assert.equal((await endedAndDistilled(made))[0].status, 'rejected');
   advance(RETRY_BASE_MS);
   assert.equal((await distillDue(ports))[0].status, 'rejected');
-  ports.model = modelAnswering(invalid, () => changeTurn(ports, 's1', 2));
+  let joined = false;
+  ports.model = modelAnswering(invalid, () => joined || changeTurn(ports, 's1', 2).then(() => { joined = true; }));
   advance(RETRY_BASE_MS * 2 - 1);
   assert.deepEqual(await distillDue(ports), []);
   advance(1);
@@ -946,7 +947,7 @@ test('the model may decline, which settles the session\'s work without calling t
 });
 
 test('a failing headless model keeps the work, tries again only after a doubling wait, and three failed tries give it up', async () => {
-  const { ports, advance } = await fixedSession({ model: { complete: async () => { throw new Error('Authentication required'); } } });
+  const { ports, advance } = await fixedSession({ model: { complete: async () => { throw new Error('the model process exited 1'); } } });
   await sessionEnded(ports, { sessionId: 's1', projectDir: '/proj' });
   assert.equal((await distillDue(ports))[0].status, 'model_failed');
   advance(RETRY_BASE_MS - 1);
@@ -1250,7 +1251,7 @@ test('a distillation that throws gives its claim back, so the same live process 
 });
 
 test('a model failure is logged without the credential its message carried', async () => {
-  const made = await fixedSession({ model: { complete: async () => { throw new Error('401 for Authorization: Bearer sk-fixture-secret-0123456789abcdef'); } } });
+  const made = await fixedSession({ model: { complete: async () => { throw new Error('500 for Authorization: Bearer sk-fixture-secret-0123456789abcdef'); } } });
   const [outcome] = await endedAndDistilled(made);
   assert.equal(outcome.status, 'model_failed');
   assert.equal(JSON.stringify([outcome, await made.ports.outcomes.read()]).includes('sk-fixture-secret-0123456789abcdef'), false);
