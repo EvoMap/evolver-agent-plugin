@@ -59,33 +59,8 @@ for (const publishable of [false, true]) {
   });
 }
 
-test('a correction during reverification blocks submit even if it cannot remove the draft', async () => {
-  const { ports, requests, draft } = await withDraft({ ...RESULT, publishable: false });
-  const source = { ...draft, sourceCandidate: { turn: 1, at: 10 } };
-  await ports.sessions.update('s1', () => ({ turn: 1 }));
-  await ports.drafts.update(() => [source]);
-  const updateDrafts = ports.drafts.update;
-  ports.proxy.request = async (method, path, body) => {
-    requests.push({ method, path, body });
-    if (path !== '/asset/reverify') return { ok: true };
-    ports.drafts.update = async () => { throw new Error('draft cleanup denied'); };
-    try {
-      await assert.rejects(promptSubmitted(ports, { sessionId: 's1', prompt: 'still failing', waitMs: 0 }), /draft cleanup denied/);
-    } finally {
-      ports.drafts.update = updateDrafts;
-    }
-    return { ok: true, data: { ok: true, publishable: true, assets: [GENE, CAPSULE], publish_receipt: RECEIPT } };
-  };
-
-  const result = await runCommand(ports, { sessionId: 's1', name: 'evolver-drafts', args: 'publish 1' });
-  assert.equal(result.ok, false);
-  assert.match(result.text, /invalidated by a correction/i);
-  assert.deepEqual(requests.map(({ path }) => path), ['/asset/reverify']);
-  assert.deepEqual(await ports.drafts.read(), [source]);
-});
-
-test('a correction after the publication check cannot slip into submit dispatch', async (t) => {
-  const { ports, draft } = await withDraft({ ...RESULT, publishable: true, publish_receipt: RECEIPT });
+for (const verified of [true, false]) test(`a correction after the publication check cannot slip into ${verified ? 'submit' : 'candidate'} dispatch`, async (t) => {
+  const { ports, draft } = await withDraft(verified ? { ...RESULT, publishable: true, publish_receipt: RECEIPT } : { ...RESULT, publishable: false });
   const proxy = await fakeProxy();
   t.after(proxy.close);
   ports.proxy.request = proxyFetchOf(proxy.env);
@@ -282,124 +257,40 @@ for (const [change, replace] of [
   assert.deepEqual(await drafts.read(), [replacement]);
 });
 
-test('a Proxy-declared unpublishable draft is retained and explains the trusted verification requirement', async () => {
-  const { ports, requests, draft } = await withDraft({ ...RESULT, publishable: false });
-  ports.proxy.request = async (method, path, body) => {
-    requests.push({ method, path, body });
-    return { ok: false, error: 'publish_reverification_unavailable' };
-  };
-  const answer = await runCommand(ports, { sessionId: 's1', name: 'evolver-drafts', args: 'publish 1' });
-  assert.equal(answer.ok, false);
-  assert.match(answer.text, /trusted.*verif/i);
-  assert.deepEqual(requests.map(({ path }) => path), ['/asset/reverify']);
-  assert.deepEqual(await ports.drafts.read(), [draft]);
-  assert.equal((await runCommand(ports, { sessionId: 's1', name: 'evolver-drafts', args: 'discard 1' })).ok, true);
-  assert.deepEqual(await ports.drafts.read(), []);
-});
-
-test('explicit publication reverifies a draft and retains the promoted bundle when submission fails', async () => {
-  const { ports, requests } = await withDraft({ ...RESULT, publishable: false });
-  const cancellation = new AbortController();
-  ports.proxy.request = async (method, path, body, options) => {
-    requests.push({ method, path, body, options });
-    assert.equal(options.signal, cancellation.signal);
-    if (path === '/asset/reverify') {
-      assert.deepEqual(body, { assets: [GENE, CAPSULE], persist: false });
-      assert.equal(options.timeoutMs, 120_000);
-      return { ok: true, data: { ok: true, publishable: true, assets: [GENE, CAPSULE, EVENT], publish_receipt: RECEIPT } };
-    }
-    assert.deepEqual(body.assets, [GENE, CAPSULE, EVENT]);
-    assert.deepEqual(body.publish_receipt, RECEIPT);
-    assert.deepEqual((await ports.drafts.read())[0].assets, body.assets, 'the retry bundle is saved before submission');
-    return { ok: false, error: 'Hub unavailable' };
-  };
-  const answer = await runCommand(ports, { sessionId: 's1', name: 'evolver-drafts', args: 'publish 1', signal: cancellation.signal });
-  assert.equal(answer.ok, false);
-  assert.deepEqual(requests.map(({ path }) => path), ['/asset/reverify', '/asset/submit']);
-  assert.equal((await ports.drafts.read())[0].publishable, true);
-  requests.length = 0;
-  ports.proxy.request = async (method, path, body) => { requests.push({ path, body }); return { ok: true, data: {} }; };
-  assert.equal((await runCommand(ports, { sessionId: 's1', name: 'evolver-drafts', args: 'publish 1' })).ok, true);
-  assert.deepEqual(requests.map(({ path }) => path), ['/asset/submit']);
-  assert.deepEqual(await ports.drafts.read(), []);
-});
-
-test('a rejected publication keeps the exact bound draft for review or retry', async () => {
-  const { ports, draft } = await withDraft({ ...RESULT, publishable: true, publish_receipt: RECEIPT, event: EVENT });
-  ports.proxy.request = async () => ({ ok: false, error: 'publish_binding_invalid' });
-  const answer = await runCommand(ports, { sessionId: 's1', name: 'evolver-drafts', args: 'publish 1' });
-  assert.equal(answer.ok, false);
-  assert.match(answer.text, /publish_binding_invalid/);
-  assert.deepEqual(await ports.drafts.read(), [draft]);
-});
-
-test('a legacy draft without publication metadata forwards a newer Proxy receipt unchanged', async () => {
-  const { ports, requests } = await withDraft(RESULT);
-  const receipt = { version: 'publish-binding.v2', opaque: 'proxy-issued' };
-  ports.proxy.request = async (method, path, body) => {
-    requests.push({ method, path, body });
-    if (path === '/asset/reverify') {
-      await ports.drafts.update((list) => list.map((draft) => Object.fromEntries(Object.entries(draft).reverse())));
-      return { ok: true, data: { ok: true, publishable: true, assets: [GENE, CAPSULE], publish_receipt: receipt } };
-    }
-    return { ok: true, data: {} };
-  };
+for (const [kind, result] of [
+  ['an unverified', { ...RESULT, publishable: false }],
+  ['a legacy', RESULT],
+  ['an unpublishable receipt-carrying', { ...RESULT, publishable: false, publish_receipt: RECEIPT }],
+]) test(`publishing ${kind} draft submits its stored bundle as a Hub candidate without a receipt`, async () => {
+  const { ports, requests } = await withDraft({ ...result, event: EVENT });
   const answer = await runCommand(ports, { sessionId: 's1', name: 'evolver-drafts', args: 'publish 1' });
   assert.equal(answer.ok, true, answer.text);
-  assert.deepEqual(requests.map(({ path }) => path), ['/asset/reverify', '/asset/submit']);
-  assert.deepEqual(requests[1].body.publish_receipt, receipt);
+  assert.deepEqual(requests, [{
+    method: 'POST', path: '/asset/submit-candidate',
+    body: { assets: [GENE, CAPSULE, EVENT], request_id: 'evolver-agent-plugin.draft.draft-1' },
+  }]);
   assert.deepEqual(await ports.drafts.read(), []);
 });
 
-test('discarding a draft during reverification prevents its submission or resurrection', async () => {
-  const { ports, requests } = await withDraft({ ...RESULT, publishable: false });
-  ports.proxy.request = async (method, path, body) => {
-    requests.push({ method, path, body });
-    await ports.drafts.update(() => []);
-    return { ok: true, data: { ok: true, publishable: true, assets: [GENE, CAPSULE], publish_receipt: RECEIPT } };
-  };
-  const answer = await runCommand(ports, { sessionId: 's1', name: 'evolver-drafts', args: 'publish 1' });
-  assert.equal(answer.ok, false);
-  assert.match(answer.text, /discarded/);
-  assert.deepEqual(requests.map(({ path }) => path), ['/asset/reverify']);
-  assert.deepEqual(await ports.drafts.read(), []);
-});
-
-test('replacing a draft with the same id during reverification preserves the replacement', async () => {
+test('a refused candidate keeps the draft and a retry reuses its request id', async () => {
   const { ports, requests, draft } = await withDraft({ ...RESULT, publishable: false });
-  const replacement = { ...draft, createdAt: draft.createdAt + 1, title: 'Replacement' };
-  ports.proxy.request = async (method, path, body) => {
-    requests.push({ method, path, body });
-    await ports.drafts.update(() => [replacement]);
-    return { ok: true, data: { ok: true, publishable: true, assets: [GENE, CAPSULE], publish_receipt: RECEIPT } };
-  };
-  const answer = await runCommand(ports, { sessionId: 's1', name: 'evolver-drafts', args: 'publish 1' });
-  assert.equal(answer.ok, false);
-  assert.match(answer.text, /discarded/);
-  assert.deepEqual(requests.map(({ path }) => path), ['/asset/reverify']);
-  assert.deepEqual(await ports.drafts.read(), [replacement]);
+  const answers = [{ ok: false, error: 'candidate_not_stored' }, { ok: true, data: { message_id: 'candidate-2' } }];
+  ports.proxy.request = async (method, path, body) => { requests.push({ path, body }); return answers.shift(); };
+
+  const refused = await runCommand(ports, { sessionId: 's1', name: 'evolver-drafts', args: 'publish 1' });
+  assert.equal(refused.ok, false);
+  assert.match(refused.text, /candidate_not_stored\. The draft was kept/);
+  assert.deepEqual(await ports.drafts.read(), [draft]);
+
+  const retried = await runCommand(ports, { sessionId: 's1', name: 'evolver-drafts', args: 'publish 1' });
+  assert.equal(retried.ok, true, retried.text);
+  assert.match(retried.text, /candidate-2/);
+  assert.deepEqual(requests.map(({ path }) => path), ['/asset/submit-candidate', '/asset/submit-candidate']);
+  assert.equal(requests[1].body.request_id, requests[0].body.request_id);
+  assert.deepEqual(await ports.drafts.read(), []);
 });
 
-test('a malformed reverification response cannot submit or replace a draft', async () => {
-  for (const data of [
-    { ok: false, error: 'execution_failed' },
-    { ok: true, publishable: false, assets: [GENE, CAPSULE], publish_receipt: RECEIPT },
-    { ok: true, publishable: true, assets: [] },
-    { ok: true, publishable: true, assets: [GENE, CAPSULE], publish_receipt: 'untrusted claim' },
-    { ok: true, publishable: true, assets: [null, null], publish_receipt: RECEIPT },
-    { ok: true, publishable: true, assets: [GENE, CAPSULE], publish_receipt: [] },
-    { ok: true, publishable: true, assets: [GENE, GENE], publish_receipt: RECEIPT },
-  ]) {
-    const { ports, requests, draft } = await withDraft({ ...RESULT, publishable: false });
-    ports.proxy.request = async (method, path) => { requests.push({ path }); return { ok: true, data }; };
-    const answer = await runCommand(ports, { sessionId: 's1', name: 'evolver-drafts', args: 'publish 1' });
-    assert.equal(answer.ok, false);
-    assert.deepEqual(requests.map(({ path }) => path), ['/asset/reverify']);
-    assert.deepEqual(await ports.drafts.read(), [draft]);
-  }
-});
-
-test('the installed Core contract distinguishes HTTP claims from a trusted verifier receipt', async () => {
+test('the installed Core contract sends only a trusted receipt to submit and an unbound draft as a candidate', async () => {
   const trace = [{ command: 'node scripts/verify-retry.js', exit: 0 }];
   const input = {
     title: 'Bounded retry for transient HTTP failures',
@@ -410,26 +301,20 @@ test('the installed Core contract distinguishes HTTP claims from a trusted verif
   };
   const request = hub.createConversationVerificationRequest(input, input.validation, 'test-runtime', randomBytes(32).toString('hex'));
   const verifiedExecution = { trace, validation: input.validation, binding: { request, rootFingerprint: 'sha256:' + 'a'.repeat(64) } };
-  for (const mode of ['unavailable', 'bound', 'promotion']) {
-    const result = await hub.distillConversation(input, mode === 'bound' ? { verifiedExecution, registerPublishReceipt: () => {} } : {});
+  for (const bound of [false, true]) {
+    const result = await hub.distillConversation(input, bound ? { verifiedExecution, registerPublishReceipt: () => {} } : {});
     assert.equal(result.ok, true);
-    assert.equal(result.publishable, mode === 'bound');
+    assert.equal(result.publishable, bound);
     const { ports, requests } = await withDraft(result);
     ports.proxy.request = async (method, path, body) => {
       requests.push({ method, path, body });
-      if (path === '/asset/reverify') {
-        if (mode === 'unavailable') return { ok: false, error: 'publish_reverification_unavailable' };
-        const candidate = hub.preparePublishReverification(body.assets, {});
-        const request = hub.createPublishVerificationRequest(candidate.input, candidate.validation, 'test-runtime', randomBytes(32).toString('hex'));
-        const execution = { trace, validation: candidate.validation, binding: { request, rootFingerprint: verifiedExecution.binding.rootFingerprint } };
-        return { ok: true, data: { ok: true, publishable: true, ...hub.completePublishReverification(candidate, execution, {}) } };
-      }
-      hub.assertPublishBindingReceipt(body.assets, body.publish_receipt);
+      if (path === '/asset/submit') hub.assertPublishBindingReceipt(body.assets, body.publish_receipt);
+      else assert.equal(Object.hasOwn(body, 'publish_receipt'), false);
       return { ok: true, data: { message_id: 'fixture' } };
     };
     const answer = await runCommand(ports, { sessionId: 's1', name: 'evolver-drafts', args: 'publish 1' });
-    assert.equal(answer.ok, mode !== 'unavailable', answer.text);
-    assert.deepEqual(requests.map(({ path }) => path), mode === 'promotion' ? ['/asset/reverify', '/asset/submit'] : [mode === 'bound' ? '/asset/submit' : '/asset/reverify']);
-    assert.equal((await ports.drafts.read()).length, mode === 'unavailable' ? 1 : 0);
+    assert.equal(answer.ok, true, answer.text);
+    assert.deepEqual(requests.map(({ path }) => path), [bound ? '/asset/submit' : '/asset/submit-candidate']);
+    assert.deepEqual(await ports.drafts.read(), []);
   }
 });

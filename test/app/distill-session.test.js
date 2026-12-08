@@ -795,7 +795,7 @@ test('a draft distillation could not take back stays unpublishable', async () =>
   const result = await runCommand(ports, { sessionId: 's1', name: 'evolver-drafts', args: 'publish 1' });
   assert.equal(result.ok, false);
   assert.match(result.text, /not confirmed by distillation/i);
-  assert.equal(requests.some(({ path }) => path === '/asset/reverify' || path === '/asset/submit'), false);
+  assert.equal(requests.some(({ path }) => path.startsWith('/asset/submit')), false);
 });
 
 test('distillation does not advertise a corrected draft that cleanup could not remove', async () => {
