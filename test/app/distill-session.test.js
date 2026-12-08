@@ -242,6 +242,23 @@ test('a PowerShell check with a single-quoted path snapshots its worktree', asyn
   assert.deepEqual(made.snapshotDirs, ['C:\\proj wt', "C:\\owner's worktree"]);
 });
 
+test('consecutive absolute directory changes snapshot the last worktree before the check', async () => {
+  const made = memoryPorts({ distillAnswer: DRAFTED, project: PROJECT });
+  await turnOf(made.ports, 's1', { steps: [['edit', '/proj-b/a.js'], ['pass', 'cd /proj-a && cd /proj-b && npm test']] });
+  await turnOf(made.ports, 's1', { steps: [['edit', "C:\\owner's worktree\\b.js"], ['pass', "cd \"C:\\proj a\" && cd 'C:\\owner''s worktree' && npm test"]] });
+  assert.deepEqual(made.snapshotDirs, ['/proj-b', "C:\\owner's worktree"]);
+});
+
+test('an unresolved directory change after an absolute one leaves out the worktree snapshot', async () => {
+  const made = memoryPorts({ distillAnswer: DRAFTED, project: PROJECT });
+  await turnOf(made.ports, 's1', { steps: [['edit', '/proj-b/a.js'], ['pass', 'cd /proj-a && cd ../proj-b && npm test']] });
+  await turnOf(made.ports, 's2', { steps: [['edit', '/proj-b/a.js'], ['pass', "cd /proj-a && bash -lc 'cd ../proj-b && npm test'"]] });
+  const ranges = await made.ports.candidates.read();
+  assert.deepEqual(ranges.s1?.project, { diff_omitted: 'unavailable' });
+  assert.deepEqual(ranges.s2?.project, { diff_omitted: 'unavailable' });
+  assert.deepEqual(made.snapshotDirs, []);
+});
+
 test('a turn whose last check ran in a worktree that cannot be read records no tree, never the session\'s', async () => {
   const made = memoryPorts({ distillAnswer: DRAFTED, project: PROJECT });
   made.ports.project.snapshot = async (dir, { within } = {}) => {
