@@ -46,7 +46,7 @@ The plugin is the access layer: shared logic lives in `lib/`, and each host is a
 | WorkBuddy / CodeBuddy | Supported | `hosts/workbuddy`, command hooks; installs `dist/workbuddy` |
 | Cursor | Supported | `hosts/cursor`, command hooks; installs the repo root |
 | Antigravity | Supported | `hosts/antigravity`, command hooks; installs the repo root or `dist/antigravity` |
-| OpenCode 1.19.4+ | Supported | `hosts/opencode`, an in-process plugin; installs `dist/opencode` |
+| OpenCode 1.19.4+ | Supported | `hosts/opencode`, an in-process plugin; installs `@evomap/evolver-opencode` from npm |
 | Any MCP client without hooks (Kiro, openclaw, …) | Supported | `hosts/mcp-generic`, `node bin/mcp.mjs mcp-generic` over stdio |
 | Codex | Supported | `hosts/codex`, command hooks; installs `dist/codex` |
 | DeepSeek Harness (dsh) | Supported | `hosts/dsh`, an in-process cordis plugin; installs `dist/dsh` |
@@ -96,8 +96,9 @@ add `<checkout>/dist/claude-code` as the marketplace.
 
 ## Install (other hosts)
 
-Every host installs the plugin as `evolver-plugin`. WorkBuddy, Codex, Grok, Qoder, Antigravity, OpenCode and DeepSeek Harness
-install a folder packed for them (`npm run pack`, into `dist/<host>`), from the `release` branch. Remove the host's standalone Evolver
+Every host installs the plugin as `evolver-plugin`. WorkBuddy, Codex, Grok, Qoder and Antigravity install a folder packed
+for them (`npm run pack`, into `dist/<host>`) from the `release` branch; OpenCode and DeepSeek Harness install that
+folder from npm, where each release publishes it. Remove the host's standalone Evolver
 plugin first, or every reuse is reported twice; the new one adopts what the old one left (turn counters, open
 injections, undelivered reports), so nothing is lost on the way over.
 
@@ -198,9 +199,10 @@ injections, undelivered reports), so nothing is lost on the way over.
   run `node bin/hook.mjs antigravity <event>` from the plugin folder, so they need Node.js 22.13 or newer on `PATH`.
   Its commands run from a terminal: `node <installed plugin>/bin/command.mjs antigravity evolver-status` (or
   `evolver-search <text>`, `evolver-distill`, `evolver-drafts publish 1`, …).
-- **OpenCode:** `opencode plugin <release clone>/dist/opencode` (the folder is the `@evomap/evolver-opencode`
-  package, not published to npm yet); remove the old `evolver-opencode-plugin` first, or every reuse is reported
-  twice.
+- **OpenCode:** `opencode plugin @evomap/evolver-opencode -g` (drop `-g` for the current project only), then restart
+  OpenCode. Each release publishes `dist/opencode` to npm as `@evomap/evolver-opencode`, so OpenCode installs and
+  updates it by name. Remove the old `evolver-opencode-plugin` first, or every reuse is reported twice. To try an
+  unreleased build, `npm run pack` and `opencode plugin "$PWD/dist/opencode"`.
 - **DeepSeek Harness:** each dsh profile loads its own plugins; for every profile you use (`dsh-tui`, `web`,
   `headless`), remove the standalone `@evomap/dsh-evolver` first, then add the new one from npm, and
   restart dsh:
