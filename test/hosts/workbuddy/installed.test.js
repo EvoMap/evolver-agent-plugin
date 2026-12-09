@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { pack } from '../../../scripts/pack.mjs';
 import { PROMPT } from '../../app/memory-ports.js';
-import { IR } from '../../app/work-turns.js';
+import { POINT_ANSWER } from '../../app/work-turns.js';
 import { fakeProxy } from '../../helpers/fake-proxy.js';
 
 const posix = { skip: process.platform === 'win32' && 'the hooks and commands run through sh here' };
@@ -17,7 +17,7 @@ const FIXTURES = fileURLToPath(new URL('../../fixtures/workbuddy/', import.meta.
 const LRU_TURN = readFileSync(join(FIXTURES, 'lru-turn.jsonl'), 'utf8');
 const PAYLOADS = JSON.parse(readFileSync(join(FIXTURES, 'hook-payloads.json'), 'utf8'));
 const ANSWER_LINE = `${JSON.stringify(PAYLOADS.assistantMessage)}\n`;
-const AGENT_GENE = JSON.stringify([IR]);
+const AGENT_GENE = POINT_ANSWER;
 
 // What WorkBuddy's installer leaves in its plugin cache: the packed folder, which it copies whole.
 function installedPlugin() {
@@ -205,9 +205,9 @@ test('the agent\'s post distills the work it was written for, once its shell kno
   await verifiedTurn(session('s-post'));
   const handed = await runCommand('evolver-distill', 's-post', { env: { FAKE_CODEBUDDY_ANSWER: 'auth' } });
   const result = await shell(postCommandOf(handed.stdout).replace('<the JSON answer>', AGENT_GENE), { env: { ...shellEnv, CODEBUDDY_PLUGIN_DATA: data } });
-  assert.match(result.stdout, /^"Stabilise Redis retries" was rejected by the Proxy \(not_in_this_test\)\.$/);
+  assert.match(result.stdout, /^"ioredis: Tests fail with MaxRetriesPerRequestError[^"]*" was rejected by the Proxy \(not_in_this_test\)\.$/);
   const distilled = posted('/conversation/distill').find((body) => body.session_id === 'workbuddy:s-post');
-  assert.deepEqual([distilled.platform, distilled.ir_version, distilled.ir], ['workbuddy', 'session-gene-ir-v1', IR]);
+  assert.deepEqual([distilled.platform, distilled.ir_version, distilled.point], ['workbuddy', 'atomic-point-v1', JSON.parse(POINT_ANSWER).insights[0]]);
   assert.equal(pending()['s-post'], undefined);
 });
 

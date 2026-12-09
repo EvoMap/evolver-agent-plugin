@@ -5,11 +5,18 @@ import { lstatSync, readFileSync } from 'node:fs';
 
 import { withLock, writeState } from './store/file-lock.js';
 
-const KEYS = ['recall', 'autoDistill'];
+const KEYS = ['recall', 'autoDistill', 'distillFallbackModels'];
+const MAX_FALLBACK_MODELS = 8;
+const MODEL_ID = /^[^\s\u0000-\u001F\u007F,]{1,128}$/;
+const isModelList = (value) => Array.isArray(value) && value.length <= MAX_FALLBACK_MODELS && value.every((id) => typeof id === 'string' && MODEL_ID.test(id));
 function checked(value) {
-  if (!value || Array.isArray(value) || typeof value !== 'object' || Object.entries(value).some(([key, flag]) => !KEYS.includes(key) || typeof flag !== 'boolean')) throw new Error('Plugin settings must contain only boolean recall and autoDistill fields.');
+  if (!value || Array.isArray(value) || typeof value !== 'object' || Object.entries(value).some(([key, setting]) => !KEYS.includes(key)
+    || (key === 'distillFallbackModels' ? !isModelList(setting) : typeof setting !== 'boolean'))) throw new Error('Plugin settings must contain only boolean recall and autoDistill fields, and an optional distillFallbackModels list of model ids.');
   return value;
 }
+
+// EVOLVER_DISTILL_FALLBACK_MODELS is a comma-separated list; ids that are not model ids are left out.
+const modelsOf = (list) => [...new Set(list)].filter((id) => typeof id === 'string' && MODEL_ID.test(id)).slice(0, MAX_FALLBACK_MODELS);
 
 function readSaved(file) {
   try {
@@ -23,7 +30,13 @@ const INVALID = 'Plugin settings are invalid or unreadable; recall and automatic
 
 /** Persistent host preferences survive native hook environments which strip inherited variables. */
 export function settingsOf(env, file) {
-  const effective = saved => ({ recall: env.EVOLVER_RECALL === undefined ? saved.recall ?? true : env.EVOLVER_RECALL !== 'off', autoDistill: env.EVOLVER_AUTO_DISTILL === undefined ? saved.autoDistill ?? true : env.EVOLVER_AUTO_DISTILL !== 'off' });
+  // Fallback models for a distillation whose model the upstream refuses; absent (not an empty list) when there are none.
+  const fallbacksOf = saved => modelsOf(env.EVOLVER_DISTILL_FALLBACK_MODELS === undefined ? saved.distillFallbackModels ?? [] : String(env.EVOLVER_DISTILL_FALLBACK_MODELS).split(',').map(id => id.trim()));
+  const effective = saved => ({
+    recall: env.EVOLVER_RECALL === undefined ? saved.recall ?? true : env.EVOLVER_RECALL !== 'off',
+    autoDistill: env.EVOLVER_AUTO_DISTILL === undefined ? saved.autoDistill ?? true : env.EVOLVER_AUTO_DISTILL !== 'off',
+    ...(fallbacksOf(saved).length > 0 && { distillFallbackModels: fallbacksOf(saved) }),
+  });
   if (!file) return effective({});
   let saved = {}, error;
   try { saved = readSaved(file); } catch { error = INVALID; }
@@ -36,6 +49,7 @@ export function settingsOf(env, file) {
       try { current = readSaved(file); } catch { throw new Error(INVALID); }
       const next = { ...current, ...patch };
       writeState(file, next);
+      delete settings.distillFallbackModels;
       Object.assign(settings, effective(next));
     });
     if (!written) throw new Error('Another preference update is running; retry the command.');

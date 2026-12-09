@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 
 import { pack } from '../../../scripts/pack.mjs';
 import { ASSET, PROMPT } from '../../app/memory-ports.js';
-import { IR } from '../../app/work-turns.js';
+import { DRAFTED as WORK_DRAFTED, POINT_ANSWER } from '../../app/work-turns.js';
 import { fakeProxy } from '../../helpers/fake-proxy.js';
 
 // Claude Code loads the packed folder's `hooks/register.ts` with its engine as `$`. Here the module runs over a
@@ -18,8 +18,8 @@ import { fakeProxy } from '../../helpers/fake-proxy.js';
 const { captured } = JSON.parse(readFileSync(new URL('../../fixtures/claude-code/events.json', import.meta.url), 'utf8'));
 const DRAFTED = {
   ok: true, status: 'draft', distill_id: 'd'.repeat(16), quality: { ok: true, score: 6, threshold: 5 },
-  gene: { type: 'Gene', asset_id: 'sha256:' + 'g'.repeat(64), summary: IR.capability_summary },
-  capsule: { type: 'Capsule', asset_id: 'sha256:' + 'c'.repeat(64), summary: IR.capability_summary },
+  gene: WORK_DRAFTED.gene,
+  capsule: WORK_DRAFTED.capsule,
 };
 const USAGE = { input_tokens: 1_200, output_tokens: 800 };
 
@@ -96,7 +96,7 @@ async function session(t, { options = { node_path: process.execPath }, spawnOf, 
     },
     model: { complete: async (request) => {
       seen.completions.push(request);
-      return { isAnswered: true, text: JSON.stringify(IR), usage: { input_tokens: 900, output_tokens: 120 } };
+      return { isAnswered: true, text: POINT_ANSWER, usage: { input_tokens: 900, output_tokens: 120 } };
     } },
     command: { register: async (spec) => { seen.commands.push(spec); } },
     prompt: { submit: async ({ text }) => { seen.submitted.push(text); } },
@@ -177,7 +177,7 @@ test('the relay\'s distillation runs on the session\'s own model through the mod
   await cc.call('session.start', captured.sessionStart);
   await verifiedTurn(cc);
   const answer = await cc.call('command.run', { command: 'evolver-distill', args: '', origin: { kind: 'composer' } });
-  assert.match(answer.text, /Distilled "Stabilise Redis retries" into a draft/);
+  assert.match(answer.text, /Distilled "ioredis: Tests fail with MaxRetriesPerRequestError[^"]*" into a draft/);
   assert.equal(cc.seen.completions[0].model, captured.session.model);
   assert.match(cc.seen.completions[0].prompt, /npm test/);
   const { body } = cc.proxy.requests.find((request) => request.path === '/conversation/distill');

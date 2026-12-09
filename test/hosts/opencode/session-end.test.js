@@ -5,7 +5,7 @@ import { fileStoresOf } from '../../../lib/runtime/store/file-stores.js';
 import {
   ASSET, PROMPT, callsNamed, deadPid, fakeClient, fixTurn, host, loadServer, reportsOf, requestsTo, startProxy, until,
 } from './host.js';
-import { IR } from '../../app/work-turns.js';
+import { pointAnswerTo } from '../../app/work-turns.js';
 
 async function harness(t, { answer, assets } = {}) {
   const proxy = await startProxy(t, { assets });
@@ -38,7 +38,7 @@ test('a fixed error is distilled once its session is deleted, in a tool-less hel
   assert.equal(typeof callsNamed(client, 'update')[0].options.body.time.archived, 'number');
   const [prompt] = callsNamed(client, 'prompt');
   assert.deepEqual(prompt.options.body.model, { providerID: 'anthropic', modelID: 'claude-sonnet' });
-  assert.match(prompt.options.body.parts[0].text, /^Evolver distillation, prompt session-gene-ir-v1\.[\s\S]*\nR3 check \(exit 1\): npm test\n/);
+  assert.match(prompt.options.body.parts[0].text, /^You extract transferable engineering knowledge [\s\S]*\nR3 check \(exit 1\): npm test\n/);
   await until(() => callsNamed(client, 'delete').length === 1, 'the helper session to go');
 
   const [{ body }] = distills(proxy);
@@ -46,7 +46,7 @@ test('a fixed error is distilled once its session is deleted, in a tool-less hel
   assert.equal(body.trigger, 'session_end');
   assert.equal(body.session_id, 'opencode:ses_d');
   assert.equal(body.user_prompt, PROMPT);
-  assert.deepEqual(body.execution, { trace: [{ command: 'npm test', exit: 1, source: 'observed' }, { command: 'npm test 2>&1 | tail -5', ok: true, source: 'observed' }] });
+  assert.deepEqual(body.execution, { trace: [{ command: 'npm test', exit: 1, source: 'observed' }, { command: 'npm test', ok: true, source: 'observed' }] });
   assert.deepEqual(body.distill_usage, { input: 900, output: 120 });
   assert.equal((await stores.drafts.read()).length, 1);
 });
@@ -81,11 +81,12 @@ test('a distillation the model failed keeps the session\'s work, and a session s
   assert.equal(kept.closed, true);
   assert.equal(kept.claimedBy, null);
   assert.deepEqual(distills(proxy), []);
-  assert.equal(callsNamed(client, 'delete').length, 1, 'the helper session is removed');
+  assert.equal(callsNamed(client, 'prompt').length, 2, 'an answer with no JSON is asked for once more');
+  assert.equal(callsNamed(client, 'delete').length, 2, 'each helper session is removed');
 
   assert.ok(kept.retryAt > Date.now(), 'the next try waits');
   await stores.candidates.update((pending) => ({ ...pending, ses_f: { ...pending.ses_f, retryAt: 0 } }));
-  client.answer = JSON.stringify(IR);
+  client.answer = pointAnswerTo;
   await oc.prompt('ses_next', 'what does this repo do?');
   await until(() => distills(proxy).length === 1, 'the retry');
   await until(async () => (await stores.candidates.read()).ses_f === undefined, 'the candidate to settle');
@@ -128,7 +129,7 @@ test("the next session reports a killed process's open strategies and distills i
   await stores.candidates.update((pending) => ({
     ...pending,
     ses_killed: {
-      turns: [{ turn: 4, prompt: 'p', steps: [{ kind: 'check', command: 'npm test', exit: 1, failed: true }, { kind: 'edit', path: 'a.js' }, { kind: 'check', command: 'npm test', exit: 0, failed: false }], answer: 'a', at: 1 }],
+      turns: [{ turn: 4, prompt: 'fix the flaky redis retries', steps: [{ kind: 'check', command: 'npm test', exit: 1, failed: true }, { kind: 'edit', path: 'a.js' }, { kind: 'check', command: 'npm test', exit: 0, failed: false }], answer: 'a', at: 1 }],
       model: { providerID: 'p', modelID: 'm' }, pid: dead, attempts: 0, at: 1, changedAt: 1,
     },
   }));

@@ -10,7 +10,7 @@ const OUTPUT_TAIL_MAX_BYTES = 2 * 1024;
 
 const bytesOf = (text) => new TextEncoder().encode(text).length;
 
-/** The end of a failed check's output, where the failure is named: its last lines, within a couple of KiB. */
+/** The end of a check's output, where a failure is named or a pass counted: its last lines, within a couple of KiB. */
 export function outputTailOf(text) {
   const lines = String(text ?? '').replace(/\s+$/, '').split('\n').slice(-OUTPUT_TAIL_MAX_LINES);
   const tail = [];
@@ -28,9 +28,12 @@ function checkFailed(note, exit = verificationExitOf(note.command, note.exit)) {
   return note.failed === true || verificationFailureOf({ exit, text: note.output });
 }
 
-/** A failed check's step keeps the end of its output, where the failure is named. */
+/**
+ * A check's step keeps the end of its output, passed or failed: an error code the passing run printed too names no
+ * failure.
+ */
 export function checkStepOf(check, output) {
-  const tail = check.failed === true ? outputTailOf(output) : '';
+  const tail = output ? outputTailOf(output) : '';
   return { kind: 'check', ...check, ...(tail && { output: tail }) };
 }
 

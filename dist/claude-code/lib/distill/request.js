@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 EvoMap
 
-import { IR_VERSION } from './ir-prompt.js';
+import { POINT_VERSION } from './point-prompt.js';
 import { DIFF_OMITTED } from './project-diff.js';
 import { PROXY_BODY_MAX_BYTES } from './record.js';
 
@@ -26,7 +26,7 @@ export function reusedAssetIdsOf({ injected = {}, sessionEpoch }, range) {
     .map(([assetId]) => assetId);
 }
 
-// The record is fitted before the model reads it; an IR long enough to push the body over still gets through by
+// The record is fitted before the model reads it; a point long enough to push the body over still gets through by
 // losing the diff, then the diff lines, which come last so no other line's number changes.
 function withinBodyLimit(body) {
   if (bytesOf(body) <= PROXY_BODY_MAX_BYTES) return body;
@@ -36,17 +36,19 @@ function withinBodyLimit(body) {
 }
 
 /**
- * One `POST /conversation/distill` body per IR, all on the same record (see lib/distill/record.js). The model's usage
- * rides the first only, since one call wrote them all. `reusedAssetIds` rides every one; a Proxy that does not know
- * the field ignores it, as it ignores any field it does not read.
+ * The `POST /conversation/distill` body of one atomic point, on the record it was drawn from (see
+ * lib/distill/record.js): `screen` is the trigger-only screen of a portable point, null for a project-bound one.
+ * `reusedAssetIds` names what the distilled work reused; `usage`, what the model call that wrote the points cost, rides
+ * the first point sent. A Proxy ignores either field when it does not read it.
  */
-export function distillBodiesOf({ platform, sessionId, trigger, session, irs, usage = null, persist = true, reusedAssetIds = [] }) {
-  return irs.map((ir, index) => withinBodyLimit({
+export function pointBodyOf({ platform, sessionId, trigger, session, point, screen, usage = null, persist = true, reusedAssetIds = [] }) {
+  return withinBodyLimit({
     platform,
     session_id: sessionId,
     trigger,
-    ir_version: IR_VERSION,
-    ir,
+    ir_version: POINT_VERSION,
+    point,
+    screen,
     record: session.record,
     user_prompt: session.userPrompt,
     final_answer: session.finalAnswer,
@@ -56,6 +58,6 @@ export function distillBodiesOf({ platform, sessionId, trigger, session, irs, us
     ...(reusedAssetIds.length > 0 && { reused_asset_ids: reusedAssetIds }),
     persist,
     publish: false,
-    ...(usage && index === 0 && { distill_usage: usage }),
-  }));
+    ...(usage && { distill_usage: usage }),
+  });
 }

@@ -107,22 +107,12 @@ export function draftNamed(drafts, selector) {
   return matches.length === 1 ? matches[0] : null;
 }
 
-export function reverifiedOf(result) {
-  const assets = result?.assets;
-  const receipt = result?.publish_receipt;
-  if (result?.ok !== true || result.publishable !== true || !Array.isArray(assets) || assets.length < 2 || assets.length > 3) return null;
-  if (!assets.every((asset) => asset && ['Gene', 'Capsule', 'EvolutionEvent'].includes(asset.type) && typeof asset.asset_id === 'string' && asset.asset_id)) return null;
-  if (assets.filter((asset) => asset.type === 'Gene').length !== 1 || assets.filter((asset) => asset.type === 'Capsule').length !== 1) return null;
-  if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt)) return null;
-  return { assets, publish_receipt: receipt, publishable: true };
-}
+const isBoundToReceipt = (draft) => draft.publishable !== false && Boolean(draft.publish_receipt);
 
 export function submitRequestOf(draft) {
-  return {
-    method: 'POST',
-    path: '/asset/submit',
-    body: { assets: draft.assets, ...(draft.publish_receipt && { publish_receipt: draft.publish_receipt }), request_id: `evolver-agent-plugin.draft.${draft.id}`.slice(0, 128) },
-  };
+  const request_id = `evolver-agent-plugin.draft.${draft.id}`.slice(0, 128);
+  if (!isBoundToReceipt(draft)) return { method: 'POST', path: '/asset/submit-candidate', body: { assets: draft.assets, request_id } };
+  return { method: 'POST', path: '/asset/submit', body: { assets: draft.assets, publish_receipt: draft.publish_receipt, request_id } };
 }
 
 export function draftsListText(drafts) {

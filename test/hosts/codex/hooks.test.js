@@ -162,6 +162,7 @@ test('a whole turn through the packed hooks: the strategy rides the prompt, the 
     task_id: 'codex:s-turn:1',
     reason: 'Injected by Evolver into turn 1; applied: used; last test passed after failing earlier.',
     evidence: { tier: 'L1', applied: 'used', check: { kind: 'test', passed: true, fail_then_pass: true }, source: 'observed', aborted: false, stage: 'immediate' },
+    platform: 'codex',
   });
   const range = pending()['s-turn'];
   assert.deepEqual(range.model, { model: 'gpt-5.5' });

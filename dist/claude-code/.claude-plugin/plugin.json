@@ -1,7 +1,7 @@
 {
   "name": "evolver-plugin",
   "displayName": "Evolver — Self-Evolving Agent Memory",
-  "version": "1.0.19",
+  "version": "1.0.20",
   "description": "Evolver for Claude Code, from a hooks module with no tools: recalls one EvoMap strategy per prompt, reports each reuse with the evidence the turn produced, and distills verified work into drafts you publish or discard. Nothing but the recalled steps enters the model's context.",
   "author": {
     "name": "EvoMap",
@@ -35,6 +35,12 @@
       "title": "Distill verified work",
       "description": "Distill the session's verified work into drafts once it holds three work turns or a fixed error, 10 minutes after the fix, 30 minutes after the session went quiet or when it ends, with one completion on your plan. /evolver-distill works either way.",
       "default": true
+    },
+    "distill_fallback_models": {
+      "type": "string",
+      "title": "Distillation fallback models",
+      "description": "Comma-separated model ids to try, in order, when the session's own model is refused by the gateway (not in the organization's allowlist, or its credential is rejected). Blank asks only the session's model; the work then waits until a model is allowed.",
+      "default": ""
     },
     "node_path": {
       "type": "string",

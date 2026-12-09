@@ -72,9 +72,9 @@ test('/evolver-distill distills the session\'s work now, even one verified turn,
   await dsh.settled(agent);
   const distilled = await dsh.command(agent, 'evolver-distill', 'the retry option');
   assert.equal(distilled.kind, 'success');
-  assert.match(distilled.text, /^Distilled "Stabilise Redis retries" into a draft/);
+  assert.match(distilled.text, /^Distilled "ioredis: Tests fail with MaxRetriesPerRequestError[^"]*" into a draft/);
   assert.match(llm.calls[0].messages[0].content[0].text, /Focus on: the retry option/);
   const drafts = await dsh.command(agent, 'evolver-drafts');
   assert.equal(drafts.kind, 'success');
-  assert.match(drafts.text, /Stabilise Redis retries/);
+  assert.match(drafts.text, /ioredis: Tests fail with MaxRetriesPerRequestError/);
 });

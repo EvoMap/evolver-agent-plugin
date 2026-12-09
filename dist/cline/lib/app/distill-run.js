@@ -4,32 +4,32 @@
 import { draftSourcesOf, withConfirmedDraft, withDraft, withoutCorrectedDraft } from '../distill.js';
 import { corpusEntryOf, withCorpusEntry } from '../distill/corpus.js';
 import { GATE_TIERS, gateDetailOf, gateOf } from '../distill/gate.js';
-import { irProblemOf, irReplyOf } from '../distill/ir.js';
-import { irPromptOf } from '../distill/ir-prompt.js';
-import { defaultKindOf } from '../distill/kinds.js';
 import { withOutcome } from '../distill/outcomes.js';
+import { MODEL_ERROR } from '../distill/model-error.js';
+import { pointsAnswerOf, pointTitleOf, rewritePromptOf, sendableOf } from '../distill/point.js';
+import { pointPromptOf } from '../distill/point-prompt.js';
 import { isCurrentRange } from '../distill/range.js';
 import { sessionRecordOf } from '../distill/record.js';
-import { distillBodiesOf, reusedAssetIdsOf } from '../distill/request.js';
-import { blockedModelReason, distillResultOf, isDiscarded, postedOutcomeOf, PRIVATE_PREVIEW_UNAVAILABLE } from '../distill/result.js';
+import { pointBodyOf, reusedAssetIdsOf } from '../distill/request.js';
+import { distillResultOf, isDiscarded, postedOutcomeOf, PRIVATE_PREVIEW_UNAVAILABLE } from '../distill/result.js';
 import { withoutSecrets } from '../redact.js';
 import { sessionOf } from '../session/state.js';
+import { DISTILL_TIMEOUT_MS, DistillModelError, distillModelsFor, modelChainOf, usageSumOf } from './distill-model.js';
 import { taskSessionId } from './turn-reports.js';
 
-export const DISTILL_TIMEOUT_MS = 120_000;
+export { DISTILL_TIMEOUT_MS };
 const WATCH_MS = 1_000;
 
 /**
  * What one distillation of `range` reads: the gate's verdict (the person asking for it, `explicit`, waives the amount
- * of work), the record fitted to the Proxy's limit, the record's default kind and the prompt the model gets. Work the
- * gate let through on experience alone goes with no trace: an earlier passing check proves nothing about how it ended.
+ * of work), the record fitted to the Proxy's limit and the prompt the model gets. Work the gate let through on
+ * experience alone goes with no trace: an earlier passing check proves nothing about how it ended.
  */
 export function distillationOf(range, { explicit = false, focus = '' } = {}) {
   const gate = gateOf(range.turns, { needsAmount: !explicit });
   const record = sessionRecordOf(range);
   const session = gate.tier === GATE_TIERS.EXPERIENTIAL ? { ...record, trace: [] } : record;
-  const kind = defaultKindOf(session.turns);
-  return { gate, session, kind, prompt: irPromptOf({ record: session.record, kind, focus }) };
+  return { gate, session, prompt: pointPromptOf({ record: session.record, focus }) };
 }
 
 const entryOf = ({ status, title, by, reason, detail, terms, field, error }) => ({
@@ -42,9 +42,9 @@ async function logged(ports, claimed, outcome) {
   return outcome;
 }
 
-async function keptForCalibration(ports, claimed, { gate, kind, session }) {
+async function keptForCalibration(ports, claimed, { gate, session }) {
   const entry = corpusEntryOf({
-    platform: ports.identity.agent, sessionId: taskSessionId(ports.identity, claimed.sessionId), trigger: claimed.trigger, range: claimed.range, gate, kind, session, now: ports.clock.now(),
+    platform: ports.identity.agent, sessionId: taskSessionId(ports.identity, claimed.sessionId), trigger: claimed.trigger, range: claimed.range, gate, session, now: ports.clock.now(),
   });
   await ports.corpus?.update((corpus) => withCorpusEntry(corpus, entry));
 }
@@ -106,50 +106,73 @@ async function reusedAssetIdsIn(ports, { sessionId, range }, session) {
   }
 }
 
-async function posted(ports, claimed, session, { irs, usage, signal }) {
+// The range watch polls; a correction since the last look (while a point was screened or logged, or during the
+// previous request) must stop the next request before it is sent. The correction lock is held through dispatch only.
+async function sentPoint(ports, claimed, body, { title, signal }) {
+  const started = await ports.draftCorrections.withSession(claimed.sessionId, async () => (signal?.aborted || await isStale(ports, claimed)
+    ? null : { response: ports.proxy.request('POST', '/conversation/distill', body, { timeoutMs: DISTILL_TIMEOUT_MS, signal }) }), signal);
+  if (!started) return { status: 'dropped', title };
+  const answer = await started.response;
+  if (body.persist === false && answer?.data?.status === 'stored') return { status: 'failed', title, reason: PRIVATE_PREVIEW_UNAVAILABLE };
+  return keptResult(ports, claimed, distillResultOf(answer, { title, sessionId: claimed.sessionId }, ports.clock.now()));
+}
+
+// A model that fails while screening one point costs that point, not the points already sent: a range distilled again
+// would send those again. Stopping or a correction still ends the whole distillation. Where every distillation model
+// is blocked, as when the agent wrote the points because none could, the point stays unscreened.
+async function screenedOf(point, { record, ask, signal }) {
+  try {
+    return await sendableOf(point, { record, ask });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    if (error?.failure?.kind === MODEL_ERROR.BLOCKED) return { status: 'rejected', reason: 'unscreened', field: 'screen' };
+    return { status: 'failed', reason: 'model_failed', error: withoutSecrets(String(error?.message ?? error)) };
+  }
+}
+
+/**
+ * Each point in turn: screened where it is portable, then sent alone, so the Proxy's duplicate check sees the points
+ * sent before it. A point the Proxy would refuse is refused here, without a request. `ask` answers the screen's
+ * prompts, null where no model outside the conversation can.
+ */
+async function posted(ports, claimed, session, { points, usage, ask, signal }) {
   const reusedAssetIds = await reusedAssetIdsIn(ports, claimed, session);
-  const persist = ports.persistDistillationInProxy;
-  const bodies = distillBodiesOf({ platform: ports.identity.agent, sessionId: taskSessionId(ports.identity, claimed.sessionId), trigger: claimed.trigger, session, irs, usage, reusedAssetIds, persist });
+  const fields = { platform: ports.identity.agent, sessionId: taskSessionId(ports.identity, claimed.sessionId), trigger: claimed.trigger, session, reusedAssetIds, persist: ports.persistDistillationInProxy };
   const results = [];
-  for (const body of bodies) {
-    // The range watch polls; a correction since the last look (while a refused IR was logged, or during the previous
-    // request) must stop the next request before it is sent. The correction lock is held through dispatch only.
-    const started = await ports.draftCorrections.withSession(claimed.sessionId, async () => (signal?.aborted || await isStale(ports, claimed)
-      ? null : { response: ports.proxy.request('POST', '/conversation/distill', body, { timeoutMs: DISTILL_TIMEOUT_MS, signal }) }), signal);
-    if (!started) {
-      results.push(await logged(ports, claimed, { status: 'dropped', title: body.ir.title }));
-      break;
+  let unsentUsage = usage;
+  for (const point of points) {
+    const title = pointTitleOf(point);
+    const sendable = await screenedOf(point, { record: session.record, ask, signal });
+    if (sendable.status !== 'sendable') {
+      results.push(await logged(ports, claimed, { ...sendable, title, ...(sendable.status === 'rejected' && { by: 'plugin' }) }));
+      continue;
     }
-    const answer = await started.response;
-    if (persist === false && answer?.data?.status === 'stored') {
-      results.push(await logged(ports, claimed, { status: 'failed', title: body.ir.title, reason: PRIVATE_PREVIEW_UNAVAILABLE }));
-      break;
-    }
-    const result = await keptResult(ports, claimed, distillResultOf(answer, { title: body.ir.title, sessionId: claimed.sessionId }, ports.clock.now()));
+    const body = pointBodyOf({ ...fields, point, screen: sendable.screen, usage: unsentUsage });
+    unsentUsage = null;
+    const result = await sentPoint(ports, claimed, body, { title, signal });
     results.push(await logged(ports, claimed, result));
-    if (isDiscarded(result)) break;
+    if (isDiscarded(result) || result.reason === PRIVATE_PREVIEW_UNAVAILABLE) break;
   }
   return results;
 }
 
-/**
- * Posts the IRs a model wrote for `distillation` (a reply that is a skip, or no IR, declines it); an IR whose shape
- * could never be accepted is refused here. Every outcome is logged.
- */
-export async function postedReply(ports, claimed, distillation, { text, usage = null, signal }) {
+const withUsage = (outcome, usage) => ({ ...outcome, ...(usage && { usage }) });
+
+// The points of an answer already read (see `pointsAnswerOf`): none declines the range, with the model's reason.
+async function postedAnswer(ports, claimed, distillation, { answer, usage, ask, signal }) {
   if (await isStale(ports, claimed)) return { status: 'dropped' };
-  const reply = irReplyOf(text);
-  if (!reply) return { ...(await logged(ports, claimed, { status: 'failed', reason: 'unparsed' })), status: 'unparsed', ...(usage && { usage }) };
-  if (reply.skip || reply.irs.length === 0) return { ...(await logged(ports, claimed, { status: 'declined', reason: reply.skip ?? 'no IR' })), ...(usage && { usage }) };
-  const lineCount = distillation.session.record.length;
-  const refused = [];
-  for (const ir of reply.irs.filter((candidate) => irProblemOf(candidate, lineCount))) {
-    refused.push(await logged(ports, claimed, { status: 'rejected', by: 'plugin', title: String(ir.title ?? ''), reason: 'ir_invalid', field: irProblemOf(ir, lineCount) }));
-  }
-  const irs = reply.irs.filter((candidate) => !irProblemOf(candidate, lineCount));
-  const results = irs.length > 0 ? await posted(ports, claimed, distillation.session, { irs, usage, signal }) : [];
-  return { ...postedOutcomeOf([...results, ...refused]), ...(usage && { usage }) };
+  if (!answer.points) return withUsage({ ...(await logged(ports, claimed, { status: 'failed', reason: 'unparsed', error: answer.problem })), status: 'unparsed' }, usage);
+  if (answer.points.length === 0) return withUsage(await logged(ports, claimed, { status: 'declined', reason: answer.reason ?? 'no insight' }), usage);
+  const results = await posted(ports, claimed, distillation.session, { points: answer.points, usage, ask, signal });
+  return withUsage(postedOutcomeOf(results), usage);
 }
+
+/**
+ * Posts the points a model wrote for `distillation` (a reply with none declines it, with the model's reason), each
+ * repaired where it can be. Every outcome is logged.
+ */
+export const postedReply = (ports, claimed, distillation, { text, usage = null, ask = null, signal }) =>
+  postedAnswer(ports, claimed, distillation, { answer: pointsAnswerOf(text), usage, ask, signal });
 
 // A correction of a turn the model is reading makes its answer stale: the model call stops rather than finish it.
 function watchRange(ports, claimed) {
@@ -165,17 +188,50 @@ function watchRange(ports, claimed) {
   return { signal: controller.signal, stop: () => clearInterval(timer) };
 }
 
-async function asked(ports, claimed, prompt, { signal, watched }) {
+const askOf = (chain) => async (prompt) => (await chain.complete(prompt)).answer;
+
+/** How the screen asks a distillation model (see `modelChainOf`); null where no model outside the conversation can. */
+export function screenAskOf(ports, claimed, signal) {
+  if (!ports.model || !claimed.range.model) return null;
+  const { models, error } = distillModelsFor(ports, claimed);
+  return error ? null : askOf(modelChainOf(ports, models, signal));
+}
+
+// Blocked models park the range without a try: the person must sign in again or change the settings. A runtime bound
+// to the session's account stays `blocked`, since an agent on another route must not write for it; any other is
+// `unavailable`, which the agent in the session may write instead. A rate limit or any other failure counts a try.
+async function failedModelOutcome(ports, claimed, error) {
+  const failure = error instanceof DistillModelError ? error.failure : { kind: MODEL_ERROR.FAILED };
+  const said = withoutSecrets(String(error?.message ?? error));
+  if (failure.kind === MODEL_ERROR.BLOCKED) {
+    return logged(ports, claimed, ports.model.capture ? { status: 'blocked', reason: failure.reason } : { status: 'unavailable', reason: failure.reason, error: said });
+  }
+  const reason = failure.kind === MODEL_ERROR.RATE_LIMITED ? 'rate_limited' : 'model_failed';
+  const failed = await logged(ports, claimed, { status: 'failed', reason, error: said });
+  return { ...failed, status: reason, ...(reason === 'rate_limited' && { retryAfterMs: failure.retryAfterMs }) };
+}
+
+async function asked(ports, claimed, ask, watched) {
   try {
-    return { reply: await ports.model.complete(claimed.range.model, prompt, signal) };
+    return { reply: await ask() };
   } catch (error) {
     if (watched.aborted) return { outcome: await logged(ports, claimed, { status: 'dropped' }) };
     if (ports.scheduler?.signal?.aborted) return { outcome: { status: 'stopped' } };
-    const blocked = ports.model.capture && blockedModelReason(error);
-    if (blocked) return { outcome: await logged(ports, claimed, { status: 'blocked', reason: blocked }) };
-    const failure = await logged(ports, claimed, { status: 'failed', reason: 'model_failed', error: withoutSecrets(String(error?.message ?? error)) });
-    return { outcome: { ...failure, status: 'model_failed' } };
+    return { outcome: await failedModelOutcome(ports, claimed, error) };
   }
+}
+
+// An answer no repair can use is asked for once more, naming what was wrong with it; a rewrite that holds no points
+// leaves the first answer's.
+async function writtenAnswer(ports, claimed, chain, prompt, watched) {
+  const first = await asked(ports, claimed, () => chain.complete(prompt), watched);
+  if (first.outcome) return first;
+  const answer = pointsAnswerOf(first.reply.answer);
+  if (!answer.problem) return { answer, usage: first.reply.usage ?? null };
+  const again = await asked(ports, claimed, () => chain.complete(rewritePromptOf(prompt, first.reply.answer, answer.problem)), watched);
+  if (again.outcome) return again;
+  const rewritten = pointsAnswerOf(again.reply.answer);
+  return { answer: rewritten.points || !answer.points ? rewritten : answer, usage: usageSumOf(first.reply.usage, again.reply.usage) };
 }
 
 // A model that captures the route each session used must not stand in the current route for a range that kept none.
@@ -188,8 +244,9 @@ async function withoutRoute(ports, claimed) {
 /**
  * Distills a claimed range (`{ sessionId, range, trigger }`): below the gate there is no model call, only a logged
  * `below_threshold` (once per amount of work: a range held below it logs nothing again); otherwise the range is kept
- * for calibration, the model writes 0 to 2 IRs and each goes to the Proxy. `no_model` when no model here can;
- * `blocked` when the session's model route is unavailable; `dropped` when a turn it read was corrected meanwhile.
+ * for calibration, a distillation model writes 0 to 3 atomic points and each, screened, goes to the Proxy. `no_model`
+ * when no model here can; `blocked` or `unavailable` when no distillation model can be used (see `failedModelOutcome`);
+ * `dropped` when a turn it read was corrected meanwhile.
  */
 export async function distillClaimed(ports, claimed, { focus = '', explicit = false } = {}) {
   if (await isStale(ports, claimed)) return { status: 'dropped' };
@@ -200,15 +257,18 @@ export async function distillClaimed(ports, claimed, { focus = '', explicit = fa
   if (!gate.passed) return logged(ports, claimed, { status: 'below_threshold', reason: gate.reason, detail: gateDetailOf(gate) });
   if (!ports.model) return { status: 'no_model' };
   if (!claimed.range.model) return withoutRoute(ports, claimed);
+  const { models, error } = distillModelsFor(ports, claimed);
+  if (error) return logged(ports, claimed, { status: 'blocked', reason: 'settings_invalid', error });
   const watch = watchRange(ports, claimed);
   const stopping = ports.scheduler?.signal;
-  const signal = AbortSignal.any([AbortSignal.timeout(DISTILL_TIMEOUT_MS), watch.signal, ...(stopping ? [stopping] : [])]);
+  const signal = AbortSignal.any([watch.signal, ...(stopping ? [stopping] : [])]);
   try {
-    const { reply, outcome } = await asked(ports, claimed, distillation.prompt, { signal, watched: watch.signal });
+    const chain = modelChainOf(ports, models, signal);
+    const { answer, usage, outcome } = await writtenAnswer(ports, claimed, chain, distillation.prompt, watch.signal);
     if (outcome) return outcome;
     if (stopping?.aborted) return { status: 'stopped' };
     if (watch.signal.aborted || !(await isCurrent(ports, claimed))) return logged(ports, claimed, { status: 'dropped' });
-    return await postedReply(ports, claimed, distillation, { text: reply.answer, usage: reply.usage, signal });
+    return await postedAnswer(ports, claimed, distillation, { answer, usage, ask: askOf(chain), signal });
   } catch (error) {
     // The Proxy request carries the same signal: a correction or shutdown during it aborts the request.
     if (watch.signal.aborted) return { status: 'dropped' };

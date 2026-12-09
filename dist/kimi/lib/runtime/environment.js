@@ -7,6 +7,7 @@ import { clientOf } from './client.js';
 import { commandJobsOf } from './command-jobs.js';
 import { desktopEngineOf, desktopHomeOf } from './engine/desktop.js';
 import { enginePortOf } from './engine/job.js';
+import { distillModelsReaderOf } from './evolver-settings.js';
 import { hubSignInOf, signInFilesOf } from './hub-login.js';
 import { detachedScheduler, waitForWakeUp } from './lifetime/ephemeral.js';
 import { inProcessScheduler } from './lifetime/resident.js';
@@ -61,6 +62,7 @@ export function environmentFor({ profile, env = process.env, lifetime, runBackgr
     retention: stores.retention,
     proxy: { request },
     model: modelRunnerOf(profile.model, env),
+    distillModels: distillModelsReaderOf(env, profile.name, { desktopPaths: () => Boolean(desktopEngine?.()) }),
     modelRecord: recordReaderOf(profile.modelRecord, env),
     turnStatus: recordReaderOf(profile.turnEnd.statusRecord, env),
     confirmTurnCompletion: profile.turnEnd.statusRecord?.confirmCompletion === true,

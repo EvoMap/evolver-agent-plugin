@@ -9,11 +9,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { ASSET, PROMPT, recalledFor } from '../../app/memory-ports.js';
-import { IR } from '../../app/work-turns.js';
+import { POINT_ANSWER, pointAnswerTo } from '../../app/work-turns.js';
 
 export { ASSET, PROMPT };
 
-export const GENE = JSON.stringify(IR);
+export const GENE = POINT_ANSWER;
 
 const DRAFTED = { ok: true, distill_id: 'distill_1', quality: { ok: true, score: 0.9 }, gene: { asset_id: 'sha256:gene' }, capsule: { asset_id: 'sha256:capsule', summary: 'Retry Redis deterministically.' } };
 
@@ -68,8 +68,11 @@ export const projectDirectory = () => realpathSync(mkdtempSync(join(tmpdir(), 'e
 
 export const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid;
 
-/** The v1 SDK client: `sessions` is what `session.get` knows, `answer` what the helper session's model writes. */
-export function fakeClient({ sessions = {}, answer = GENE } = {}) {
+/**
+ * The v1 SDK client: `sessions` is what `session.get` knows, `answer` what the helper session's model writes (a text, or
+ * one made from the prompt).
+ */
+export function fakeClient({ sessions = {}, answer = pointAnswerTo } = {}) {
   const calls = [];
   const record = (name) => async (options) => {
     calls.push({ name, options });
@@ -91,7 +94,7 @@ export function fakeClient({ sessions = {}, answer = GENE } = {}) {
       prompt: async (options) => {
         calls.push({ name: 'prompt', options });
         await client.hold;
-        return { data: { info: { role: 'assistant', tokens: { input: 900, output: 120 } }, parts: [{ type: 'text', text: client.answer }] } };
+        return { data: { info: { role: 'assistant', tokens: { input: 900, output: 120 } }, parts: [{ type: 'text', text: typeof client.answer === 'function' ? client.answer(options.body.parts[0].text) : client.answer }] } };
       },
     },
     tui: { showToast: async (options) => { calls.push({ name: 'toast', options }); return { data: true }; } },

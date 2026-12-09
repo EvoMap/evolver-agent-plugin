@@ -18,7 +18,7 @@ export const taskSessionId = (identity, sessionId) => `${identity.agent}:${sessi
 export function turnReportsOf(identity, assets, { reason, checks, source = OBSERVED }) {
   const reportOf = checkSourceOf(source) === OBSERVED ? immediateReportOf : agentReportedReportOf;
   return assets.map((asset) => ({
-    report: reportOf({ asset, sessionId: taskSessionId(identity, asset.sessionId), turn: asset.turn, turnReason: reason, checks, applied: APPLIED }),
+    report: reportOf({ asset, platform: identity.agent, sessionId: taskSessionId(identity, asset.sessionId), turn: asset.turn, turnReason: reason, checks, applied: APPLIED }),
     sessionId: asset.sessionId,
   }));
 }

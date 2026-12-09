@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 EvoMap
 
-import { checkOutcomeOf, verdictOf } from '../checks.js';
+import { checkCommandOf, checkOutcomeOf, verdictOf } from '../checks.js';
 import { checkSourceOf } from '../reuse.js';
 import { modelDiffLinesOf } from './model-diff.js';
 import { DIFF_OMITTED, diffFieldsOf } from './project-diff.js';
@@ -12,7 +12,7 @@ import { redactedAgain } from './work-turn.js';
 // it is sent by.
 
 export const PROXY_BODY_MAX_BYTES = 256 * 1024;
-// Kept free for the IR and the request's other fields, so the record is fitted once, before the model reads it.
+// Kept free for the point, its screen and the request's other fields, so the record is fitted once, before the model reads it.
 const RESERVED_BYTES = 32 * 1024;
 const TEXT_LINE_MAX_CHARS = 400;
 const COMMAND_LINE_MAX_CHARS = 1_000;
@@ -39,7 +39,7 @@ function checkLinesOf(step) {
   const hasExit = Number.isInteger(step.exit);
   const failedWithoutCode = verdict === 'failed' && !(hasExit && step.exit !== 0);
   const check = { kind: 'check', text: oneLine(step.command), ...(hasExit && { exit: step.exit }), ...(failedWithoutCode && { failed: true }) };
-  return [check, ...(verdict === 'failed' ? textLines('output', step.output) : [])];
+  return [check, ...textLines('output', step.output)];
 }
 
 function stepLinesOf(step, root) {
@@ -66,11 +66,14 @@ function diffLinesOf(project) {
   return project?.diff_omitted ? [{ kind: 'diff', text: `(diff left out: ${project.diff_omitted})` }] : [];
 }
 
-/** Every check of `turns` whose result is known, in order, as `{ command, exit | ok, source }`; none is made up. */
+/**
+ * Every check of `turns` whose result is known, in order, as `{ command, exit | ok, source }`, the command reduced to
+ * the check a verifier can run again (see `checkCommandOf`); none is made up.
+ */
 export function traceOf(turns, source) {
   return turns.flatMap((turn) => turn.steps).filter((step) => step.kind === 'check').flatMap((check) => {
     const outcome = checkOutcomeOf(check);
-    return outcome ? [{ command: check.command, ...outcome, source: checkSourceOf(source) }] : [];
+    return outcome ? [{ command: checkCommandOf(check.command), ...outcome, source: checkSourceOf(source) }] : [];
   });
 }
 

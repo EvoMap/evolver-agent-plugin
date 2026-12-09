@@ -53,22 +53,23 @@ function reportOf({ assetId, taskId, outcome, reason, evidence }) {
   return { asset_id: assetId, outcome, task_id: taskId, reason, evidence };
 }
 
-export function immediateReportOf({ asset, sessionId, turn, turnReason, checks, applied, source }) {
+export function immediateReportOf({ asset, platform, sessionId, turn, turnReason, checks, applied, source }) {
   const evidence = immediateEvidenceOf({ checks, applied, turnReason, source });
   const lastCheck = checks?.at(-1);
   const staleSignal = evidence.tier === 'L1' && evidence.source === OBSERVED ? staleSignalOf(lastCheck) : null;
-  return reportOf({
+  const report = reportOf({
     assetId: asset.assetId,
     taskId: turnTaskId(sessionId, turn),
     outcome: immediateOutcomeOf(evidence, turnReason, staleSignal),
     reason: `Injected by Evolver into turn ${turn}; applied: ${applied}; ${checkPhrase(evidence.check, lastCheck, staleSignal)}.`,
     evidence,
   });
+  return platform ? { ...report, platform } : report;
 }
 
 // A check the agent reports about itself is a claim, not an observation, so its report counts as exposure only.
-export function agentReportedReportOf({ asset, sessionId, turn, turnReason, checks }) {
-  const report = immediateReportOf({ asset, sessionId, turn, turnReason, checks, applied: 'used', source: AGENT_REPORTED });
+export function agentReportedReportOf({ asset, platform, sessionId, turn, turnReason, checks }) {
+  const report = immediateReportOf({ asset, platform, sessionId, turn, turnReason, checks, applied: 'used', source: AGENT_REPORTED });
   return {
     ...report,
     reason: report.reason.replace(/\.$/, '; as the agent reported it.'),

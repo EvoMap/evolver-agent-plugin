@@ -4,12 +4,9 @@
 import { draftOf, skipReasonOf } from '../distill.js';
 
 const SETTLED = new Set(['stored', 'drafted', 'rejected', 'declined', 'below_threshold', 'superseded', 'route_not_captured']);
-const MODEL_FAILURES = new Set(['no_model', 'model_failed', 'unparsed']);
-const BLOCKED_REASONS = new Set(['route_unresolved', 'route_changed', 'credential_missing', 'auth_unsupported', 'unsafe_runtime']);
+const MODEL_FAILURES = new Set(['no_model', 'model_failed', 'rate_limited', 'unavailable', 'unparsed']);
+const PARKED = new Set(['blocked', 'unavailable']);
 export const PRIVATE_PREVIEW_UNAVAILABLE = 'private_preview_unavailable';
-
-/** Only the runtime's pre-request error contract can block a range without consuming an attempt. */
-export const blockedModelReason = (error) => error?.code === 'MODEL_UNAVAILABLE' && BLOCKED_REASONS.has(error.reason) ? error.reason : null;
 
 function rejectionOf(data) {
   const quality = data?.quality;
@@ -22,7 +19,7 @@ function rejectionOf(data) {
 }
 
 /**
- * What the Proxy did with one IR: `stored`; `drafted` when it answers the Gene and Capsule as a draft, without a host
+ * What the Proxy did with one point: `stored`; `drafted` when it answers the Gene and Capsule as a draft, without a host
  * verifier to store them (the person publishes or discards it later); `rejected`, with the typed reason and the
  * offending terms, when its quality gate or intake refused it, which sending again would not change; `failed` when it
  * could not be reached.
@@ -38,14 +35,14 @@ export function distillResultOf(result, { title, sessionId }, now) {
 const PRECEDENCE = ['stored', 'cleanup_failed', 'dropped', 'draft_missing', 'drafted', 'superseded', 'rejected', 'failed'];
 const DISCARDED = new Set(['dropped', 'cleanup_failed', 'draft_missing']);
 
-/** A broken private preview fails the batch; otherwise use the first status of PRECEDENCE. */
+/** A broken private preview fails the batch; otherwise use the first status of PRECEDENCE among the points' results. */
 export function postedOutcomeOf(results) {
   if (results.some(({ status, reason }) => status === 'failed' && reason === PRIVATE_PREVIEW_UNAVAILABLE)) return { status: 'failed', results };
   const status = PRECEDENCE.find((candidate) => results.some((result) => result.status === candidate)) ?? 'failed';
   return { status, results };
 }
 
-/** Whether the whole reply failed locally, so trying again cannot resend an IR the Proxy already received. */
+/** Whether every point of the reply failed the local shape check, so trying again cannot resend a point the Proxy already received. */
 export function isSchemaRejection(outcome) {
   return outcome?.status === 'rejected' && outcome.results?.length > 0
     && outcome.results.every(({ by, reason }) => by === 'plugin' && reason === 'ir_invalid');
@@ -59,3 +56,6 @@ export const isDiscarded = (outcome) => DISCARDED.has(outcome?.status);
 
 /** Whether the model, not the Proxy, kept the range from being distilled: the agent's own model can still. */
 export const needsAgentModel = (outcome) => MODEL_FAILURES.has(outcome?.status);
+
+/** Whether no distillation model can be used until the person acts, which parks the range without costing a try. */
+export const isParked = (outcome) => PARKED.has(outcome?.status);

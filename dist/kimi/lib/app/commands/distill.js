@@ -10,7 +10,7 @@ function resultLineOf(result) {
   switch (result.status) {
     case 'drafted': return `Distilled "${result.title}" into a draft.`;
     case 'stored': return `Stored "${result.title}".`;
-    case 'rejected': return `"${result.title}" was rejected by ${result.by === 'plugin' ? 'the plugin\'s shape check' : 'the Proxy'} (${reasonOf(result)}).`;
+    case 'rejected': return `"${result.title}" was rejected by ${result.by === 'plugin' ? 'the plugin' : 'the Proxy'} (${reasonOf(result)}).`;
     case 'superseded': return `"${result.title}" was not kept: a draft with the same ID is already saved.`;
     case 'draft_missing': return `"${result.title}": the distilled draft is no longer available.`;
     case 'dropped': return `"${result.title}" was discarded: the session's work changed while it was distilled.`;
@@ -32,10 +32,12 @@ export function distillText(outcome) {
     case 'nothing': return failure('Nothing to distill yet: no work turn of this session waits for it.');
     case 'busy': return failure('Another process is distilling this session right now.');
     case 'below_threshold': return failure(`Not distilled: ${outcome.detail}.`);
-    case 'blocked': return failure(`Distillation is blocked (${outcome.reason}). Restore the selected model configuration and retry /evolver-distill.`);
+    case 'blocked': return failure(`Distillation is blocked (${outcome.reason}${outcome.error ? `: ${outcome.error}` : ''}). Restore the selected model configuration and retry /evolver-distill.`);
+    case 'unavailable': return failure(`No distillation model accepts this client (${outcome.reason}${outcome.error ? `: ${outcome.error}` : ''}). Sign in again, or change distill.models in Evolver's settings.json.`);
+    case 'rate_limited': return failure('Every distillation model is rate-limited right now; Evolver tries again later.');
     case 'route_not_captured': return failure('The session\'s work has no captured model route. Finish a new work turn so Evolver can capture its model route.');
     case 'declined': return success(`No Gene: the session holds no method worth reusing (${outcome.reason}).`);
-    case 'unparsed': return failure('The answer must be JSON: an array of up to two session-gene-ir-v1 objects, or {"skip": "<why>"}.');
+    case 'unparsed': return failure('The answer must be JSON: {"insights": [up to three points]}, or {"insights": [], "reason": "<why>"}.');
     case 'dropped': return failure('The session\'s work changed after this answer was asked for.');
     default: return failure(`Distillation ${outcome.status}${outcome.error ? `: ${outcome.error}` : ''}.`);
   }
