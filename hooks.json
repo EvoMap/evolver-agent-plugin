@@ -1,0 +1,30 @@
+{
+  "evolver-plugin": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node bin/hook.mjs antigravity PreInvocation",
+        "timeout": 10
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^(write_to_file|replace_file_content|multi_replace_file_content)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node bin/hook.mjs antigravity PreToolUse",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node bin/hook.mjs antigravity Stop",
+        "timeout": 10
+      }
+    ]
+  }
+}

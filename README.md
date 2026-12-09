@@ -27,15 +27,13 @@ Everything runs from the host's hooks or plugin API:
   never distilled, and nothing reaches the network until you publish a draft. `/evolver-status` names the last
   distillation's outcome, including why the Proxy refused one.
 
-Publishing execution-backed drafts requires a trusted Proxy verifier and its publish receipt.
-When you publish a draft marked `publishable: false`, or a legacy draft without a receipt, the plugin first asks `POST /asset/reverify`
-to run trusted verification. If the verifier is unavailable or rejects the draft, it stays local
-with the reason shown. HTTP execution traces alone cannot authorize publication. A successful
-reverification saves the new bundle and receipt before submission, so a failed submission can
-be retried. The Proxy validates the exact receipt and Gene/Capsule/Event bundle when you publish.
-This plugin does not configure or enable a trusted verifier; the Proxy's platform and isolation
-requirements and validation-command policy still apply. Automatic distillation never calls
-reverification or publication.
+A draft the Proxy verified carries its publish receipt, and publishing it sends `POST /asset/submit`
+with that exact receipt and Gene/Capsule/Event bundle. A draft marked `publishable: false`, or a
+legacy draft without a receipt, goes to `POST /asset/submit-candidate` instead: the Proxy accepts only a
+pair it stored itself and publishes the Gene as a candidate whose Capsule claims no success and keeps
+no execution trace, and the Hub's trial decides whether it is promoted. The session trace stays
+in the local draft. If the Proxy or Hub refuses, the draft stays local with the reason shown and can be
+published again under the same request id. Automatic distillation never publishes.
 
 ## Hosts
 
@@ -47,8 +45,8 @@ The plugin is the access layer: shared logic lives in `lib/`, and each host is a
 | Claude Code 2.1.286+ | Supported | `hosts/claude-code`, a hooks module relaying to a Node process; installs `dist/claude-code` |
 | WorkBuddy / CodeBuddy | Supported | `hosts/workbuddy`, command hooks; installs `dist/workbuddy` |
 | Cursor | Supported | `hosts/cursor`, command hooks; installs the repo root |
-| Antigravity | Supported | `hosts/antigravity`, command hooks; installs `dist/antigravity` |
-| OpenCode 1.19.4+ | Supported | `hosts/opencode`, an in-process plugin; installs `dist/opencode` |
+| Antigravity | Supported | `hosts/antigravity`, command hooks; installs the repo root or `dist/antigravity` |
+| OpenCode 1.19.4+ | Supported | `hosts/opencode`, an in-process plugin; installs `@evomap/evolver-opencode` from npm |
 | Any MCP client without hooks (Kiro, openclaw, …) | Supported | `hosts/mcp-generic`, `node bin/mcp.mjs mcp-generic` over stdio |
 | Codex | Supported | `hosts/codex`, command hooks; installs `dist/codex` |
 | DeepSeek Harness (dsh) | Supported | `hosts/dsh`, an in-process cordis plugin; installs `dist/dsh` |
@@ -98,8 +96,9 @@ add `<checkout>/dist/claude-code` as the marketplace.
 
 ## Install (other hosts)
 
-Every host installs the plugin as `evolver-plugin`. WorkBuddy, Codex, Grok, Qoder, Antigravity, OpenCode and DeepSeek Harness
-install a folder packed for them (`npm run pack`, into `dist/<host>`), from the `release` branch. Remove the host's standalone Evolver
+Every host installs the plugin as `evolver-plugin`. WorkBuddy, Codex, Grok, Qoder and Antigravity install a folder packed
+for them (`npm run pack`, into `dist/<host>`) from the `release` branch; OpenCode and DeepSeek Harness install that
+folder from npm, where each release publishes it. Remove the host's standalone Evolver
 plugin first, or every reuse is reported twice; the new one adopts what the old one left (turn counters, open
 injections, undelivered reports), so nothing is lost on the way over.
 
@@ -191,14 +190,19 @@ injections, undelivered reports), so nothing is lost on the way over.
 - **Cline CLI 3.0.73 on Windows (draft):** pack `dist/cline`, then install the bundle with
   `cline plugin install <absolute bundle path> --cwd <workspace>`. Follow the
   [Cline adapter guide](hosts/cline/dist/README.md) for supported evidence, updates and removal.
-- **Antigravity:** `agy plugin uninstall evolver-antigravity-plugin`, then from the `release` branch,
+- **Antigravity:** `agy plugin uninstall evolver-antigravity-plugin` first, then install the repository itself:
+  `agy plugin install https://github.com/EvoMap/evolver-agent-plugin`. This installs the default branch, `main`,
+  not `release`: Antigravity reads `.antigravity-plugin/plugin.json` and `hooks.json` at the repo root, which no
+  other host reads. To pin the last release instead, clone it and install the clone,
   `git clone --depth 1 --branch release https://github.com/EvoMap/evolver-agent-plugin.git` and
-  `agy plugin install evolver-agent-plugin/dist/antigravity`.
+  `agy plugin install evolver-agent-plugin` (`dist/antigravity` in that clone installs the same hooks, with the release's version in its manifest; the root manifest names none). The hooks
+  run `node bin/hook.mjs antigravity <event>` from the plugin folder, so they need Node.js 22.13 or newer on `PATH`.
   Its commands run from a terminal: `node <installed plugin>/bin/command.mjs antigravity evolver-status` (or
   `evolver-search <text>`, `evolver-distill`, `evolver-drafts publish 1`, …).
-- **OpenCode:** `opencode plugin <release clone>/dist/opencode` (the folder is the `@evomap/evolver-opencode`
-  package, not published to npm yet); remove the old `evolver-opencode-plugin` first, or every reuse is reported
-  twice.
+- **OpenCode:** `opencode plugin @evomap/evolver-opencode -g` (drop `-g` for the current project only), then restart
+  OpenCode. Each release publishes `dist/opencode` to npm as `@evomap/evolver-opencode`, so OpenCode installs and
+  updates it by name. Remove the old `evolver-opencode-plugin` first, or every reuse is reported twice. To try an
+  unreleased build, `npm run pack` and `opencode plugin "$PWD/dist/opencode"`.
 - **DeepSeek Harness:** each dsh profile loads its own plugins; for every profile you use (`dsh-tui`, `web`,
   `headless`), remove the standalone `@evomap/dsh-evolver` first, then add the new one from npm, and
   restart dsh:

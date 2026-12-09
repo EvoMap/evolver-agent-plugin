@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { irPromptOf } from '../lib/distill/ir-prompt.js';
+import { pointPromptOf } from '../lib/distill/point-prompt.js';
 import { diffFieldsOf } from '../lib/distill/project-diff.js';
 import { sessionRecordOf } from '../lib/distill/record.js';
-import { distillBodiesOf } from '../lib/distill/request.js';
+import { pointBodyOf } from '../lib/distill/request.js';
 import { workTurnOf } from '../lib/distill/work-turn.js';
 import { containsSecret, withoutSecrets } from '../lib/redact.js';
 import { isVerificationCommand } from '../lib/verification.js';
@@ -120,8 +120,8 @@ test('the saved work turn, model prompt and Proxy body exclude JSON credentials'
     const record = { answer: 'Retry now works with ' + detail, commands: ['npm test -- ' + detail], edits: [], checks: [{ command: 'npm test -- ' + detail, failed: false }] };
     const turn = workTurnOf({ turn: 1, prompt: 'Fix upload retry with ' + detail, record, answer: record.answer, now: 1 });
     const session = sessionRecordOf({ turns: [turn], source: 'observed' });
-    const [body] = distillBodiesOf({ platform: 'test', sessionId: 'test-session', trigger: 'idle', session, irs: [{ title: 'Repair upload retry' }] });
-    for (const text of [JSON.stringify(turn), irPromptOf({ record: session.record, kind: 'change', focus: detail }), JSON.stringify(body)]) {
+    const body = pointBodyOf({ platform: 'test', sessionId: 'test-session', trigger: 'idle', session, point: { surface: 'upload retry' }, screen: null });
+    for (const text of [JSON.stringify(turn), pointPromptOf({ record: session.record, focus: detail }), JSON.stringify(body)]) {
       assert.doesNotMatch(text, secret);
       assert.match(text, /\[redacted\]/);
       assert.match(text, /upload retry/);
@@ -141,8 +141,8 @@ test('HTTP cookie credentials stay out of the saved work turn and private Proxy 
   const record = { commands: ['npm test'], edits: [], checks: [{ command: 'npm test', failed: false }] };
   const turn = workTurnOf({ turn: 1, prompt: 'Fix upload retry', record, answer, now: 1 });
   const session = sessionRecordOf({ turns: [turn], source: 'observed' });
-  const [body] = distillBodiesOf({ platform: 'copilot', sessionId: 'test-session', trigger: 'idle', session,
-    irs: [{ title: 'Repair upload retry' }], persist: false });
+  const body = pointBodyOf({ platform: 'copilot', sessionId: 'test-session', trigger: 'idle', session,
+    point: { surface: 'upload retry' }, screen: null, persist: false });
   for (const text of [turn.answer, JSON.stringify(body)]) {
     assert.doesNotMatch(text, secret);
     assert.match(text, /\[redacted\]/);

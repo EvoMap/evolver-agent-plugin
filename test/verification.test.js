@@ -296,3 +296,69 @@ test('literal shell text and descriptor redirects preserve a direct check exit',
     assert.equal(isFailedCheck({ kind: 'shell', command, exit: 1 }), true, command);
   }
 });
+
+const MORE_CHECKS = [
+  'tox', 'tox -e py311', 'python -m tox', 'nox', 'nox -s tests', 'python3 -m nox -s lint',
+  'python -m unittest', 'python3 -m unittest discover -s tests', 'python3.12 -m unittest tests.test_api',
+  'golangci-lint run', 'golangci-lint run ./...', 'golangci-lint --color never run',
+  'cargo nextest run', 'cargo nextest run --workspace',
+  'bundle exec rspec', 'bundle exec rspec spec/models', 'bundle exec rake test', 'rake test', 'rake test:units',
+  'composer test', 'composer run test', 'composer run-script test', 'composer test -- --filter Foo',
+  'swift test', 'swift test --parallel',
+  'xcodebuild test', 'xcodebuild -scheme App -destination "platform=iOS Simulator,name=iPhone 15" test', 'xcodebuild -workspace A.xcworkspace -scheme A build',
+  'ctest', 'ctest --output-on-failure', 'ctest -j8 -R unit',
+  'cmake --build build', 'cmake --build . --target all --parallel 8',
+  'bazel test //...', 'bazel build //app:server', 'bazelisk test //...', 'bazel --output_base=/tmp/x test //...',
+  'deno test', 'deno test -A tests/',
+  'terraform validate', 'terraform validate -json',
+  'helm lint', 'helm lint ./charts/app',
+  'shellcheck scripts/build.sh', 'shellcheck -x a.sh b.sh',
+];
+
+test('the checks of the other ecosystems are verifications: tox, nox, unittest, golangci-lint, nextest, rspec and rake, composer, swift, xcodebuild, ctest, cmake, bazel, deno, terraform validate, helm lint, shellcheck', () => {
+  for (const command of MORE_CHECKS) assert.equal(isVerificationCommand(command), true, command);
+});
+
+test('the same checks keep the prefixes of the existing ones: cd, env, npx-style runners, uv run, timeout, sudo, shells and pipes', () => {
+  for (const command of [
+    'cd service && tox', 'cd svc && golangci-lint run ./...', 'cd ios && swift test', 'cd build && ctest --output-on-failure',
+    'CI=1 bundle exec rspec', 'env CI=1 nox -s tests', 'uv run tox', 'uv run python -m unittest', 'poetry run nox -s lint',
+    'timeout 600 bazel test //...', 'timeout --signal TERM 60 cargo nextest run', 'sudo -n ctest', 'time cmake --build build',
+    "bash -c 'cd app && composer test'", 'sh -c "shellcheck ./run.sh"', 'tox 2>&1 | tail -20', 'deno test && terraform validate',
+    './node_modules/.bin/../../bin/shellcheck a.sh', '/usr/local/bin/helm lint .', 'C:\\tools\\ctest.exe',
+  ]) assert.equal(isVerificationCommand(command), true, command);
+});
+
+test('commands that only look like those checks, or only inspect their tool, are not verifications', () => {
+  for (const command of [
+    // the boundary: building an image or asking a live cluster says nothing a check of the project's code would
+    'docker build .', 'docker build -t app:test .', 'docker compose build', 'kubectl apply --dry-run=client -f app.yaml', 'kubectl apply -f app.yaml --dry-run=server',
+    'kubectl diff -f app.yaml', 'helm template ./charts/app', 'helm test app', 'helm install app ./charts/app', 'terraform plan', 'terraform apply', 'terraform init', 'terraform fmt',
+    // the tool, but not a check
+    'tox --version', 'tox -l', 'tox list', 'nox --list', 'nox -l', 'golangci-lint version', 'golangci-lint linters', 'golangci-lint cache clean',
+    'cargo nextest list', 'cargo nextest archive', 'bundle install', 'bundle exec rails server', 'rake db:migrate', 'rake', 'composer install', 'composer update', 'composer require phpunit/phpunit',
+    'swift package resolve', 'swift --version', 'xcodebuild -list', 'xcodebuild -showsdks', 'xcodebuild archive -scheme App', 'ctest -N', 'ctest --show-only', 'ctest --version',
+    'cmake -S . -B build', 'cmake --install build', 'cmake --version', 'bazel run //app:server', 'bazel clean', 'bazel query //...', 'bazel --version', 'deno run main.ts', 'deno fmt', 'deno --version',
+    'terraform --version', 'helm repo update', 'shellcheck --version', 'shellcheck -V', 'shellcheck --help',
+    // names in arguments, data and other words
+    'echo tox', 'echo "ctest"', 'rg shellcheck README.md', 'git commit -m "add tox config"', 'cat tox.ini', 'ls ctest', 'which shellcheck', 'python -m http.server', 'python -m venv .venv',
+    'printf "%s\\n" "bazel test //..."', 'echo $(printf x; deno test)', "bash -c 'echo swift test'", 'xcodebuildx test', 'toxic', 'noxious', 'ctests', 'shellcheckers a.sh',
+  ]) assert.equal(isVerificationCommand(command), false, command);
+});
+
+test('a new check\'s exit and output are read as an existing check\'s are', () => {
+  for (const command of ['tox', 'golangci-lint run ./...', 'ctest --output-on-failure', 'bundle exec rspec', 'cmake --build build', 'shellcheck run.sh']) {
+    assert.equal(verificationFailureOf({ command, exit: 0, text: '' }), false, command);
+    assert.equal(verificationFailureOf({ command, exit: 1, text: '' }), true, command);
+    assert.equal(verificationFailureOf({ command, text: '' }), null, command);
+    assert.deepEqual(turnRecordOf([{ kind: 'shell', command, exit: 0 }]).checks, [{ command, exit: 0, failed: false }]);
+    assert.equal(isFailedCheck({ kind: 'shell', command, exit: 2 }), true, command);
+    // piped or chained after the check, a non-zero exit may come from anywhere: unknown unless the output says
+    assert.deepEqual(turnRecordOf([{ kind: 'shell', command: `${command} | tail -5`, exit: 1 }]).checks, [{ command: `${command} | tail -5`, exit: null, failed: null }]);
+    assert.deepEqual(turnRecordOf([{ kind: 'shell', command: `cd app && ${command}`, exit: 1 }]).checks, [{ command: `cd app && ${command}`, exit: null, failed: null }]);
+    assert.deepEqual(turnRecordOf([{ kind: 'shell', command: `cd app && ${command}`, exit: 0 }]).checks, [{ command: `cd app && ${command}`, exit: 0, failed: false }]);
+  }
+  assert.equal(verificationFailureOf({ command: 'cargo nextest run', exit: 0, text: '     Summary [   0.5s] 3 tests run: 3 passed, 0 skipped' }), false);
+  assert.equal(verificationFailureOf({ command: 'python -m unittest', exit: 0, text: 'Ran 3 tests in 0.001s\n\nOK' }), false);
+  assert.equal(verificationFailureOf({ command: 'python -m unittest', exit: 1, text: 'FAILED (failures=1)' }), true);
+});

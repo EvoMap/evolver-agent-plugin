@@ -1,28 +1,45 @@
 // Sessions of work for the distillation tests, driven through the use cases a host's events reach.
 
-import { readFileSync } from 'node:fs';
-
 import { promptSubmitted } from '../../lib/app/prompt.js';
 import { toolFinished } from '../../lib/app/tool-result.js';
 import { turnEnded } from '../../lib/app/turn-end.js';
+import { POINT, POINT_ANSWER, POINT_TITLE, firstPromptLineOf, pointAnswerTo, pointFor } from '../fixtures/point-answer.mjs';
 
-/** A session Gene IR that passes the plugin's shape check, as the fake models answer it. */
-export const IR = JSON.parse(readFileSync(new URL('../fixtures/session-ir.json', import.meta.url), 'utf8'));
+export { POINT, POINT_ANSWER, POINT_TITLE, firstPromptLineOf, pointAnswerTo, pointFor };
 
 export const DRAFTED = {
   ok: true, status: 'draft', publishable: false, distill_id: 'd'.repeat(16), quality: { ok: true }, signals: ['redis'],
-  gene: { type: 'Gene', asset_id: 'sha256:' + 'g'.repeat(64), summary: IR.capability_summary },
-  capsule: { type: 'Capsule', asset_id: 'sha256:' + 'c'.repeat(64), summary: IR.capability_summary },
+  gene: { type: 'Gene', asset_id: 'sha256:' + 'g'.repeat(64), summary: POINT.insight },
+  capsule: { type: 'Capsule', asset_id: 'sha256:' + 'c'.repeat(64), summary: POINT.insight },
 };
 
 export const FAILED_OUTPUT = 'ℹ tests 3\nℹ pass 2\nℹ fail 1\nMaxRetriesPerRequestError: Reached the max retries per request limit';
 
-export const modelAnswering = (answer, onCall = () => {}) => ({
-  complete: async () => {
-    await onCall();
-    return { answer: typeof answer === 'string' ? answer : JSON.stringify(answer), usage: { inputTokens: 10, outputTokens: 5 } };
+const answerTextOf = (answer, prompt) => {
+  const value = typeof answer === 'function' ? answer(prompt) : answer;
+  return typeof value === 'string' ? value : JSON.stringify(value);
+};
+
+/**
+ * A headless model that answers every prompt with `answer`: a text, a value as JSON, or `(prompt) => either`. By
+ * default it writes the project-bound point of the fixtures, quoting the record it was given.
+ */
+export const modelAnswering = (answer = pointAnswerTo, onCall = () => {}) => ({
+  complete: async (model, prompt) => {
+    await onCall(prompt);
+    return { answer: answerTextOf(answer, prompt), usage: { inputTokens: 10, outputTokens: 5 } };
   },
 });
+
+/**
+ * An answer for `modelAnswering` that writes `points(prompt)` for a distillation prompt and screens each portable
+ * one: a trigger-only answer, judged covered for a point whose trigger `isCovered` names.
+ */
+export const screeningAnswer = (points, isCovered = () => false) => (prompt) => {
+  if (prompt.startsWith('You are a senior engineer.')) return 'Check the client options and retry.';
+  if (prompt.includes('TRIGGER-ONLY ANSWER:')) return { covered: isCovered(prompt) };
+  return { insights: points(prompt) };
+};
 
 const STEP_NOTES = {
   edit: (path) => ({ kind: 'edit', paths: [path] }),

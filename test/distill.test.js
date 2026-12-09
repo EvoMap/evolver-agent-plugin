@@ -90,12 +90,18 @@ test('a draft is named by its list number or a unique id prefix', () => {
   assert.equal(draftNamed(drafts, ''), null);
 });
 
-test('publishing submits the bundle under a stable request id', () => {
-  const request = submitRequestOf({ id: 'abc123', assets: [{ type: 'Gene' }, { type: 'Capsule' }] });
-  assert.deepEqual(request, {
-    method: 'POST', path: '/asset/submit', body: { assets: [{ type: 'Gene' }, { type: 'Capsule' }], request_id: 'evolver-agent-plugin.draft.abc123' },
+test('a draft goes to submit with its receipt, or as a candidate without one, under a stable request id', () => {
+  const assets = [{ type: 'Gene' }, { type: 'Capsule' }];
+  const receipt = { receiptId: 'r' };
+  assert.deepEqual(submitRequestOf({ id: 'abc123', assets, publishable: true, publish_receipt: receipt }), {
+    method: 'POST', path: '/asset/submit', body: { assets, publish_receipt: receipt, request_id: 'evolver-agent-plugin.draft.abc123' },
   });
-  assert.match(request.body.request_id, /^[A-Za-z0-9._:-]{1,128}$/);
+  for (const draft of [{ id: 'abc123', assets }, { id: 'abc123', assets, publishable: false, publish_receipt: receipt }]) {
+    assert.deepEqual(submitRequestOf(draft), {
+      method: 'POST', path: '/asset/submit-candidate', body: { assets, request_id: 'evolver-agent-plugin.draft.abc123' },
+    });
+  }
+  assert.match(submitRequestOf({ id: 'x'.repeat(200), assets }).body.request_id, /^[A-Za-z0-9._:-]{1,128}$/);
 });
 
 test('the list says how to publish or discard', () => {

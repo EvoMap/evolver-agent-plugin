@@ -9,7 +9,7 @@ import { fileStoresOf } from '../../../lib/runtime/store/file-stores.js';
 import { fakeProxy } from '../../helpers/fake-proxy.js';
 import { useProcessHome } from '../../helpers/process-home.js';
 import { PROMPT, RECIPE, RECIPE_STEPS } from '../../app/memory-ports.js';
-import { IR } from '../../app/work-turns.js';
+import { POINT_ANSWER } from '../../app/work-turns.js';
 
 export { PROMPT };
 
@@ -45,7 +45,7 @@ export async function stepHost(t, { env: envPatch = {}, ...options } = {}) {
   const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   for (const [key, value] of Object.entries(env)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
   const handlers = new Map(), commands = new Map(), persisted = [], triggered = [], notices = [];
-  const completion = { calls: [], answer: JSON.stringify(IR) };
+  const completion = { calls: [], answer: POINT_ANSWER };
   const provider = { id: 'fixture', streamSimple(model, context, options) {
     completion.calls.push({ model, context, options });
     return { result: async () => ({ role: 'assistant', provider: 'fixture', model: 'fixture-model', api: 'openai-responses',
