@@ -189,14 +189,13 @@ injections, undelivered reports), so nothing is lost on the way over.
 - **Cline CLI 3.0.73 on Windows (draft):** pack `dist/cline`, then install the bundle with
   `cline plugin install <absolute bundle path> --cwd <workspace>`. Follow the
   [Cline adapter guide](hosts/cline/dist/README.md) for supported evidence, updates and removal.
-- **Antigravity:** `agy plugin uninstall evolver-antigravity-plugin` first, then one command, which fetches the
-  `release` branch and runs `agy plugin install` for you:
-  `npx @evomap/evolver plugin install --host antigravity` (or `evolver plugin install --host antigravity` with Evolver
-  already installed). By hand, from a clone of `release`, install the clone itself:
+- **Antigravity:** `agy plugin uninstall evolver-antigravity-plugin` first, then install the repository itself:
+  `agy plugin install https://github.com/EvoMap/evolver-agent-plugin`. This installs the default branch, `main`,
+  not `release`: Antigravity reads `.antigravity-plugin/plugin.json` and `hooks.json` at the repo root, which no
+  other host reads. To pin the last release instead, clone it and install the clone,
   `git clone --depth 1 --branch release https://github.com/EvoMap/evolver-agent-plugin.git` and
-  `agy plugin install evolver-agent-plugin`. Antigravity reads `.antigravity-plugin/plugin.json` and `hooks.json` at
-  the root, which no other host reads; `dist/antigravity` installs the same plugin. The hooks run
-  `node bin/hook.mjs antigravity <event>` from the plugin folder, so they need Node.js 22.13 or newer on `PATH`.
+  `agy plugin install evolver-agent-plugin` (`dist/antigravity` in that clone installs the same plugin). The hooks
+  run `node bin/hook.mjs antigravity <event>` from the plugin folder, so they need Node.js 22.13 or newer on `PATH`.
   Its commands run from a terminal: `node <installed plugin>/bin/command.mjs antigravity evolver-status` (or
   `evolver-search <text>`, `evolver-distill`, `evolver-drafts publish 1`, …).
 - **OpenCode:** `opencode plugin <release clone>/dist/opencode` (the folder is the `@evomap/evolver-opencode`
