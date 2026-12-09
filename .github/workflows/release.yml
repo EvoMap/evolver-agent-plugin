@@ -123,18 +123,23 @@ jobs:
           GIT_COMMITTER_NAME: github-actions[bot]
           GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
       # npm refuses a version it already holds, so a re-run of a released tag skips the publish. Provenance needs a
-      # GitHub-hosted runner, and this job runs on the org's own.
-      - name: Publish @evomap/dsh-evolver to npm
+      # GitHub-hosted runner, and this job runs on the org's own. dist/dsh and dist/opencode are each an npm package:
+      # DeepSeek Harness adds @evomap/dsh-evolver to a profile, OpenCode installs @evomap/evolver-opencode by name.
+      - name: Publish npm packages
         id: npm_release
         run: |
           version="${GITHUB_REF_NAME#v}"
           dist_tag=latest
           [[ "$version" == *-* ]] && dist_tag=next
-          if npm view "@evomap/dsh-evolver@$version" version > /dev/null 2>&1; then
-            echo "@evomap/dsh-evolver@$version is already on npm."
-          else
-            npm publish ./dist/dsh --access public --tag "$dist_tag"
-          fi
+          for package in dsh:@evomap/dsh-evolver opencode:@evomap/evolver-opencode; do
+            folder="${package%%:*}"
+            name="${package#*:}"
+            if npm view "$name@$version" version > /dev/null 2>&1; then
+              echo "$name@$version is already on npm."
+            else
+              npm publish "./dist/$folder" --access public --tag "$dist_tag"
+            fi
+          done
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - name: Publish GitHub Release
