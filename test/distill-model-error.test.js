@@ -16,6 +16,7 @@ test('a failed model call is typed by what its host printed: rate limited with i
     ['a model off the key\'s allowlist', 'key not allowed to access model. This key can only access models=[\'small\']', { kind: 'blocked', reason: 'not_allowed' }],
     ['HTTP 403', '403 Forbidden', { kind: 'blocked', reason: 'not_allowed' }],
     ['a runtime\'s pre-request contract', Object.assign(new Error('unavailable'), { code: 'MODEL_UNAVAILABLE', reason: 'route_changed' }), { kind: 'blocked', reason: 'route_changed' }],
+    ['a ZCode template the runtime cannot serve', Object.assign(new Error('unavailable'), { code: 'MODEL_UNAVAILABLE', reason: 'template_unsupported' }), { kind: 'blocked', reason: 'template_unsupported' }],
     ['a crash', 'the model process exited 1', { kind: 'failed' }],
     ['a server error', '500 Internal Server Error', { kind: 'failed' }],
   ];

@@ -104,11 +104,11 @@ function configFor([text, builtinText], { selection }) {
   const api = templated ? base.api : provider?.api;
   const key = provider?.access?.apiKey;
   const group = templated && provider?.group === undefined ? 'standard-personal' : provider?.group;
-  const accessType = templated ? (provider?.access?.type ?? 'api-key') : provider?.access?.type;
+  const accessType = templated ? (provider?.access?.type ?? base.access.type) : provider?.access?.type;
   const personalModels = templated ? (provider?.personalModelIds ?? []) : provider?.personalModelIds;
   if (!only(provider, templated ? ['group', 'access', 'personalModelIds', 'modelOrder'] : ['group', 'access', 'api', 'personalModelIds', 'modelOrder'])
     || !order(provider.modelOrder) || group !== 'standard-personal' || !only(provider.access, ['type', 'apiKey'])
-    || accessType !== 'api-key' || (!templated && !only(api, ['type', 'baseUrl'])) || !Array.isArray(personalModels)) {
+    || accessType !== 'api-key' || (templated && base.access.type !== 'api-key') || (!templated && !only(api, ['type', 'baseUrl'])) || !Array.isArray(personalModels)) {
     throw unavailable('auth_unsupported');
   }
   if (!['openai-chat-completions', 'openai-responses', 'anthropic-messages'].includes(api?.type)) throw unavailable('protocol_unsupported');

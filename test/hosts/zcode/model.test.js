@@ -213,6 +213,9 @@ test('ZCode names why a route built on a provider template is unavailable', () =
     ['a personal endpoint beside a template', (source) => {
       own(source).config.api = { type: 'openai-chat-completions', baseUrl: 'https://other.example/v1' };
     }, templatedSelection, 'auth_unsupported'],
+    ['a template whose access is OAuth, not an API key', (source, builtinConfig) => {
+      selected(builtinConfig).config.access = { type: 'oauth' };
+    }, templatedSelection, 'auth_unsupported'],
     ['a protocol outside the supported ones', (source, builtinConfig) => {
       selected(builtinConfig).config.api.type = 'gemini-generate-content';
     }, templatedSelection, 'protocol_unsupported'],

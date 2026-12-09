@@ -4,16 +4,6 @@ import { test } from 'node:test';
 import { draftNamed, draftOf, draftsListText, skipReasonOf, submitRequestOf, withDraft, withoutDraft } from '../lib/distill.js';
 import { baseFor, isCurrentRange, settledRange, withClosedRange, withCorrection, withoutExpiredLeftovers, withoutWorkTurn, withWorkTurn } from '../lib/distill/range.js';
 import { corpusEntryOf } from '../lib/distill/corpus.js';
-import { blockedModelReason } from '../lib/distill/result.js';
-
-test('each reason the runtime gives before a model request blocks the range, and no other error does', () => {
-  const reasons = ['route_unresolved', 'route_changed', 'credential_missing', 'auth_unsupported', 'unsafe_runtime',
-    'template_unsupported', 'protocol_unsupported', 'model_unsupported'];
-  for (const reason of reasons) assert.equal(blockedModelReason({ code: 'MODEL_UNAVAILABLE', reason }), reason, reason);
-  for (const error of [{ code: 'MODEL_UNAVAILABLE', reason: 'credential_wrong' }, { code: 'ACP_CLEANUP_FAILED', reason: 'route_changed' }, new Error('unavailable')]) {
-    assert.equal(blockedModelReason(error), null);
-  }
-});
 
 test('settling what a distillation read cannot touch a range made at the same time or in another session epoch', () => {
   const turn = (number) => ({ turn: number, prompt: 'p', steps: [], answer: '', at: 1_000 });
