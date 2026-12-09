@@ -70,7 +70,7 @@ test('Windows timeout ends the process tree without system directory environment
   const child = join(dir, 'child.exe');
   // A fresh Node 22 child can fail its native RNG bootstrap before any JavaScript runs without SystemRoot.
   const compiler = join(process.env.SystemRoot || process.env.WINDIR, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
-  await promisify(execFile)(compiler, ['/nologo', '/target:exe', '/out:' + child, fileURLToPath(new URL('../fixtures/process/windows-child.cs', import.meta.url))], { timeout: 12000, windowsHide: true });
+  await promisify(execFile)(compiler, ['/nologo', '/target:exe', '/out:' + child, fileURLToPath(new URL('../fixtures/process/windows-child.cs', import.meta.url))], { timeout: 60_000, windowsHide: true });
   const fixture = `
     import assert from 'node:assert/strict';
     import { setTimeout as delay } from 'node:timers/promises';
