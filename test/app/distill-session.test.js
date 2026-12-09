@@ -1096,6 +1096,47 @@ test('with no headless model, distilling now hands the agent the point prompt, a
   assert.equal((await ports.drafts.read()).length, 0);
 });
 
+test('a point the Proxy stored is listed as a draft and published as a Hub candidate, unless its work changed meanwhile', async () => {
+  const stored = { ...DRAFTED, status: 'stored' };
+  const { ports, requests } = await fixedSession({ distillAnswer: stored, model: modelAnswering() });
+  assert.equal((await distillSession(ports, { sessionId: 's1' })).status, 'stored');
+  assert.deepEqual((await ports.drafts.read()).map(({ id, assets }) => [id, assets]), [[stored.distill_id, [stored.gene, stored.capsule]]]);
+  const published = await runCommand(ports, { sessionId: 's1', name: 'evolver-drafts', args: 'publish 1' });
+  assert.match(published.text, /^Submitted /);
+  assert.deepEqual(requests.filter(({ path }) => path.startsWith('/asset/submit')).map(({ path, body }) => [path, body.assets]),
+    [['/asset/submit-candidate', [stored.gene, stored.capsule]]]);
+
+  const changed = await fixedSession({ distillAnswer: stored, model: modelAnswering() });
+  const paused = pausedAtProxy(changed.ports);
+  const running = distillSession(changed.ports, { sessionId: 's1' });
+  await paused.started;
+  await correct(changed.ports);
+  paused.finish();
+  assert.equal((await running).status, 'stored');
+  assert.deepEqual(await changed.ports.drafts.read(), []);
+});
+
+test('a private preview is stored by the Proxy only when published, then offered to the Hub as that stored pair', async () => {
+  const { ports, requests } = await fixedSession({ distillAnswer: DRAFTED, model: modelAnswering() });
+  ports.persistDistillationInProxy = false;
+  assert.equal((await distillSession(ports, { sessionId: 's1' })).status, 'drafted');
+  const storedPair = { ...DRAFTED, status: 'stored', gene: { ...DRAFTED.gene, asset_id: 'sha256:stored-gene' } };
+  const request = ports.proxy.request;
+  let storeAnswer = { ok: true, data: { status: 'rejected', reason: 'quality_gate' } };
+  ports.proxy.request = async (...args) => args[1] === '/conversation/distill' ? (await request(...args), storeAnswer) : request(...args);
+
+  const refused = await runCommand(ports, { sessionId: 's1', name: 'evolver-drafts', args: 'publish 1' });
+  assert.match(refused.text, /could not be stored for publication.*The draft was kept/);
+  storeAnswer = { ok: true, data: storedPair };
+  assert.match((await runCommand(ports, { sessionId: 's1', name: 'evolver-drafts', args: 'publish 1' })).text, /^Submitted /);
+
+  const [preview, ...stores] = distills(requests);
+  assert.deepEqual(stores.map(({ body }) => body), Array(2).fill({ ...preview.body, persist: true, publish: false }));
+  const submitted = requests.filter(({ path }) => path.startsWith('/asset/submit'));
+  assert.deepEqual(submitted.map(({ path, body }) => [path, body.assets]), [['/asset/submit-candidate', [storedPair.gene, storedPair.capsule]]]);
+  assert.deepEqual(await ports.drafts.read(), []);
+});
+
 test('an agent\'s portable point is screened by the session\'s model where one can be called, and kept back where none can', async () => {
   const portable = JSON.stringify({ insights: [{ ...FIXED_POINT, scope: 'portable', bound_identifiers: [] }] });
   const rows = [
