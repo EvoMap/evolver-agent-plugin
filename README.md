@@ -45,7 +45,7 @@ The plugin is the access layer: shared logic lives in `lib/`, and each host is a
 | Claude Code 2.1.286+ | Supported | `hosts/claude-code`, a hooks module relaying to a Node process; installs `dist/claude-code` |
 | WorkBuddy / CodeBuddy | Supported | `hosts/workbuddy`, command hooks; installs `dist/workbuddy` |
 | Cursor | Supported | `hosts/cursor`, command hooks; installs the repo root |
-| Antigravity | Supported | `hosts/antigravity`, command hooks; installs `dist/antigravity` |
+| Antigravity | Supported | `hosts/antigravity`, command hooks; installs the repo root or `dist/antigravity` |
 | OpenCode 1.19.4+ | Supported | `hosts/opencode`, an in-process plugin; installs `@evomap/evolver-opencode` from npm |
 | Any MCP client without hooks (Kiro, openclaw, …) | Supported | `hosts/mcp-generic`, `node bin/mcp.mjs mcp-generic` over stdio |
 | Codex | Supported | `hosts/codex`, command hooks; installs `dist/codex` |
@@ -190,9 +190,13 @@ injections, undelivered reports), so nothing is lost on the way over.
 - **Cline CLI 3.0.73 on Windows (draft):** pack `dist/cline`, then install the bundle with
   `cline plugin install <absolute bundle path> --cwd <workspace>`. Follow the
   [Cline adapter guide](hosts/cline/dist/README.md) for supported evidence, updates and removal.
-- **Antigravity:** `agy plugin uninstall evolver-antigravity-plugin`, then from the `release` branch,
+- **Antigravity:** `agy plugin uninstall evolver-antigravity-plugin` first, then install the repository itself:
+  `agy plugin install https://github.com/EvoMap/evolver-agent-plugin`. This installs the default branch, `main`,
+  not `release`: Antigravity reads `.antigravity-plugin/plugin.json` and `hooks.json` at the repo root, which no
+  other host reads. To pin the last release instead, clone it and install the clone,
   `git clone --depth 1 --branch release https://github.com/EvoMap/evolver-agent-plugin.git` and
-  `agy plugin install evolver-agent-plugin/dist/antigravity`.
+  `agy plugin install evolver-agent-plugin` (`dist/antigravity` in that clone installs the same hooks, with the release's version in its manifest; the root manifest names none). The hooks
+  run `node bin/hook.mjs antigravity <event>` from the plugin folder, so they need Node.js 22.13 or newer on `PATH`.
   Its commands run from a terminal: `node <installed plugin>/bin/command.mjs antigravity evolver-status` (or
   `evolver-search <text>`, `evolver-distill`, `evolver-drafts publish 1`, …).
 - **OpenCode:** `opencode plugin @evomap/evolver-opencode -g` (drop `-g` for the current project only), then restart
