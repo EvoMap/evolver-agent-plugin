@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 EvoMap
 
-import { isCommonKnowledge, SCREEN_SAMPLES } from '../../lib/distill/screen.js';
+import { SCREEN_SAMPLES } from '../../lib/distill/screen.js';
 
 const BOOTSTRAP_ROUNDS = 5000;
 
@@ -10,7 +10,7 @@ export function gateOf(point) {
   return point.evidence_ok ? 'candidate' : 'not_verbatim';
 }
 
-export const isCoarseDropped = isCommonKnowledge;
+export const isCoarseDropped = (votes) => votes.filter((vote) => vote === true).length * 2 > SCREEN_SAMPLES;
 
 const SCORES = ['transferable', 'novel', 'actionable', 'correct'];
 

@@ -162,9 +162,13 @@ run arms again, so a session left open needs no further event. A hook host keeps
 state folder, `bin/worker.mjs <host> --at=<ms> distill` recorded in `<host>-distill-waiter.json` and replaced only for
 an earlier time; a resident plugin or server keeps one timer.
 
-A due range first meets the gate, with no model call: at least three work turns or one closed error episode (a check,
-compared without its output trimming or redirects, failed, files were edited, and the same check passed), at least
-one check with a known result, and the last work turn's last check passed. Below it, the outcome `below_threshold`
+A due range first meets the gate, with no model call, read from how its last work turn ended. Its last check passed:
+the range is `verified` with at least three work turns or one closed error episode (a check, compared without its
+output trimming or redirects, failed, files were edited, and the same check passed). It ran no check, however many
+or few ran before: the range is `experiential` with at least three work turns, and the model judges whether it holds a
+reusable method. Its last check's result is unknown: `experiential` too, unless a failure was left open or passed
+again with no edit (`last_check_unknown`). Its last check failed: `last_check_failed`. An `experiential` range goes
+with no trace and is never published. Below it, the outcome `below_threshold`
 is logged and nothing else happens: a session still open keeps its range and waits for more work, an ended one drops
 it. A range that passes is kept, as it would be sent, in `<host>-distill-corpus.json` (the last 200, on this machine
 only) for `scripts/distill-calibrate.mjs`, and the host's model gets the `atomic-point-v1` prompt: the rules of a point
@@ -176,8 +180,8 @@ when it is over 24 KiB). It answers `{"insights": [...]}` with 0 to 3 points, an
 point the Proxy would refuse before judging it (a field out of shape, a sentence too many, steps that name nothing
 exact, or a quote not copied from one record line) is refused here, with the Proxy's reason, and costs no model call.
 A `portable` point is then screened: the session's model, told only its surface and trigger, answers three times
-what it would do, and each answer is judged covered or not (`lib/distill/screen.js`); one most answers cover is
-`not_novel` and never sent. A `project_bound` point is not screened. Each point left goes to
+what it would do, and each answer is judged covered or not (`lib/distill/screen.js`); all three go with the point,
+covered or not, for the Proxy to judge. A `project_bound` point is not screened. Each point goes to
 `POST /conversation/distill` as its own request, one after another so the Proxy's duplicate check sees the points
 sent before it: `ir_version`, `point`, `screen` (`{ samples: [{ answer, covered }] }`, or null), the same `record`,
 `user_prompt`, `final_answer`, `execution.trace` as `{ command, exit, source }` per check (the command reduced to the
