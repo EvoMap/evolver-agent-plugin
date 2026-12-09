@@ -227,11 +227,20 @@ test('a Windows launch deadline after PID output reports uncertainty while retai
     });
     assert.equal(observed.error?.code, 'ETIMEDOUT');
     assert.match(observed.stdout, /^[1-9]\d*\r?\n$/, 'the bridge printed a complete PID before timeout');
-    assert.ok(existsSync(marker), 'the worker and descendant actually started');
-    const family = JSON.parse(readFileSync(marker, 'utf8'));
-    assert.equal(pid, family.worker, 'a possibly live worker must remain tracked');
-    if (handedOff) for (const pid of Object.values(family)) assert.equal(alive(pid), true);
-    else for (const pid of Object.values(family)) await until(() => !alive(pid));
+    if (handedOff) {
+      await until(() => existsSync(marker));
+      const family = JSON.parse(readFileSync(marker, 'utf8'));
+      assert.equal(pid, family.worker, 'a possibly live worker must remain tracked');
+      for (const pid of Object.values(family)) assert.equal(alive(pid), true);
+    } else {
+      await until(() => !alive(pid));
+      // The unreleased guard may kill the worker before a slow runner lets it spawn its descendant.
+      if (existsSync(marker)) {
+        const family = JSON.parse(readFileSync(marker, 'utf8'));
+        assert.equal(pid, family.worker, 'a possibly live worker must remain tracked');
+        for (const pid of Object.values(family)) await until(() => !alive(pid));
+      }
+    }
     assert.equal(unconfirmed, 1, 'timeout must never report a confirmed handoff, even with a complete PID');
   }
 });
