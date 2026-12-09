@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { recallStrategy } from '../lib/recall.js';
+import { rankedRecipes } from '../lib/recipe.js';
 import { recipeSearchAnswer } from './helpers/recipe-search.js';
 
 const PROMPT = 'set up retry with backoff for the flaky upload client';
@@ -76,6 +77,28 @@ test('a Recipe missing a required step, or not kept by the Hub, gives way to the
   assert.deepEqual(unfit.stepFetches(), [], 'a Recipe the Hub judged unfit costs no step fetch');
 });
 
+test('a Recipe with a malformed required step gives way before fetching any steps', async (t) => {
+  for (const [name, step] of [
+    ['missing id', { position: 2, optional: false }],
+    ['blank id', { asset_id: '  ', position: 2 }],
+    ['null row', null],
+  ]) {
+    await t.test(name, async () => {
+      const incomplete = { ...RECIPE, steps: [...RECIPE.steps, step] };
+      const stub = proxy({ recipes: [incomplete] });
+      assert.deepEqual((await recalled(stub.proxyFetch)).ids, ['sha256:gene']);
+      assert.deepEqual(stub.stepFetches(), []);
+    });
+  }
+});
+
+test('a malformed optional step leaves the required steps usable', async () => {
+  const optional = { ...RECIPE, steps: [...RECIPE.steps, { asset_id: ' ', position: 4, optional: true }] };
+  const stub = proxy({ recipes: [optional] });
+  assert.deepEqual((await recalled(stub.proxyFetch)).ids, ['sha256:retry', 'sha256:alert']);
+  assert.deepEqual(stub.stepFetches().map(({ body }) => body.asset_ids), [['sha256:retry', 'sha256:alert', 'sha256:docs']]);
+});
+
 test('an unjudged Recipe answer, as through a Proxy that drops the context, injects no Recipe however its words match', async () => {
   const unjudged = proxy({ judged: false });
   assert.deepEqual((await recalled(unjudged.proxyFetch)).ids, ['sha256:gene']);
@@ -112,12 +135,60 @@ test('a Recipe of optional steps that shows only seen ones is passed over', asyn
   assert.deepEqual(match.ids, ['sha256:gene']);
 });
 
-test('only the best Recipe is fetched; when it cannot be expanded the single strategy is used', async () => {
-  const hollow = { ...RECIPE, id: 'rcp_hollow', success_rate: 0.99, steps: [{ asset_id: 'sha256:gone', position: 1 }, { asset_id: 'sha256:also-gone', position: 2 }] };
-  const stub = proxy({ recipes: [hollow, RECIPE] });
-  const match = await recalled(stub.proxyFetch);
+const HOLLOW_RECIPE = {
+  ...RECIPE, id: 'rcp_hollow', context_fit: 0.99,
+  steps: [{ asset_id: 'sha256:gone', position: 1 }, { asset_id: 'sha256:also-gone', position: 2 }],
+};
+
+test('a Recipe with a missing required step gives way to the next ranked Recipe', async () => {
+  const missing = { ...HOLLOW_RECIPE, steps: [HOLLOW_RECIPE.steps[0], RECIPE.steps[0]] };
+  const stub = proxy({ recipes: [RECIPE, missing] });
+  const traces = [];
+  const match = await recalled(stub.proxyFetch, { onTrace: (trace) => traces.push(trace) });
+  assert.deepEqual(match.ids, ['sha256:retry', 'sha256:alert']);
+  assert.deepEqual(stub.stepFetches().map(({ body }) => body.asset_ids), [
+    ['sha256:gone', 'sha256:alert'],
+    ['sha256:retry', 'sha256:docs'],
+  ]);
+  assert.deepEqual(traces[0], { outcome: 'passed_over', kind: 'recipe', id: 'rcp_hollow', reason: 'missing_steps' });
+});
+
+test('Recipe fallbacks stay within the search limit', async () => {
+  const recipes = Array.from({ length: 5 }, (_, index) => ({
+    ...HOLLOW_RECIPE, id: 'missing-' + index,
+    steps: HOLLOW_RECIPE.steps.map((step) => ({ ...step, asset_id: step.asset_id + index })),
+  }));
+  recipes.push(RECIPE);
+  const ranked = rankedRecipes(recipeSearchAnswer(recipes, { context: CONTEXT }), new Set());
+  assert.deepEqual(ranked.map(({ recipe }) => recipe.id), recipes.map(({ id }) => id));
+  const stub = proxy({ recipes });
+  assert.deepEqual((await recalled(stub.proxyFetch)).ids, ['sha256:gene']);
+  assert.equal(stub.stepFetches().length, 5);
+});
+
+test('a failed first Recipe does not start a fallback fetch after cutoff', async () => {
+  const cutoff = Promise.withResolvers();
+  const stub = proxy({ recipes: [HOLLOW_RECIPE, RECIPE], gene: null });
+  const match = await recalled(async (method, path, body) => {
+    if (body?.asset_ids?.includes('sha256:gone')) cutoff.resolve();
+    return stub.proxyFetch(method, path, body);
+  }, { recipeCutoff: cutoff.promise });
+  assert.deepEqual(match.ids, []);
+  assert.equal(stub.stepFetches().length, 1);
+});
+
+test('a failed step request falls back to the single strategy without fetching more Recipes', async () => {
+  const stub = proxy({ recipes: [HOLLOW_RECIPE, RECIPE] });
+  let stepRequests = 0;
+  const match = await recalled((method, path, body) => {
+    if (body?.asset_ids) {
+      stepRequests++;
+      return { ok: false, status: 503 };
+    }
+    return stub.proxyFetch(method, path, body);
+  });
   assert.deepEqual(match.ids, ['sha256:gene']);
-  assert.equal(stub.stepFetches().length, 1, 'one step fetch per prompt, however many Recipes fit');
+  assert.equal(stepRequests, 1);
 });
 
 test('a Recipe still pending at the cutoff gives way to the single strategy that is ready', async () => {
