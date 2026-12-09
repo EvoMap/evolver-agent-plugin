@@ -48,7 +48,7 @@ test('the root registration holds the packed one\'s events, matchers and timeout
 
 test('a root hook command runs the plugin\'s own entry from the plugin folder Antigravity runs it in', () => {
   const { command } = handlersOf(rootHooks).find(({ event }) => event === 'PreInvocation');
-  const located = spawnSync('/bin/sh', ['-c', command.replace(/^node /, 'node -e "process.stdout.write(require(\'node:path\').resolve(process.argv[1]))" ')], { cwd: root, encoding: 'utf8' });
+  const located = spawnSync(command.replace(/^node /, 'node -e "process.stdout.write(require(\'node:path\').resolve(process.argv[1]))" '), { cwd: root, encoding: 'utf8', shell: true });
   assert.equal(located.stdout, join(root, 'bin', 'hook.mjs'));
   assert.ok(existsSync(join(root, 'bin', 'hook.mjs')));
 });

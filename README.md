@@ -194,7 +194,7 @@ injections, undelivered reports), so nothing is lost on the way over.
   not `release`: Antigravity reads `.antigravity-plugin/plugin.json` and `hooks.json` at the repo root, which no
   other host reads. To pin the last release instead, clone it and install the clone,
   `git clone --depth 1 --branch release https://github.com/EvoMap/evolver-agent-plugin.git` and
-  `agy plugin install evolver-agent-plugin` (`dist/antigravity` in that clone installs the same plugin). The hooks
+  `agy plugin install evolver-agent-plugin` (`dist/antigravity` in that clone installs the same hooks, with the release's version in its manifest; the root manifest names none). The hooks
   run `node bin/hook.mjs antigravity <event>` from the plugin folder, so they need Node.js 22.13 or newer on `PATH`.
   Its commands run from a terminal: `node <installed plugin>/bin/command.mjs antigravity evolver-status` (or
   `evolver-search <text>`, `evolver-distill`, `evolver-drafts publish 1`, …).

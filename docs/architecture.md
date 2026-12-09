@@ -261,9 +261,9 @@ Harness load an npm package, and Claude Code, Codex, Grok and Qoder install a pl
 manifests at the root. Cursor installs the repo root: its manifest names its commands and hooks, which turns off its
 folder discovery. Antigravity can install the repo root too: it reads `.antigravity-plugin/plugin.json` and the root
 `hooks.json`, which no other host reads, and the root holds no `skills/`, `commands/`, `agents/`, `rules/` or
-`mcp_config.json` for it to load. The root `hooks.json` runs `node bin/hook.mjs antigravity <event>` by a path relative to
+`mcp_config.json` for it to load. Its manifest names no version, as nothing on `main` does; the packed folder's carries the tag's. The root `hooks.json` runs `node bin/hook.mjs antigravity <event>` by a path relative to
 the plugin folder Antigravity runs a hook in, with no shell syntax, so it runs through `cmd /c` on Windows as through
-`sh -c` elsewhere (`test/hosts/antigravity/root-install.test.js`). `dist/` is not committed to `main`. CI (`.github/workflows/release.yml`) tests and packs every push
+`sh -c` elsewhere (`test/hosts/antigravity/root-install.test.js`, run on Windows in the `windows-kimi` job). `dist/` is not committed to `main`. CI (`.github/workflows/release.yml`) tests and packs every push
 to `main`. A release is a tag `vX.Y.Z` a maintainer pushes on `main`, and nothing on `main` names a version: CI
 packs with the tag's version stamped into every host's manifest (`scripts/pack.mjs --version`), and
 `scripts/publish-tag.sh` moves the `release` branch one commit on, the tagged source plus `dist/`, and re-points the
