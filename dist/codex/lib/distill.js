@@ -3,7 +3,7 @@
 
 // Without a host verifier the Proxy answers a draft and stores nothing, so the
 // draft's Gene and Capsule are what the person later publishes or discards.
-export function draftOf(result, { title, sessionId }, now) {
+export function draftOf(result, { title, sessionId, request }, now) {
   const gene = result?.gene;
   const capsule = result?.capsule;
   if (result?.ok !== true || result.quality?.ok !== true || !result.distill_id || !gene?.asset_id || !capsule?.asset_id) return null;
@@ -16,6 +16,7 @@ export function draftOf(result, { title, sessionId }, now) {
     assets: [gene, capsule, ...(result.event ? [result.event] : [])],
     ...(typeof result.publishable === 'boolean' && { publishable: result.publishable }),
     ...(result.publish_receipt && { publish_receipt: result.publish_receipt }),
+    ...(request && { request }),
     sessionId,
     createdAt: now,
   };
@@ -87,6 +88,11 @@ export function withoutDraftsForTurn(drafts, sessionId, turn, sessionEpoch) {
 
 export function withoutDraft(drafts, id) {
   return (Array.isArray(drafts) ? drafts : []).filter((draft) => draft.id !== id);
+}
+
+export function withStoredDraft(drafts, draft, stored) {
+  const snapshot = JSON.stringify(draft);
+  return drafts.map((row) => JSON.stringify(row) === snapshot ? stored : row);
 }
 
 // A same-id replacement saved while the Proxy was answering differs from the submitted snapshot and stays.

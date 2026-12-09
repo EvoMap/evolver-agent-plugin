@@ -174,12 +174,18 @@ for (const failedStage of ['npm', 'github']) {
     const bin = join(work, 'stub-bin');
     mkdirSync(bin);
     writeFileSync(join(bin, 'npm'), `#!/usr/bin/env bash
+# view <name>@<version>: published once its marker exists. publish ./dist/<folder>: records the folder.
 case "$1" in
-  view) test -f "$RELEASE_TEST_ROOT/npm-published";;
+  view) test -f "$RELEASE_TEST_ROOT/npm-published-$(printf %s "\${2%@*}" | tr '/@' '__')";;
   publish)
-    echo npm >> "$RELEASE_TEST_ROOT/attempts"
+    case "$2" in
+      ./dist/dsh) name=@evomap/dsh-evolver;;
+      ./dist/opencode) name=@evomap/evolver-opencode;;
+      *) exit 1;;
+    esac
+    echo "npm $name" >> "$RELEASE_TEST_ROOT/attempts"
     [ "$FAIL_STAGE" != npm ] || exit 1
-    touch "$RELEASE_TEST_ROOT/npm-published";;
+    touch "$RELEASE_TEST_ROOT/npm-published-$(printf %s "$name" | tr '/@' '__')";;
   *) exit 1;;
 esac
 `, { mode: 0o755 });
@@ -195,7 +201,7 @@ esac
 `, { mode: 0o755 });
     const summary = join(work, 'summary.md');
     const env = { ...ENV, PATH: `${bin}${delimiter}${process.env.PATH}`, RELEASE_TEST_ROOT: work, GITHUB_REF_NAME: 'v1.0.0', GITHUB_STEP_SUMMARY: summary, RELEASE_TAG: 'v1.0.0' };
-    const stages = [['GIT_RESULT', 'Publish Git bundle'], ['NPM_RESULT', 'Publish @evomap/dsh-evolver to npm'], ['GITHUB_RESULT', 'Publish GitHub Release']];
+    const stages = [['GIT_RESULT', 'Publish Git bundle'], ['NPM_RESULT', 'Publish npm packages'], ['GITHUB_RESULT', 'Publish GitHub Release']];
     const run = (failure = '') => {
       const outcomes = { GIT_RESULT: 'skipped', NPM_RESULT: 'skipped', GITHUB_RESULT: 'skipped' };
       for (const [key, name] of stages) {
@@ -222,6 +228,8 @@ esac
     assert.deepEqual(run(), ['success', 'success', 'success']);
     assert.equal(git(origin, 'rev-parse', 'refs/heads/release'), released, 'the published Git commit is retained');
     const attempts = readFileSync(join(work, 'attempts'), 'utf8');
+    const published = attempts.split('\n').filter((line) => line.startsWith('npm '));
+    assert.deepEqual(published.slice(-2), ['npm @evomap/dsh-evolver', 'npm @evomap/evolver-opencode'], 'the npm stage publishes both packages');
     assert.deepEqual(run(), ['success', 'success', 'success']);
     assert.equal(readFileSync(join(work, 'attempts'), 'utf8'), attempts, 'existing npm and GitHub releases are reused');
     assert.equal(git(origin, 'rev-parse', 'refs/heads/release'), released);

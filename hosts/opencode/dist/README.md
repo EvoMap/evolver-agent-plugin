@@ -6,17 +6,15 @@ enters the model's context: no tools, no skill, no instructions.
 
 ## Install
 
-Requires OpenCode 1.19.4 or newer. The package is not on npm yet; install the packed folder from the `release`
-branch of `EvoMap/evolver-agent-plugin` (or a local `npm run pack`), by its absolute path:
+Requires OpenCode 1.19.4 or newer. Each release of `EvoMap/evolver-agent-plugin` publishes this package to npm:
 
 ```bash
-git clone --depth 1 --branch release https://github.com/EvoMap/evolver-agent-plugin.git
-opencode plugin "$PWD/evolver-agent-plugin/dist/opencode"        # add -g for every project
+opencode plugin @evomap/evolver-opencode -g        # drop -g for the current project only
 ```
 
 OpenCode lists it in `opencode.json` (the server plugin: recall, reports, distillation) and in `tui.json` (the
-TUI plugin: the `/evolver-*` commands). Restart OpenCode afterwards. Once `@evomap/evolver-opencode` is published,
-`opencode plugin @evomap/evolver-opencode` does the same.
+TUI plugin: the `/evolver-*` commands). Restart OpenCode afterwards. To try an unreleased build, run `npm run pack`
+in a checkout and install the folder by its absolute path: `opencode plugin "$PWD/dist/opencode"`.
 
 Options go next to the plugin's entry in both files, `["<the entry OpenCode wrote>", { "proxyPort": 19820 }]`: the
 Proxy port used when `~/.evolver/settings.json` names no URL, and `"assetPrimeEnabled": false` to turn recall off.

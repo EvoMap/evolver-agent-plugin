@@ -90,9 +90,13 @@ async function savedDraft(ports, claimed, result) {
   }
 }
 
-// What the Proxy stored stands; any other answer for work that changed while it was asked for is discarded.
+// What the Proxy stored stands, though its draft is kept only while the work it read is current; any other answer for
+// work that changed while it was asked for is discarded.
 async function keptResult(ports, claimed, result) {
-  if (result.status === 'stored') return result;
+  if (result.status === 'stored') {
+    if (result.draft) await savedDraft(ports, claimed, result);
+    return result;
+  }
   if (await isStale(ports, claimed)) return { status: 'dropped', title: result.title };
   return result.draft ? savedDraft(ports, claimed, result) : result;
 }
@@ -114,7 +118,8 @@ async function sentPoint(ports, claimed, body, { title, signal }) {
   if (!started) return { status: 'dropped', title };
   const answer = await started.response;
   if (body.persist === false && answer?.data?.status === 'stored') return { status: 'failed', title, reason: PRIVATE_PREVIEW_UNAVAILABLE };
-  return keptResult(ports, claimed, distillResultOf(answer, { title, sessionId: claimed.sessionId }, ports.clock.now()));
+  const request = body.persist === false ? body : undefined;
+  return keptResult(ports, claimed, distillResultOf(answer, { title, sessionId: claimed.sessionId, request }, ports.clock.now()));
 }
 
 // A model that fails while screening one point costs that point, not the points already sent: a range distilled again

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 EvoMap
 
-import { draftNamed, draftSourcesOf, draftsListText, submitRequestOf, withoutDraft, withoutSubmittedDraft } from '../../distill.js';
+import { draftNamed, draftOf, draftSourcesOf, draftsListText, skipReasonOf, submitRequestOf, withoutDraft, withoutSubmittedDraft, withStoredDraft } from '../../distill.js';
 import { draftWasCorrected } from '../distill-session.js';
 import { failure, success } from './result.js';
 
@@ -22,15 +22,35 @@ async function publicationBlock(ports, draft) {
   return null;
 }
 
-async function publish(ports, draft, signal) {
-  const blocked = await publicationBlock(ports, draft);
-  if (blocked) return blocked;
-  const request = submitRequestOf(draft);
-  // Hold the correction lock through dispatch only. Wrap the request promise so the lock never waits for HTTP.
+// Hold the correction lock through dispatch only. Wrap the request promise so the lock never waits for HTTP.
+async function dispatched(ports, draft, request, signal) {
   const dispatch = () => ({ response: ports.proxy.request(request.method, request.path, request.body, { signal }) });
-  const started = draftSourcesOf(draft).length > 0
-    ? await ports.draftCorrections.withSession(draft.sessionId, async () => (await draftWasCorrected(ports, draft)) ? null : dispatch(), signal)
+  return draftSourcesOf(draft).length > 0
+    ? ports.draftCorrections.withSession(draft.sessionId, async () => (await draftWasCorrected(ports, draft)) ? null : dispatch(), signal)
     : dispatch();
+}
+
+// A private preview was never stored by the Proxy, which offers the Hub only what it stored: publishing it stores it first.
+async function storedForPublication(ports, draft, signal) {
+  const body = { ...draft.request, persist: true, publish: false };
+  const started = await dispatched(ports, draft, { method: 'POST', path: '/conversation/distill', body }, signal);
+  if (!started) return { refused: invalidatedDraft(draft) };
+  const answered = await started.response;
+  const stored = answered.ok && answered.data?.status === 'stored' ? draftOf(answered.data, draft, draft.createdAt) : null;
+  if (!stored) {
+    return { refused: failure(`"${draft.title}" could not be stored for publication: ${answered.ok ? skipReasonOf(answered.data) : answered.error}. The draft was kept.`) };
+  }
+  const { request: _sent, ...kept } = { ...draft, assets: stored.assets };
+  await ports.drafts.update((list) => withStoredDraft(list, draft, kept));
+  return { draft: kept };
+}
+
+async function publish(ports, listed, signal) {
+  const blocked = await publicationBlock(ports, listed);
+  if (blocked) return blocked;
+  const { draft, refused } = listed.request ? await storedForPublication(ports, listed, signal) : { draft: listed };
+  if (refused) return refused;
+  const started = await dispatched(ports, draft, submitRequestOf(draft), signal);
   if (!started) return invalidatedDraft(draft);
   const answered = await started.response;
   if (!answered.ok) return failure(`"${draft.title}" was not submitted: ${answered.error}. The draft was kept.`);

@@ -19,15 +19,15 @@ function rejectionOf(data) {
 }
 
 /**
- * What the Proxy did with one point: `stored`; `drafted` when it answers the Gene and Capsule as a draft, without a host
+ * What the Proxy did with one point: `stored`, with the draft the person can offer the Hub's trial; `drafted` when it answers the Gene and Capsule as a draft, without a host
  * verifier to store them (the person publishes or discards it later); `rejected`, with the typed reason and the
  * offending terms, when its quality gate or intake refused it, which sending again would not change; `failed` when it
  * could not be reached.
  */
-export function distillResultOf(result, { title, sessionId }, now) {
+export function distillResultOf(result, { title, sessionId, request }, now) {
   if (!result?.ok) return { status: 'failed', title, reason: 'proxy_unreachable', error: String(result?.error) };
-  if (result.data?.status === 'stored') return { status: 'stored', title, data: result.data };
-  const draft = draftOf(result.data, { title, sessionId }, now);
+  const draft = draftOf(result.data, { title, sessionId, request }, now);
+  if (result.data?.status === 'stored') return { status: 'stored', title, data: result.data, ...(draft && { draft }) };
   return draft ? { status: 'drafted', title, draft } : { status: 'rejected', by: 'proxy', title, ...rejectionOf(result.data) };
 }
 

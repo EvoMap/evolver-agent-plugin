@@ -267,7 +267,9 @@ tag at it, in one atomic push. A tag off `main`, or older than what `release` ho
 nothing. The repo root keeps only the marketplace manifests the
 hosts read at fixed paths. Claude Code's, WorkBuddy's, Codex's, Grok's and Qoder's install `dist/<host>` from `release` through a
 `git-subdir` source, since a marketplace itself is read from `main`; the marketplace entries name no version, so each host reads the
-stamped one from the packed manifest; Antigravity, OpenCode and DeepSeek Harness install from a clone of it.
+stamped one from the packed manifest; Antigravity installs from a clone of it. OpenCode and DeepSeek Harness install
+from npm: the same tag publishes `dist/opencode` as `@evomap/evolver-opencode` and `dist/dsh` as `@evomap/dsh-evolver`,
+each skipped when npm already holds that version.
 
 **Engine.** When no Proxy of `2.0.50` or newer answers, a session start installs or upgrades `@evomap/evolver` under
 `<state>/<host>-engine/` in the background and starts its Proxy, without the self-update service.
