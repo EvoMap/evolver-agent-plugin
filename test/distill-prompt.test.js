@@ -154,3 +154,7 @@ test('a failed command keeps the end of its output in the record; a command that
   ]);
   assert.match(methodPromptOf({ record: body.record }), /R\d+ command \(failed\): kubectl logs web\n/);
 });
+
+test('the model writes a method in the language the person asked in, keeping errors, commands and tool names as they are', () => {
+  assert.match(methodPromptOf({ record: [{ kind: 'prompt', text: '修一下 redis 重试' }] }), /LANGUAGE: write every Gene and Capsule field in the language the person wrote their requests in[\s\S]*Keep error messages, commands, code, file names and tool, library and API names verbatim/);
+});
