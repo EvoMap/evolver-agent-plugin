@@ -75,7 +75,7 @@ node ~/.qoder/plugins/cache/evomap/evolver-plugin/<version>/bin/command.mjs qode
 Once the session's work holds three work turns or a fixed error, and its last check passed (10 minutes after the fix,
 30 minutes after the session went quiet, or when it ends), a detached process runs Qoder CLI itself in print mode —
 `qodercli -p --output-format json --tools "" --strict-mcp-config --settings '{"disableAllHooks":true}' --max-turns 1 --no-session-persistence`
-in an empty folder, with the prompt on stdin — to write up to two `key-method-v1` methods from the numbered record of
+in an empty folder, with the prompt on stdin — to write `key-method-v1` methods, one per solved problem, from the numbered record of
 that work (prompts, commands, checks with their output, edits, answers, corrections and the diff; keys and
 tokens stripped), and sends each to the Proxy's `POST /conversation/distill`.
 It runs on your own sign-in and default model, with no tools or hooks; MCP servers in your user settings still start,

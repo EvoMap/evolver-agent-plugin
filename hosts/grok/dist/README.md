@@ -93,7 +93,7 @@ node ~/.grok/installed-plugins/<folder>/dist/grok/bin/command.mjs grok evolver-s
 Once the session's work holds three work turns or a fixed error, and its last check passed (10 minutes after the fix,
 30 minutes after the session went quiet, or when it ends), a detached process runs Grok itself headless on your own config —
 `grok --prompt-file <folder>/prompt.md --output-format json --verbatim --no-subagents --no-plan --disable-web-search
---max-turns 1` with no tools offered, in an empty folder — to write up to two `key-method-v1` methods from the
+--max-turns 1` with no tools offered, in an empty folder — to write `key-method-v1` methods, one per solved problem, from the
 numbered record of that work (prompts, commands, checks with their output, edits, answers, corrections and the
 diff; keys and tokens stripped), and sends each to the Proxy's `POST /conversation/distill`. Unless the Proxy verifies
 it, the answer is a draft, kept until you publish or discard it with `evolver-drafts`. A distillation is tried three
