@@ -48,7 +48,7 @@ const counted = (counts, key) => ({ ...counts, [key]: (counts[key] ?? 0) + 1 });
 
 async function calibratedMethod(method, { entry, distillation, proxy }) {
   const title = methodTitleOf(method);
-  const sendable = sendableOf(method, distillation.session.record);
+  const sendable = sendableOf(method, distillation.session.record, distillation.terms);
   if (sendable.status !== 'sendable') return { title, ...sendable, by: 'plugin' };
   const checked = { checked: sendable.method.capsule.check !== null };
   const body = methodBodyOf({ platform: entry.platform, sessionId: entry.session_id, trigger: entry.trigger, session: distillation.session, method: sendable.method, persist: false });

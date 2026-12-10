@@ -135,6 +135,24 @@ test('an answer no repair can use is asked for once more with its problem, and t
   }
 });
 
+test('a Gene naming this project is asked for once more with the names, and one still naming it after the rewrite is not sent', async () => {
+  const naming = (prompt) => ({ methods: [{ ...methodFor(prompt), gene: { ...methodFor(prompt).gene, title: 'Stop the redis.js client from failing tests' } }] });
+  const rows = [
+    ['generalized on rewrite', (prompt, call) => (call === 1 ? naming(prompt) : methodAnswerTo(prompt)), 'drafted', 1, undefined],
+    ['still naming it', naming, 'rejected', 0, ['redis.js']],
+  ];
+  for (const [name, answer, status, sent, logged] of rows) {
+    const models = fakeModels({ [SESSION_MODEL]: answer });
+    const made = await endedSession(models.port);
+    const [outcome] = await distillDue(made.ports);
+    assert.match(models.calls[0][1], /THIS PROJECT'S TERMS: [^\n]*redis\.js/, `${name}: the model is told the terms before it writes`);
+    assert.match(models.calls[1][1], /because methods\[0\] names this project's "redis\.js" in its Gene/, name);
+    assert.equal(outcome.status, status, name);
+    assert.equal(distills(made.requests).length, sent, name);
+    assert.deepEqual((await made.ports.outcomes.read()).at(-1).terms, logged, `${name}: a refusal names the terms`);
+  }
+});
+
 test('an answer still unusable after its rewrite fails the distillation as unparsed', async () => {
   const models = fakeModels({ [SESSION_MODEL]: 'I could not find anything to share.' });
   const made = await endedSession(models.port);
