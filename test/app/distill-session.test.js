@@ -103,20 +103,19 @@ test('a session-end distillation posts each point in the contract\'s shape, keep
   assert.deepEqual([kept.gate.passed, kept.record], [true, body.record]);
 });
 
-test('a portable point carries the three trigger-only answers that did not cover it; one most of them cover stays here as not novel', async () => {
+test('a portable point carries its three trigger-only answers, and one most of them cover is sent too for the Proxy to judge', async () => {
   const portable = (prompt, trigger) => ({ ...pointFor(prompt), scope: 'portable', bound_identifiers: [], trigger });
   const points = (prompt) => [portable(prompt, 'A novel retry stall'), portable(prompt, 'A well-known retry stall')];
   const prompts = [];
   const made = await fixedSession({ model: modelAnswering(screeningAnswer(points, (prompt) => prompt.includes('well-known')), (prompt) => prompts.push(prompt)) });
   const [outcome] = await endedAndDistilled(made);
-  assert.deepEqual(outcome.results.map(({ status, reason }) => [status, reason ?? null]), [['drafted', null], ['rejected', 'not_novel']]);
-  const [{ body }, ...more] = distills(made.requests);
-  assert.equal(more.length, 0, 'the point most trigger-only answers covered is never sent');
-  assert.deepEqual(body.screen, { samples: Array.from({ length: 3 }, () => ({ answer: 'Check the client options and retry.', covered: false })) });
-  assert.equal(body.distill_usage.inputTokens, 10, 'the usage rides on the first point sent');
-  assert.equal(prompts.length, 1 + 6 + 4, 'the screen stops once two of three answers covered the point');
+  assert.deepEqual(outcome.results.map(({ status, reason }) => [status, reason ?? null]), [['drafted', null], ['drafted', null]]);
+  const [first, second] = distills(made.requests).map(({ body }) => body);
+  const samplesOf = (covered) => ({ samples: Array.from({ length: 3 }, () => ({ answer: 'Check the client options and retry.', covered })) });
+  assert.deepEqual([first.screen, second.screen], [samplesOf(false), samplesOf(true)]);
+  assert.equal(first.distill_usage.inputTokens, 10, 'the usage rides on the first point sent');
+  assert.equal(prompts.length, 1 + 6 + 6, 'every portable point gets all three samples');
   assert.ok(prompts.slice(1).every((prompt) => !prompt.includes('fix the flaky redis retries')), 'a screen prompt shows the trigger, never the record');
-  assert.deepEqual((await made.ports.outcomes.read()).at(-1), { status: 'rejected', title: 'ioredis: A well-known retry stall', by: 'plugin', reason: 'not_novel', field: 'screen.samples', session: 'testagent:s1', trigger: 'session_end', at: made.ports.clock.now() });
 });
 
 test('a private preview passes both opt-outs and does not accept a stored result as a draft', async () => {
@@ -329,6 +328,10 @@ test('the gate decides without a model call whether a session\'s work is distill
     ['a failure that passed again with no edit, then unchecked edits', async (ports) => {
       await turnOf(ports, 's1', { steps: [['fail', 'npm test']] }); await turnOf(ports, 's1', { steps: [['pass', 'npm test']] });
       await turnOf(ports, 's1', { steps: [['edit', '/proj/a.md']] });
+    }, ['drafted'], 1],
+    ['a failure that passed again with no edit, then a check whose result is unknown', async (ports) => {
+      await turnOf(ports, 's1', { steps: [['fail', 'npm test']] }); await turnOf(ports, 's1', { steps: [['pass', 'npm test']] });
+      await turnOf(ports, 's1', { steps: [['pass', `npm test -- ${'x'.repeat(1000)}`]] });
     }, ['below_threshold'], 0],
     ['three work turns whose only check, kept under older rules, was cut', async (ports) => {
       await turnOf(ports, 's1', { steps: [['edit', '/proj/a.md']] }); await turnOf(ports, 's1', { steps: [['edit', '/proj/b.md']] });

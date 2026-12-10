@@ -32,7 +32,7 @@ test('a point the Proxy would refuse is named by its reason and field, in the Pr
   }
 });
 
-test('the screen samples a trigger-only answer three times and stops once most cover the point; an unread judgment voids it', async () => {
+test('the screen samples a trigger-only answer three times, covered or not; an unread judgment voids it', async () => {
   const answering = (votes) => {
     const asked = [];
     const ask = async (prompt) => {
@@ -47,9 +47,9 @@ test('the screen samples a trigger-only answer three times and stops once most c
   assert.match(novel.asked[0], /^You are a senior engineer\. Using ioredis, you observe:\n"Tests fail with MaxRetriesPerRequestError under load"\n/);
   assert.ok(novel.asked.every((prompt) => !prompt.includes('fix the flaky redis')), 'no screen prompt shows the record');
 
-  const known = answering(['{"covered": true}', '{"covered": true}']);
-  assert.equal((await screenOf(POINT, known.ask)).samples.length, 2);
-  assert.equal(known.asked.length, 4);
+  const known = answering(['{"covered": true}', '{"covered": true}', '{"covered": true}']);
+  assert.deepEqual((await screenOf(POINT, known.ask)).samples.map(({ covered }) => covered), [true, true, true]);
+  assert.equal(known.asked.length, 6);
 
   assert.equal(await screenOf(POINT, answering(['maybe']).ask), null);
 });
