@@ -84,10 +84,10 @@ test('a session-end distillation posts each method in the contract\'s shape, kee
   assert.equal((await made.ports.candidates.read()).s1, undefined);
   assert.equal((await made.ports.drafts.read())[0].title, METHOD_TITLE);
   const [{ body }] = distills(made.requests);
-  assert.deepEqual(Object.keys(body), ['platform', 'session_id', 'trigger', 'ir_version', 'method', 'validation', 'record', 'user_prompt', 'final_answer', 'execution', 'project', 'project_dir', 'reused_asset_ids', 'persist', 'publish', 'distill_usage']);
+  assert.deepEqual(Object.keys(body), ['platform', 'session_id', 'trigger', 'ir_version', 'method', 'record', 'user_prompt', 'final_answer', 'execution', 'project', 'project_dir', 'reused_asset_ids', 'persist', 'publish', 'distill_usage']);
   assert.deepEqual([body.platform, body.session_id, body.trigger, body.ir_version, body.persist, body.publish, body.project_dir], ['testagent', 'testagent:s1', 'session_end', 'key-method-v1', true, false, '/proj']);
   assert.deepEqual(body.reused_asset_ids, [ASSET.asset_id], 'the strategy the turn was recalled');
-  assert.deepEqual([body.method, body.validation], [FIXED_METHOD, ['npm test 2>&1 | tail -5']], 'the check that ran is declared for the Proxy to observe');
+  assert.deepEqual(body.method, FIXED_METHOD);
   assert.deepEqual(body.record.slice(0, 11), [
     { kind: 'turn', text: 'Turn 1' },
     { kind: 'prompt', text: 'fix the flaky redis retries' },

@@ -180,12 +180,12 @@ when it is over 24 KiB). It answers `{"methods": [...]}` with 0 to 2 methods, an
 method is a `gene`, the general way to solve that kind of problem with no project detail (title, signals, summary,
 3 to 6 strategy steps, where a step the record did not take but hindsight would is marked `(not in record) `,
 validation, avoid), and a `capsule`, this case (what was wrong, the commands that mattered and the check that proved
-the fix, each copied from a record line). Text over a Proxy limit is cut to it; a command not copied from one record
-line is dropped and such a check becomes null; a method still out of shape is refused here, with the Proxy's reason,
+the fix, each copied from a record line and citing it as `R<n>`). Text over a Proxy limit is cut to it; a command not
+copied from one record line is dropped and such a check becomes null; a method still out of shape is refused here, with the Proxy's reason,
 and costs no request. There is no novelty screen: the Proxy merges duplicates. Each method goes to
 `POST /conversation/distill` as its own request, one after another so the Proxy's duplicate check sees the methods
-sent before it: `ir_version`, `method` (`{ gene, capsule }`), `validation` (`[check]` when the capsule's check ran),
-the same `record`,
+sent before it: `ir_version`, `method` (`{ gene, capsule }`, the capsule's check being the validation the Proxy
+observes), the same `record`,
 `user_prompt`, `final_answer`, `execution.trace` as `{ command, exit, source }` per check (the command reduced to the
 check a verifier can run again: the last check of the line, after the last `cd` before it, without output trimming or
 redirects; `ok`, what its output said, in place of `exit` when the host gives no exit code, which is never made up),

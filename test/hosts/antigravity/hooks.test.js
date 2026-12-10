@@ -227,7 +227,7 @@ test('the work of a session whose Antigravity process is gone is distilled by ag
 
   const [body] = await waitFor(() => proxy.requests.filter((request) => request.path === '/conversation/distill').map((request) => request.body), 5_000);
   assert.deepEqual([body.platform, body.trigger, body.user_prompt, body.persist, body.publish], ['antigravity', 'session_end', 'add a retry to the uploader', true, false]);
-  assert.deepEqual([body.ir_version, body.method.gene.title, body.validation], ['key-method-v1', 'Stop a Redis client from failing tests when its connection drops', undefined]);
+  assert.deepEqual([body.ir_version, body.method.gene.title, body.method.capsule.check?.cmd, 'validation' in body], ['key-method-v1', 'Stop a Redis client from failing tests when its connection drops', 'npm test', false]);
   assert.equal(body.distill_usage.inputTokens, 900);
   const [call] = readFileSync(join(home, 'fake-agy.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   assert.deepEqual(call.args, ['--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands', '--model', 'gemini-test']);

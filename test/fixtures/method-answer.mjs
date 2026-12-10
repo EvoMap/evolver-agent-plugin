@@ -1,5 +1,5 @@
 // What the fake models answer a distillation prompt: one key method whose capsule cites the record's first prompt line
-// and, where the record ran one, its last check, so the plugin sends it with the check as the validation.
+// and, where the record ran one, its last check, which the Proxy takes as the validation.
 
 export const METHOD = Object.freeze({
   gene: Object.freeze({

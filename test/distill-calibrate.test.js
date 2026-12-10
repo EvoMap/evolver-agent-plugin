@@ -49,7 +49,7 @@ test('the calibration runner gates the corpus the plugin kept, asks the model an
     { session_id: 'testagent:fixed', title: 'Survive a dropped Redis connection in tests', status: 'rejected', by: 'proxy', reason: 'too_project_specific', terms: ['invoiceTotal'], checked: false },
   ]);
   const [{ body }, second] = proxy.requests.filter((request) => request.path === '/conversation/distill');
-  assert.deepEqual([body.persist, body.publish, body.ir_version, body.session_id, body.validation, 'validation' in second.body], [false, false, 'key-method-v1', 'testagent:fixed', ['npm test 2>&1 | tail -5'], false]);
+  assert.deepEqual([body.persist, body.publish, body.ir_version, body.session_id, body.method.capsule.check?.cmd, second.body.method.capsule.check], [false, false, 'key-method-v1', 'testagent:fixed', 'npm test 2>&1 | tail -5', null]);
   assert.ok(!JSON.stringify(body).includes(token), 'a turn kept before a redaction rule existed is redacted again as it is replayed');
 });
 

@@ -7,6 +7,7 @@ const RECORD = [
   { kind: 'prompt', text: 'fix the flaky redis retries' },
   { kind: 'check', text: 'npm test -- --grep redis', exit: 1 },
   { kind: 'output', text: 'MaxRetriesPerRequestError: Reached the max ↵ retries per request limit' },
+  { kind: 'check', text: 'make', exit: 0 },
 ];
 const RAN = { cmd: 'npm test -- --grep redis', ref: 'R2' };
 const GENE = {
@@ -26,7 +27,10 @@ test('a method the Proxy would refuse is named by its field; a command or check 
     ['two signals', { signals: GENE.signals.slice(0, 2) }, {}, { field: 'method.gene.signals' }],
     ['a summary too short', { summary: 'Retry more.' }, {}, { field: 'method.gene.summary' }],
     ['two steps', { strategy: GENE.strategy.slice(0, 2) }, {}, { field: 'method.gene.strategy' }],
-    ['no case', {}, { case: ' ' }, { field: 'method.capsule.case' }],
+    ['a case under twenty characters', {}, { case: 'Lifted the limit.' }, { field: 'method.capsule.case' }],
+    ['a command short as it ran', {}, { commands: [RAN, { cmd: 'make', ref: 'R4' }] }, { method: { gene: GENE, capsule: { ...CAPSULE, commands: [RAN, { cmd: 'make', ref: 'R4' }] } } }],
+    ['a command citing no record line', {}, { commands: [{ cmd: 'make', ref: 'line 4' }, RAN] }, { method: METHOD }],
+    ['a ref that is no record line', {}, { refs: ['R2', 'the output'] }, { field: 'method.capsule.refs' }],
     ['a command no record line holds', {}, { commands: [{ cmd: 'redis-cli FLUSHALL --async', ref: 'R9' }, RAN] }, { method: METHOD }],
     ['a command spliced across two lines', {}, { commands: [{ cmd: 'flaky redis retries npm test', ref: 'R1' }, RAN] }, { method: METHOD }],
     ['a check that never ran', {}, { check: { cmd: 'npm run test:redis', ref: 'R4' } }, { method: { gene: GENE, capsule: { ...CAPSULE, check: null } } }],

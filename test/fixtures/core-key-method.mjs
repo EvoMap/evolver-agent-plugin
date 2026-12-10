@@ -1,7 +1,8 @@
 // The Proxy's intake rules for a key method, as evolver-core states them (packages/evolver-core/src/hub/keyMethod.ts),
 // without its credential redaction: what a plugin request must pass to be judged at all.
 
-const MIN_QUOTE_CHARS = 8;
+const MAX_COMMAND_CHARS = 1000;
+const RECORD_REF = /^R\d{1,5}$/;
 
 class MethodError extends Error {
   constructor(reason, field) {
@@ -29,14 +30,20 @@ function list(value, field, bounds, item) {
 
 const comparableText = (value) => value.replace(/[\s↵`"'“”‘’*]/gu, '').toLowerCase();
 
-const isVerbatim = (quote, record) => {
-  const wanted = comparableText(quote);
-  return wanted.length >= MIN_QUOTE_CHARS && record.some((line) => comparableText(line.text).includes(wanted));
+const ranInRecord = (cmd, record) => {
+  const wanted = comparableText(cmd);
+  return wanted.length > 0 && record.some((line) => comparableText(line.text).includes(wanted));
+};
+
+const ref = (value, field) => {
+  if (typeof value !== 'string' || !RECORD_REF.test(value)) throw new MethodError('ir_invalid', field);
+  return value;
 };
 
 function ranCommand(raw, field) {
   const command = asObject(raw, field);
-  return { cmd: text(command.cmd, `${field}.cmd`, { max: 1000 }), ref: text(command.ref, `${field}.ref`, { max: 16 }) };
+  if (typeof command.cmd !== 'string' || !command.cmd.trim() || command.cmd.length > MAX_COMMAND_CHARS) throw new MethodError('ir_invalid', `${field}.cmd`);
+  return { cmd: command.cmd, ref: ref(command.ref, `${field}.ref`) };
 }
 
 function parse(raw) {
@@ -50,13 +57,13 @@ function parse(raw) {
       summary: text(gene.summary, 'method.gene.summary', { min: 20, max: 600 }),
       strategy: list(gene.strategy, 'method.gene.strategy', { min: 3, max: 6 }, (item, at) => text(item, at, { max: 400 })),
       validation: text(gene.validation, 'method.gene.validation', { max: 300 }),
-      avoid: list(gene.avoid, 'method.gene.avoid', { min: 0, max: 4 }, (item, at) => text(item, at, { max: 400 })),
+      avoid: list(gene.avoid, 'method.gene.avoid', { min: 0, max: 4 }, (item, at) => text(item, at, { max: 300 })),
     },
     capsule: {
-      case: text(capsule.case, 'method.capsule.case', { max: 600 }),
+      case: text(capsule.case, 'method.capsule.case', { min: 20, max: 600 }),
       commands: list(capsule.commands, 'method.capsule.commands', { min: 0, max: 5 }, ranCommand),
       check: capsule.check === null || capsule.check === undefined ? null : ranCommand(capsule.check, 'method.capsule.check'),
-      refs: list(capsule.refs, 'method.capsule.refs', { min: 0, max: 50 }, (item, at) => text(item, at, { max: 16 })),
+      refs: list(capsule.refs, 'method.capsule.refs', { min: 0, max: 20 }, ref),
     },
   };
 }
@@ -65,9 +72,9 @@ export function checkKeyMethod(raw, record) {
   try {
     const method = parse(raw);
     method.capsule.commands.forEach(({ cmd }, index) => {
-      if (!isVerbatim(cmd, record)) throw new MethodError('evidence_not_verbatim', `method.capsule.commands[${index}]`);
+      if (!ranInRecord(cmd, record)) throw new MethodError('evidence_not_verbatim', `method.capsule.commands[${index}]`);
     });
-    if (method.capsule.check && !isVerbatim(method.capsule.check.cmd, record)) throw new MethodError('evidence_not_verbatim', 'method.capsule.check');
+    if (method.capsule.check && !ranInRecord(method.capsule.check.cmd, record)) throw new MethodError('evidence_not_verbatim', 'method.capsule.check');
     return { ok: true, method };
   } catch (error) {
     if (error instanceof MethodError) return { ok: false, reason: error.reason, field: error.field };

@@ -7,7 +7,7 @@ import { checkKeyMethod } from '../fixtures/core-key-method.mjs';
 import { memoryPorts } from './memory-ports.js';
 import { DRAFTED, fixTurn, methodFor, methodsAnswer, modelAnswering } from './work-turns.js';
 
-const CORE_FIELDS = ['platform', 'session_id', 'trigger', 'ir_version', 'method', 'validation', 'record', 'user_prompt', 'final_answer', 'execution', 'project', 'persist', 'publish'];
+const CORE_FIELDS = ['platform', 'session_id', 'trigger', 'ir_version', 'method', 'record', 'user_prompt', 'final_answer', 'execution', 'project', 'persist', 'publish'];
 const PLUGIN_FIELDS = ['project_dir', 'reused_asset_ids', 'distill_usage'];
 
 test('a session that fixed a failing check sends methods the Proxy\'s intake accepts, keeping only the commands that ran', async () => {
@@ -36,7 +36,7 @@ test('a session that fixed a failing check sends methods the Proxy\'s intake acc
   const [checked, unchecked] = bodies;
   assert.deepEqual(Object.keys(checked).filter((key) => !PLUGIN_FIELDS.includes(key)), CORE_FIELDS);
   assert.deepEqual(checked.method.capsule.commands.map(({ cmd }) => cmd), ['npm test 2>&1 | tail -5'], 'a command the record never ran is dropped');
-  assert.deepEqual(checked.validation, ['npm test 2>&1 | tail -5'], 'the check that ran is declared for the Proxy to observe');
-  assert.deepEqual([unchecked.method.capsule.check, 'validation' in unchecked], [null, false], 'a check the record never ran is no check');
+  assert.deepEqual(checked.method.capsule.check, { cmd: 'npm test 2>&1 | tail -5', ref: 'R9' }, 'the check that ran stays for the Proxy to observe');
+  assert.equal(unchecked.method.capsule.check, null, 'a check the record never ran is no check');
   assert.deepEqual(checked.execution.trace.map(({ command }) => command), ['npm test', 'npm test'], 'both runs name the check a verifier can run again');
 });
