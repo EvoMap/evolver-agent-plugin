@@ -20,6 +20,7 @@ const GENE = {
 };
 const CAPSULE = { case: 'The client dropped its connection under load.', commands: [RAN], check: RAN, refs: ['R2', 'R3'] };
 const METHOD = { gene: GENE, capsule: CAPSULE };
+const FULL_STEP = 's'.repeat(400);
 
 test('a method the Proxy would refuse is named by its field; a command or check that never ran is dropped, not the method', () => {
   const rows = [
@@ -27,6 +28,8 @@ test('a method the Proxy would refuse is named by its field; a command or check 
     ['two signals', { signals: GENE.signals.slice(0, 2) }, {}, { field: 'method.gene.signals' }],
     ['a summary too short', { summary: 'Retry more.' }, {}, { field: 'method.gene.summary' }],
     ['two steps', { strategy: GENE.strategy.slice(0, 2) }, {}, { field: 'method.gene.strategy' }],
+    ['nine full steps, within what recall injects', { strategy: Array(9).fill(FULL_STEP), avoid: [] }, {}, { method: { gene: { ...GENE, strategy: Array(9).fill(FULL_STEP), avoid: [] }, capsule: CAPSULE } }],
+    ['ten full steps, past what recall injects', { strategy: Array(10).fill(FULL_STEP) }, {}, { field: 'method.gene.strategy' }],
     ['a case under twenty characters', {}, { case: 'Lifted the limit.' }, { field: 'method.capsule.case' }],
     ['a command short as it ran', {}, { commands: [RAN, { cmd: 'make', ref: 'R4' }] }, { method: { gene: GENE, capsule: { ...CAPSULE, commands: [RAN, { cmd: 'make', ref: 'R4' }] } } }],
     ['a command citing no record line', {}, { commands: [{ cmd: 'make', ref: 'line 4' }, RAN] }, { method: METHOD }],
@@ -57,6 +60,7 @@ test('an answer is cut to the Proxy\'s limits where it can be, the not-in-record
     ['text that is no JSON', 'Nothing worth sharing here.', { problem: 'it holds no JSON object' }],
     ['JSON with no methods list', '{"insights": []}', { problem: 'its JSON object has no "methods" list' }],
     ['a method with no strategy or case', methodIn({ strategy: [] }, { case: '' }), { problem: 'methods[0] has no "gene.strategy", "capsule.case"' }],
+    ['a strategy recall could never inject', methodIn({ strategy: Array(10).fill(FULL_STEP) }), { problem: 'methods[0] has a strategy, avoid and validation over 4000 characters together, so recall could never inject it; write fewer, shorter steps' }],
     ['a method with no capsule', JSON.stringify({ methods: [{ gene: GENE }] }), { problem: 'methods[0] has no "capsule"' }],
   ];
   for (const [name, reply, expected] of rows) {

@@ -121,6 +121,7 @@ test('an answer no repair can use is asked for once more with its problem, and t
     ['broken JSON', () => '{"methods": [{"gene": {"title": "Stop a Redis client",', /because it holds no JSON object/],
     ['no methods list', () => JSON.stringify({ insights: [] }), /because its JSON object has no "methods" list/],
     ['a required field unsaid', (prompt) => JSON.stringify({ methods: [{ ...methodFor(prompt), gene: { ...methodFor(prompt).gene, summary: undefined } }] }), /because methods\[0\] has no "gene.summary"/],
+    ['a strategy recall could never inject', (prompt) => JSON.stringify({ methods: [{ ...methodFor(prompt), gene: { ...methodFor(prompt).gene, strategy: Array(10).fill('s'.repeat(400)) } }] }), /because methods\[0\] has a strategy, avoid and validation over 4000 characters together/],
   ];
   for (const [name, firstAnswer, problem] of rows) {
     const models = fakeModels({ [SESSION_MODEL]: (prompt, call) => (call === 1 ? firstAnswer(prompt) : methodAnswerTo(prompt)) });

@@ -2,6 +2,8 @@
 // without its credential redaction: what a plugin request must pass to be judged at all.
 
 const MAX_COMMAND_CHARS = 1000;
+const RECALL_STRATEGY_BUDGET_CHARS = 4000;
+const STEP_MAX_CHARS = 400;
 const RECORD_REF = /^R\d{1,5}$/;
 
 class MethodError extends Error {
@@ -68,9 +70,13 @@ function parse(raw) {
   };
 }
 
+const injectedChars = (lines) => lines.reduce((total, line) => total + Math.min(line.trim().length, STEP_MAX_CHARS), 0);
+const strategyLinesOf = (gene) => [...gene.strategy, ...gene.avoid.map((move) => `Avoid: ${move}`), `Validate: ${gene.validation}`];
+
 export function checkKeyMethod(raw, record) {
   try {
     const method = parse(raw);
+    if (injectedChars(strategyLinesOf(method.gene)) > RECALL_STRATEGY_BUDGET_CHARS) throw new MethodError('ir_invalid', 'method.gene.strategy');
     method.capsule.commands.forEach(({ cmd }, index) => {
       if (!ranInRecord(cmd, record)) throw new MethodError('evidence_not_verbatim', `method.capsule.commands[${index}]`);
     });
