@@ -39,6 +39,9 @@ test('a method the Proxy would refuse is named by its field; a command or check 
     ['a command no record line holds', {}, { commands: [{ cmd: 'redis-cli FLUSHALL --async', ref: 'R9' }, RAN] }, { method: METHOD }],
     ['a command spliced across two lines', {}, { commands: [{ cmd: 'flaky redis retries npm test', ref: 'R1' }, RAN] }, { method: METHOD }],
     ['a check that never ran', {}, { check: { cmd: 'npm run test:redis', ref: 'R4' } }, { method: { gene: GENE, capsule: { ...CAPSULE, check: null } } }],
+    ['a command found only inside a longer word or command', {}, { commands: [{ cmd: 'ma', ref: 'R4' }, { cmd: 'npm test -- --grep red', ref: 'R2' }, RAN] }, { method: METHOD }],
+    ['a command retyped with other spacing, quotes and a line break', {}, { commands: [{ cmd: '`npm  test -- --grep redis`', ref: 'R2' }, { cmd: 'the max retries', ref: 'R3' }] }, { method: { gene: GENE, capsule: { ...CAPSULE, commands: [{ cmd: '`npm  test -- --grep redis`', ref: 'R2' }, { cmd: 'the max retries', ref: 'R3' }] } } }],
+    ['a command or ref citing a line past the record', {}, { commands: [{ cmd: 'make', ref: 'R9' }, RAN], refs: ['R2', 'R9', 'R0'] }, { method: { gene: GENE, capsule: { ...CAPSULE, refs: ['R2'] } } }],
   ];
   for (const [name, gene, capsule, expected] of rows) {
     const sendable = sendableOf({ gene: { ...GENE, ...gene }, capsule: { ...CAPSULE, ...capsule } }, RECORD);
