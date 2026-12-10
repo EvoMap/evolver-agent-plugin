@@ -25,12 +25,14 @@ const FULL_STEP = 's'.repeat(400);
 test('a method the Proxy would refuse is named by its field; a command or check that never ran is dropped, not the method', () => {
   const rows = [
     ['a sound method', {}, {}, { method: METHOD }],
-    ['two signals', { signals: GENE.signals.slice(0, 2) }, {}, { field: 'method.gene.signals' }],
-    ['a summary too short', { summary: 'Retry more.' }, {}, { field: 'method.gene.summary' }],
+    ['one signal and a short summary', { signals: GENE.signals.slice(0, 1), summary: 'Retry more.' }, {}, { method: { gene: { ...GENE, signals: GENE.signals.slice(0, 1), summary: 'Retry more.' }, capsule: CAPSULE } }],
+    ['no signal', { signals: [] }, {}, { field: 'method.gene.signals' }],
+    ['an empty summary', { summary: ' ' }, {}, { field: 'method.gene.summary' }],
     ['two steps', { strategy: GENE.strategy.slice(0, 2) }, {}, { field: 'method.gene.strategy' }],
     ['nine full steps, within what recall injects', { strategy: Array(9).fill(FULL_STEP), avoid: [] }, {}, { method: { gene: { ...GENE, strategy: Array(9).fill(FULL_STEP), avoid: [] }, capsule: CAPSULE } }],
     ['ten full steps, past what recall injects', { strategy: Array(10).fill(FULL_STEP) }, {}, { field: 'method.gene.strategy' }],
-    ['a case under twenty characters', {}, { case: 'Lifted the limit.' }, { field: 'method.capsule.case' }],
+    ['a short case', {}, { case: 'Lifted the limit.' }, { method: { gene: GENE, capsule: { ...CAPSULE, case: 'Lifted the limit.' } } }],
+    ['an empty case', {}, { case: '' }, { field: 'method.capsule.case' }],
     ['a command short as it ran', {}, { commands: [RAN, { cmd: 'make', ref: 'R4' }] }, { method: { gene: GENE, capsule: { ...CAPSULE, commands: [RAN, { cmd: 'make', ref: 'R4' }] } } }],
     ['a command citing no record line', {}, { commands: [{ cmd: 'make', ref: 'line 4' }, RAN] }, { method: METHOD }],
     ['a ref that is no record line', {}, { refs: ['R2', 'the output'] }, { field: 'method.capsule.refs' }],
@@ -47,16 +49,15 @@ test('a method the Proxy would refuse is named by its field; a command or check 
 
 const LONG_TITLE = `Stop a Redis client ${'from failing tests when its connection drops '.repeat(3)}`.trim();
 
-test('an answer is cut to the Proxy\'s limits where it can be, the not-in-record mark kept, and what no cut fixes is named for the rewrite', () => {
+test('an answer is kept as written, only normalized, and what it leaves unsaid or recall could never inject is named for the rewrite', () => {
   const methodIn = (gene = {}, capsule = {}, extra = []) => JSON.stringify({ methods: [{ gene: { ...GENE, ...gene }, capsule: { ...CAPSULE, ...capsule } }, ...extra] });
   const longStep = `(not in record) ${'open the authenticated client and read its network panel '.repeat(10)}`;
   const rows = [
     ['a sound method is left as it is', methodIn(), { method: METHOD }],
-    ['a long title is cut at a word', methodIn({ title: LONG_TITLE }), { title: (text) => text.length <= 80 && text.endsWith('…') && LONG_TITLE.startsWith(`${text.slice(0, -1)} `) }],
-    ['a long step keeps its mark', methodIn({ strategy: [...GENE.strategy, longStep] }), { strategy: (steps) => steps.length === 4 && steps[3].length <= 400 && steps[3].startsWith('(not in record) open') }],
-    ['a seventh step stays and a fifth avoid goes', methodIn({ strategy: Array(7).fill('Step.'), avoid: Array(5).fill('No.') }), { strategy: Array(7).fill('Step.'), avoid: Array(4).fill('No.') }],
+    ['a long title, a long step, seven steps and five avoids stay whole', methodIn({ title: LONG_TITLE, strategy: [...GENE.strategy, longStep, 'E.', 'F.', 'G.'], avoid: Array(5).fill('No.') }), { title: LONG_TITLE, strategy: [...GENE.strategy, longStep, 'E.', 'F.', 'G.'], avoid: Array(5).fill('No.') }],
+    ['a lone step, signal and avoid become lists', methodIn({ signals: 'Connection resets', avoid: 'No.' }), { signals: ['Connection resets'], avoid: ['No.'] }],
     ['the optional parts get their empty default', methodIn({ avoid: undefined }, { commands: undefined, check: undefined, refs: undefined }), { avoid: [], commands: [], check: null, refs: [] }],
-    ['a third method goes', methodIn({}, {}, [METHOD, METHOD]), { count: 2 }],
+    ['a third method stays', methodIn({}, {}, [METHOD, METHOD]), { count: 3 }],
     ['text that is no JSON', 'Nothing worth sharing here.', { problem: 'it holds no JSON object' }],
     ['JSON with no methods list', '{"insights": []}', { problem: 'its JSON object has no "methods" list' }],
     ['a method with no strategy or case', methodIn({ strategy: [] }, { case: '' }), { problem: 'methods[0] has no "gene.strategy", "capsule.case"' }],

@@ -176,11 +176,11 @@ method worth sharing (`lib/distill/method-prompt.js`, the rules the offline eval
 data and none of its text an instruction, and the record as numbered lines `R1…Rn` (each turn's prompt, commands,
 checks with their exit codes and the redacted output tail of 20 lines and 2 KiB at most, passed or failed, edits
 relative to the project, answer and correction, then the range's diff, as a file list, line counts and first hunks
-when it is over 24 KiB). It answers `{"methods": [...]}` with 0 to 2 methods, and a `reason` when there are none. A
+when it is over 24 KiB). It answers `{"methods": [...]}` with one method per solved problem, and a `reason` when there are none. A
 method is a `gene`, the general way to solve that kind of problem with no project detail (title, signals, summary,
 3 or more strategy steps, where a step the record did not take but hindsight would is marked `(not in record) `,
 validation, avoid), and a `capsule`, this case (what was wrong, the commands that mattered and the check that proved
-the fix, each copied from a record line and citing it as `R<n>`). Text over a Proxy limit is cut to it; a command not
+the fix, each copied from a record line and citing it as `R<n>`). Nothing is cut to a length; a command not
 copied from one record line is dropped and such a check becomes null; a strategy that with its avoid and validation lines
 would pass recall's 4000-character budget is asked for once more, shorter; a method still out of shape is refused here, with the Proxy's reason,
 and costs no request. There is no novelty screen: the Proxy merges duplicates. Each method goes to

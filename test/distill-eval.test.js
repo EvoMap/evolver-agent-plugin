@@ -65,7 +65,7 @@ test('the evaluator gates and labels the methods a prompt draws from a frozen co
   const { summary } = await evaluator('report', sharp);
   assert.deepEqual(
     [summary.segments, summary.methods, summary.gates, summary.checked, summary.not_in_record_steps, summary.sendable_per_session, summary.human],
-    [{ answered: 2, failed: 0, producing: 2 }, 4, { sendable: 2, 'method.gene.signals': 2 }, 2, 0.333, 1, { labeled: 2, human_kept: 1 }],
+    [{ answered: 2, failed: 0, producing: 2 }, 4, { sendable: 2, 'method.gene.strategy': 2 }, 2, 0.333, 1, { labeled: 2, human_kept: 1 }],
     'a method out of shape stops at the plugin; each sendable one keeps the check its record ran',
   );
 

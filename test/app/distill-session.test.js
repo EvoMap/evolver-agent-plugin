@@ -17,10 +17,10 @@ import { DRAFTED, METHOD_TITLE, changeTurn, fixTurn, methodAnswerTo, methodFor, 
 
 const FIXED_METHOD = methodFor('R2 prompt: fix the flaky redis retries\nR9 check (passed, no exit code): npm test 2>&1 | tail -5');
 const titled = (title, gene = {}) => ({ ...FIXED_METHOD, gene: { ...FIXED_METHOD.gene, title, ...gene } });
-const thin = (title) => titled(title, { signals: ['MaxRetriesPerRequestError in test output'] });
+const thin = (title) => titled(title, { strategy: FIXED_METHOD.gene.strategy.slice(0, 2) });
 const AGENT_METHODS = JSON.stringify({ methods: [FIXED_METHOD] });
 const TWO_METHODS = { methods: [FIXED_METHOD, titled('A second method')] };
-const SHAPELESS = { methods: [thin('Too few signals')] };
+const SHAPELESS = { methods: [thin('Too few steps')] };
 
 const PROJECT = {
   root: '/proj',
@@ -396,11 +396,11 @@ test('/evolver-status names the last distillation\'s outcome, with the Proxy\'s 
   }
 });
 
-test('the model\'s answer is read from fenced JSON; up to two methods go out, one request each, and one the Proxy would refuse stays here', async () => {
+test('the model\'s answer is read from fenced JSON; every method goes out, one request each, and one the Proxy would refuse stays here', async () => {
   const three = ['First method', 'Second method', 'Third method'].map((title) => titled(title));
   const rows = [
     ['fenced', `Here it is:\n\`\`\`json\n${JSON.stringify({ methods: [FIXED_METHOD] })}\n\`\`\``, [METHOD_TITLE], 'drafted'],
-    ['three methods', JSON.stringify({ methods: three }), ['First method', 'Second method'], 'drafted'],
+    ['three methods', JSON.stringify({ methods: three }), ['First method', 'Second method', 'Third method'], 'drafted'],
     ['two steps of strategy', JSON.stringify({ methods: [titled('Short', { strategy: ['Look.', 'Fix.'] })] }), [], 'rejected'],
     ['the old insights list', JSON.stringify({ insights: [FIXED_METHOD] }), [], 'unparsed'],
   ];
@@ -413,14 +413,14 @@ test('the model\'s answer is read from fenced JSON; up to two methods go out, on
   }
   const made = await fixedSession({ model: modelAnswering({ methods: [thin('Thin')] }) });
   await endedAndDistilled(made);
-  assert.deepEqual((await made.ports.outcomes.read()).at(-1), { status: 'rejected', title: 'Thin', by: 'plugin', reason: 'ir_invalid', field: 'method.gene.signals', session: 'testagent:s1', trigger: 'session_end', at: made.ports.clock.now() });
+  assert.deepEqual((await made.ports.outcomes.read()).at(-1), { status: 'rejected', title: 'Thin', by: 'plugin', reason: 'ir_invalid', field: 'method.gene.strategy', session: 'testagent:s1', trigger: 'session_end', at: made.ports.clock.now() });
 });
 
 test('distillation preserves verified work when every method fails the plugin shape check, then drafts on retry', async () => {
   const made = await fixedSession({ model: modelAnswering(SHAPELESS) });
   const { ports, requests, wakeUps, advance } = made;
   const [outcome] = await endedAndDistilled(made);
-  assert.deepEqual(outcome.results.map(({ by, reason, field }) => [by, reason, field]), [['plugin', 'ir_invalid', 'method.gene.signals']]);
+  assert.deepEqual(outcome.results.map(({ by, reason, field }) => [by, reason, field]), [['plugin', 'ir_invalid', 'method.gene.strategy']]);
   assert.deepEqual(distills(requests), []);
   assert.deepEqual(await ports.drafts.read(), []);
   assert.equal((await ports.candidates.read()).s1?.attempts, 1);
@@ -440,7 +440,7 @@ test('manual distillation and --post share the three-try budget for shape reject
   const { ports, requests } = await fixedSession({ model: modelAnswering(invalid) });
   const first = await runCommand(ports, { sessionId: 's1', name: 'evolver-distill' });
   assert.equal(first.ok, false);
-  assert.match(first.text, /ir_invalid: method\.gene\.signals/);
+  assert.match(first.text, /ir_invalid: method\.gene\.strategy/);
   const range = (await ports.candidates.read()).s1;
   assert.equal(range.attempts, 1);
   const submission = { sessionId: 's1', text: JSON.stringify(invalid), writtenFor: ports.candidates.referenceOf('s1', range) };
@@ -524,7 +524,7 @@ test('a correction of a turn being distilled discards the answer, and the range 
       paused.started.then(() => correct(made.ports)).then(paused.finish);
     }, async (ports) => postAgentGene(ports, { sessionId: 's1', text: AGENT_METHODS, writtenFor: ports.candidates.referenceOf('s1', (await ports.candidates.read()).s1) }), 1],
     ['while a refused method is logged', (made) => {
-      made.ports.model = modelAnswering({ methods: [thin('Too few signals'), FIXED_METHOD] });
+      made.ports.model = modelAnswering({ methods: [thin('Too few steps'), FIXED_METHOD] });
       const update = made.ports.outcomes.update;
       made.ports.outcomes.update = async (...args) => {
         made.ports.outcomes.update = update;
