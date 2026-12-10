@@ -11,19 +11,15 @@ import { isCutCommand } from './work-turn.js';
 export const MIN_WORK_TURNS = 3;
 
 export const GATE_REASONS = Object.freeze({
-  NO_CHECK: 'no_check',
-  LAST_TURN_UNCHECKED: 'last_turn_unchecked',
   LAST_CHECK_FAILED: 'last_check_failed',
   LAST_CHECK_UNKNOWN: 'last_check_unknown',
   TOO_LITTLE_WORK: 'too_little_work',
 });
 
-// `verified` work is distilled with its check trace, which the Proxy may verify and publish. `experiential` work proved
-// nothing by a check, but no check left it broken either: it is distilled with no trace, so it stays a local draft
-// that only later reuse can promote.
+// `verified` work is distilled with its check trace, which the Proxy may verify and publish. `experiential` work ended
+// on no passing check, and on no failing one either: it is distilled with no trace, so it stays a local draft that
+// only later reuse can promote.
 export const GATE_TIERS = Object.freeze({ VERIFIED: 'verified', EXPERIENTIAL: 'experiential' });
-
-const UNPROVEN = new Set([GATE_REASONS.NO_CHECK, GATE_REASONS.LAST_TURN_UNCHECKED, GATE_REASONS.LAST_CHECK_UNKNOWN]);
 
 const stepsIn = (turns) => turns.flatMap((turn) => turn.steps);
 
@@ -61,35 +57,36 @@ export function errorEpisodesOf(turns) {
 
 const lastCheckOf = (turn) => turn?.steps.findLast((step) => step.kind === 'check');
 
-function evidenceProblemOf(turns) {
-  if (!stepsIn(turns).some((step) => step.kind === 'check' && verdictIn(step) !== 'unknown')) return GATE_REASONS.NO_CHECK;
+const ENDS = {
+  passed: { tier: GATE_TIERS.VERIFIED, reason: null },
+  failed: { tier: null, reason: GATE_REASONS.LAST_CHECK_FAILED },
+  unknown: { tier: GATE_TIERS.EXPERIENTIAL, reason: GATE_REASONS.LAST_CHECK_UNKNOWN },
+};
+const UNCHECKED_END = { tier: GATE_TIERS.EXPERIENTIAL, reason: null };
+
+const endOf = (turns) => {
   const last = lastCheckOf(turns.at(-1));
-  if (!last) return GATE_REASONS.LAST_TURN_UNCHECKED;
-  const verdict = verdictIn(last);
-  if (verdict === 'failed') return GATE_REASONS.LAST_CHECK_FAILED;
-  return verdict === 'unknown' ? GATE_REASONS.LAST_CHECK_UNKNOWN : null;
-}
+  return last ? ENDS[verdictIn(last)] : UNCHECKED_END;
+};
+
+const isUnsettled = ({ open, unfixed }) => open.length > 0 || unfixed.length > 0;
 
 /**
- * The verdict on a session's work turns. `passed` in the `verified` tier when they hold at least MIN_WORK_TURNS turns or
- * one closed error episode, at least one check, and the last work turn's last check passed; in the `experiential` tier
- * when they hold enough turns, every check that failed was fixed by an edit and only the evidence of the end is missing;
- * else `reason`. A distillation the person asks for (`needsAmount: false`) waives the amount down to one work turn,
- * never the evidence of a verified one.
+ * The verdict on a session's work turns, by how the last work turn ended. Its last check passed: `passed` in the
+ * `verified` tier with at least MIN_WORK_TURNS turns or one closed error episode. It ran no check: `passed` in the
+ * `experiential` tier with enough turns, whatever ran before, the model judging what is worth keeping. Its last check's
+ * result is unknown: the same, unless a failure was left open or passed again with no edit (`last_check_unknown`). Its
+ * last check failed: `last_check_failed`. A distillation the person asks for (`needsAmount: false`) waives the amount
+ * down to one work turn, never the evidence of a verified one.
  */
 export function gateOf(turns, { needsAmount = true } = {}) {
-  const { closed, unfixed, open } = errorEpisodesOf(turns);
-  const facts = { workTurns: turns.length, episodes: closed.length };
-  const enough = !needsAmount || facts.workTurns >= MIN_WORK_TURNS || facts.episodes > 0;
-  const problem = evidenceProblemOf(turns);
-  if (!problem) return enough
-    ? { ...facts, passed: true, tier: GATE_TIERS.VERIFIED, reason: null }
-    : { ...facts, passed: false, reason: GATE_REASONS.TOO_LITTLE_WORK };
-  const experienceTurns = needsAmount ? MIN_WORK_TURNS : 1;
-  if (UNPROVEN.has(problem) && open.length === 0 && unfixed.length === 0 && facts.workTurns >= experienceTurns) {
-    return { ...facts, passed: true, tier: GATE_TIERS.EXPERIENTIAL, reason: problem };
-  }
-  return { ...facts, passed: false, reason: problem };
+  const episodes = errorEpisodesOf(turns);
+  const facts = { workTurns: turns.length, episodes: episodes.closed.length };
+  const end = endOf(turns);
+  if (!end.tier || (end.reason === GATE_REASONS.LAST_CHECK_UNKNOWN && isUnsettled(episodes))) return { ...facts, passed: false, reason: end.reason };
+  const enough = facts.workTurns >= (needsAmount ? MIN_WORK_TURNS : 1) || (end.tier === GATE_TIERS.VERIFIED && facts.episodes > 0);
+  if (!enough) return { ...facts, passed: false, reason: GATE_REASONS.TOO_LITTLE_WORK };
+  return { ...facts, passed: true, tier: end.tier, reason: end.reason };
 }
 
 /** Whether `turns` end on a fixed error that has not failed again: an error episode is due once the session is quiet. */
@@ -99,8 +96,6 @@ export function isEpisodeReady(turns) {
 }
 
 const GATE_DETAILS = {
-  [GATE_REASONS.NO_CHECK]: () => 'no test, build, lint or type-check ran',
-  [GATE_REASONS.LAST_TURN_UNCHECKED]: () => 'the last work turn ran no check',
   [GATE_REASONS.LAST_CHECK_FAILED]: () => 'the last check failed',
   [GATE_REASONS.LAST_CHECK_UNKNOWN]: () => 'the last check\'s result is unknown',
   [GATE_REASONS.TOO_LITTLE_WORK]: ({ workTurns }) => `${workTurns} of ${MIN_WORK_TURNS} work turns and no fixed error`,

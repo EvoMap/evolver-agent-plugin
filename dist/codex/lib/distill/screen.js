@@ -26,17 +26,13 @@ export const coveredPromptOf = (point, answer) => [
   answer,
 ].join('\n');
 
-/** Whether most trigger-only answers already said it: the Proxy refuses such a point as `not_novel`. */
-export const isCommonKnowledge = (votes) => votes.filter((vote) => vote === true).length * 2 > SCREEN_SAMPLES;
-
 /**
- * The point's screen, `{ samples: [{ answer, covered }] }`, from `ask(prompt) → answer`: SCREEN_SAMPLES of them, or
- * fewer once most are covered, since the rest cannot change that verdict. Null when an answer is empty or a judgment
- * is no yes or no.
+ * The point's screen, `{ samples: [{ answer, covered }] }`, from `ask(prompt) → answer`: SCREEN_SAMPLES of them, all
+ * sent whatever they say, since the Proxy decides on them. Null when an answer is empty or a judgment is no yes or no.
  */
 export async function screenOf(point, ask) {
   const samples = [];
-  while (samples.length < SCREEN_SAMPLES && !isCommonKnowledge(samples.map(({ covered }) => covered))) {
+  while (samples.length < SCREEN_SAMPLES) {
     const answer = String(await ask(baselinePromptOf(point))).trim().slice(0, ANSWER_MAX_CHARS);
     if (!answer) return null;
     const covered = jsonIn(await ask(coveredPromptOf(point, answer)))?.covered;
