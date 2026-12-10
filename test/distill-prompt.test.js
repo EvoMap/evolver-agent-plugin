@@ -5,6 +5,7 @@ import { methodPromptOf } from '../lib/distill/method-prompt.js';
 import { sessionRecordOf } from '../lib/distill/record.js';
 import { methodBodyOf, reusedAssetIdsOf } from '../lib/distill/request.js';
 import { workTurnOf } from '../lib/distill/work-turn.js';
+import { turnRecordOf } from '../lib/turn/record.js';
 
 const rangeOf = (records, source = 'observed') => ({
   turns: records.map((record, index) => workTurnOf({ turn: index + 1, prompt: 'Fix the client', record: { commands: [], edits: [], answer: 'Fixed.', ...record }, answer: 'Fixed.', now: 1 })),
@@ -120,4 +121,36 @@ test('a body carries reused_asset_ids only when there are some', () => {
   assert.deepEqual(body([assetId(1)]).reused_asset_ids, [assetId(1)]);
   assert.equal('reused_asset_ids' in body([]), false);
   assert.equal('reused_asset_ids' in body(undefined), false);
+});
+
+test('the record opens with what the person asked before the range, as context the model is told not to quote', () => {
+  const range = { ...rangeOf([{ edits: ['src/a.js'], checks: [] }]), lead: { task: 'Why is the statement page slow?', recent: [{ prompt: 'Look at the server logs', answer: 'The route takes 9s.' }] } };
+  const { record } = sessionRecordOf(range);
+  assert.deepEqual(record.slice(0, 6), [
+    { kind: 'turn', text: 'Session request (context)' },
+    { kind: 'prompt', text: 'Why is the statement page slow?' },
+    { kind: 'turn', text: 'Earlier turn (context)' },
+    { kind: 'prompt', text: 'Look at the server logs' },
+    { kind: 'answer', text: 'The route takes 9s.' },
+    { kind: 'turn', text: 'Turn 1' },
+  ]);
+  assert.match(methodPromptOf({ record }), /marked "\(context\)"[\s\S]*Never cite a context line in the Capsule\./);
+});
+
+test('a range with no lead keeps the record it had', () => {
+  assert.deepEqual(sessionRecordOf(rangeOf([{ edits: ['src/a.js'], checks: [] }])).record[0], { kind: 'turn', text: 'Turn 1' });
+});
+
+test('a failed command keeps the end of its output in the record; a command that worked keeps none', () => {
+  const record = turnRecordOf([
+    { kind: 'shell', command: 'kubectl get pods', exit: 0, output: 'ok' },
+    { kind: 'shell', command: 'kubectl logs web', exit: 1, output: 'Error from server (NotFound): pods "web" not found' },
+  ]);
+  const body = bodyOf({ turns: [workTurnOf({ turn: 1, prompt: 'p', record: { ...record, commands: [...record.commands, 'a', 'b'] }, answer: '', now: 1 })], source: 'observed' });
+  assert.deepEqual(body.record.filter(({ kind }) => kind === 'command' || kind === 'output'), [
+    { kind: 'command', text: 'kubectl get pods' },
+    { kind: 'command', text: 'kubectl logs web', failed: true },
+    { kind: 'output', text: 'Error from server (NotFound): pods "web" not found' },
+  ]);
+  assert.match(methodPromptOf({ record: body.record }), /R\d+ command \(failed\): kubectl logs web\n/);
 });

@@ -155,3 +155,11 @@ test('a turn of another session epoch takes its diff from its own HEAD, not the 
   assert.deepEqual(baseFor({ s: range }, 's', workTurn, { sessionEpoch: 20 }), workTurn.head);
   assert.deepEqual(baseFor({ s: range }, 's', workTurn, { sessionEpoch: 10 }), range.base);
 });
+
+test('a range keeps the lead its first work turn brought, not one a later turn brings', () => {
+  const turn = (number) => ({ turn: number, prompt: 'p', steps: [], answer: '', at: number });
+  const first = { task: 'Why is the page slow?', recent: [{ prompt: 'go on', answer: 'ok' }] };
+  const { s: started } = withWorkTurn({}, 's', turn(3), { now: 1, sessionEpoch: 1, lead: first });
+  const { s } = withWorkTurn({ s: started }, 's', turn(4), { now: 2, sessionEpoch: 1, lead: { task: 'later', recent: [] } });
+  assert.deepEqual([started.lead, s.lead, s.turns.map(({ turn: n }) => n)], [first, first, [3, 4]]);
+});
