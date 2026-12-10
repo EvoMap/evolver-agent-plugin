@@ -178,7 +178,7 @@ checks with their exit codes and the redacted output tail of 20 lines and 2 KiB 
 relative to the project, answer and correction, then the range's diff, as a file list, line counts and first hunks
 when it is over 24 KiB). It answers `{"methods": [...]}` with 0 to 2 methods, and a `reason` when there are none. A
 method is a `gene`, the general way to solve that kind of problem with no project detail (title, signals, summary,
-3 to 6 strategy steps, where a step the record did not take but hindsight would is marked `(not in record) `,
+3 or more strategy steps, where a step the record did not take but hindsight would is marked `(not in record) `,
 validation, avoid), and a `capsule`, this case (what was wrong, the commands that mattered and the check that proved
 the fix, each copied from a record line and citing it as `R<n>`). Text over a Proxy limit is cut to it; a command not
 copied from one record line is dropped and such a check becomes null; a method still out of shape is refused here, with the Proxy's reason,

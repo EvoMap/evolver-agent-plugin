@@ -143,7 +143,7 @@ test('an answer still unusable after its rewrite fails the distillation as unpar
   assert.equal((await made.ports.outcomes.read()).at(-1).error, 'it holds no JSON object');
 });
 
-test('fields past the Proxy\'s limits are cut to them and the method passes its intake, its not-in-record mark kept', async () => {
+test('fields past the Proxy\'s limits are cut to them and the method passes its intake, every step and its not-in-record mark kept', async () => {
   const overlong = (prompt) => {
     const method = methodFor(prompt);
     return {
@@ -166,7 +166,7 @@ test('fields past the Proxy\'s limits are cut to them and the method passes its 
   const checked = checkKeyMethod(body.method, body.record);
   assert.equal(checked.ok, true, JSON.stringify(checked));
   const { gene } = body.method;
-  assert.deepEqual([gene.title.length <= 80, gene.signals.length, gene.strategy.length, gene.avoid.length], [true, 6, 6, 4]);
+  assert.deepEqual([gene.title.length <= 80, gene.signals.length, gene.strategy.length, gene.avoid.length], [true, 6, 7, 4]);
   assert.ok(gene.strategy[3].startsWith('(not in record) Open') && gene.strategy[3].length <= 400, gene.strategy[3]);
 });
 

@@ -51,7 +51,7 @@ test('an answer is cut to the Proxy\'s limits where it can be, the not-in-record
     ['a sound method is left as it is', methodIn(), { method: METHOD }],
     ['a long title is cut at a word', methodIn({ title: LONG_TITLE }), { title: (text) => text.length <= 80 && text.endsWith('…') && LONG_TITLE.startsWith(`${text.slice(0, -1)} `) }],
     ['a long step keeps its mark', methodIn({ strategy: [...GENE.strategy, longStep] }), { strategy: (steps) => steps.length === 4 && steps[3].length <= 400 && steps[3].startsWith('(not in record) open') }],
-    ['a seventh step and a fifth avoid go', methodIn({ strategy: Array(7).fill('Step.'), avoid: Array(5).fill('No.') }), { strategy: Array(6).fill('Step.'), avoid: Array(4).fill('No.') }],
+    ['a seventh step stays and a fifth avoid goes', methodIn({ strategy: Array(7).fill('Step.'), avoid: Array(5).fill('No.') }), { strategy: Array(7).fill('Step.'), avoid: Array(4).fill('No.') }],
     ['the optional parts get their empty default', methodIn({ avoid: undefined }, { commands: undefined, check: undefined, refs: undefined }), { avoid: [], commands: [], check: null, refs: [] }],
     ['a third method goes', methodIn({}, {}, [METHOD, METHOD]), { count: 2 }],
     ['text that is no JSON', 'Nothing worth sharing here.', { problem: 'it holds no JSON object' }],

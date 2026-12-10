@@ -55,7 +55,7 @@ function parse(raw) {
       title: text(gene.title, 'method.gene.title', { max: 80 }),
       signals: list(gene.signals, 'method.gene.signals', { min: 3, max: 6 }, (item, at) => text(item, at, { max: 160 })),
       summary: text(gene.summary, 'method.gene.summary', { min: 20, max: 600 }),
-      strategy: list(gene.strategy, 'method.gene.strategy', { min: 3, max: 6 }, (item, at) => text(item, at, { max: 400 })),
+      strategy: list(gene.strategy, 'method.gene.strategy', { min: 3, max: Infinity }, (item, at) => text(item, at, { max: 400 })),
       validation: text(gene.validation, 'method.gene.validation', { max: 300 }),
       avoid: list(gene.avoid, 'method.gene.avoid', { min: 0, max: 4 }, (item, at) => text(item, at, { max: 300 })),
     },
