@@ -158,3 +158,10 @@ test('a failed command keeps the end of its output in the record; a command that
 test('the model writes a method in the language the person asked in, keeping errors, commands and tool names as they are', () => {
   assert.match(methodPromptOf({ record: [{ kind: 'prompt', text: '修一下 redis 重试' }] }), /LANGUAGE: write every Gene and Capsule field in the language the person wrote their requests in[\s\S]*Keep error messages, commands, code, file names and tool, library and API names verbatim/);
 });
+
+test('the model skips a problem only this repository\'s own rules create, and cites only a check that proves the method', () => {
+  const prompt = methodPromptOf({ record: [] });
+  assert.match(prompt, /3\. NOT HOMEGROWN: the problem would also arise in a stranger's codebase\./);
+  assert.match(prompt, /"check": the command that actually ran and passed AND proves this fix[\s\S]*A command that merely passed \(the whole suite, lint, a build, a check of other work\) is not this method's check; use null/);
+});
+
