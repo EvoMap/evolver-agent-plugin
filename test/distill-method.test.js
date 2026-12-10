@@ -8,6 +8,7 @@ const RECORD = [
   { kind: 'check', text: 'npm test -- --grep redis', exit: 1 },
   { kind: 'output', text: 'MaxRetriesPerRequestError: Reached the max ↵ retries per request limit' },
   { kind: 'check', text: 'make', exit: 0 },
+  { kind: 'command', text: 'redis-cli ping' },
 ];
 const RAN = { cmd: 'npm test -- --grep redis', ref: 'R2' };
 const GENE = {
@@ -40,7 +41,9 @@ test('a method the Proxy would refuse is named by its field; a command or check 
     ['a command spliced across two lines', {}, { commands: [{ cmd: 'flaky redis retries npm test', ref: 'R1' }, RAN] }, { method: METHOD }],
     ['a check that never ran', {}, { check: { cmd: 'npm run test:redis', ref: 'R4' } }, { method: { gene: GENE, capsule: { ...CAPSULE, check: null } } }],
     ['a command found only inside a longer word or command', {}, { commands: [{ cmd: 'ma', ref: 'R4' }, { cmd: 'npm test -- --grep red', ref: 'R2' }, RAN] }, { method: METHOD }],
-    ['a command retyped with other spacing, quotes and a line break', {}, { commands: [{ cmd: '`npm  test -- --grep redis`', ref: 'R2' }, { cmd: 'the max retries', ref: 'R3' }] }, { method: { gene: GENE, capsule: { ...CAPSULE, commands: [{ cmd: '`npm  test -- --grep redis`', ref: 'R2' }, { cmd: 'the max retries', ref: 'R3' }] } } }],
+    ['a command retyped with other spacing, quotes and a line break', {}, { commands: [{ cmd: '`npm  test -- --grep redis`', ref: 'R2' }, { cmd: 'make', ref: 'R4' }] }, { method: { gene: GENE, capsule: { ...CAPSULE, commands: [{ cmd: '`npm  test -- --grep redis`', ref: 'R2' }, { cmd: 'make', ref: 'R4' }] } } }],
+    ['a command only a prompt or output holds', {}, { commands: [{ cmd: 'fix the flaky redis retries', ref: 'R1' }, { cmd: 'the max retries', ref: 'R3' }, RAN] }, { method: METHOD }],
+    ['a check only a command line holds', {}, { commands: [], check: { cmd: 'redis-cli ping', ref: 'R5' } }, { method: { gene: GENE, capsule: { ...CAPSULE, commands: [] , check: null } } }],
     ['a command or ref citing a line past the record', {}, { commands: [{ cmd: 'make', ref: 'R9' }, RAN], refs: ['R2', 'R9', 'R0'] }, { method: { gene: GENE, capsule: { ...CAPSULE, refs: ['R2'] } } }],
   ];
   for (const [name, gene, capsule, expected] of rows) {

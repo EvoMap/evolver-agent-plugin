@@ -32,9 +32,12 @@ function list(value, field, min, item) {
 
 const comparableText = (value) => ` ${value.replace(/[`"'“”‘’*]/gu, '').replace(/[\s↵]+/gu, ' ').trim().toLowerCase()} `;
 
-const ranInRecord = (cmd, record) => {
+const RAN_KINDS = new Set(['command', 'check']);
+const CHECK_KINDS = new Set(['check']);
+
+const ranInRecord = (cmd, record, kinds) => {
   const wanted = comparableText(cmd);
-  return wanted.trim().length > 0 && record.some((line) => comparableText(line.text).includes(wanted));
+  return wanted.trim().length > 0 && record.some((line) => kinds.has(line.kind) && comparableText(line.text).includes(wanted));
 };
 
 const isPastRecord = (value, record) => Number(value.slice(1)) < 1 || Number(value.slice(1)) > record.length;
@@ -85,9 +88,9 @@ export function checkKeyMethod(raw, record) {
       .forEach(([value, field]) => { if (isPastRecord(value, record)) throw new MethodError('ir_invalid', field); });
     if (injectedChars(strategyLinesOf(method.gene)) > RECALL_STRATEGY_BUDGET_CHARS) throw new MethodError('ir_invalid', 'method.gene.strategy');
     method.capsule.commands.forEach(({ cmd }, index) => {
-      if (!ranInRecord(cmd, record)) throw new MethodError('evidence_not_verbatim', `method.capsule.commands[${index}]`);
+      if (!ranInRecord(cmd, record, RAN_KINDS)) throw new MethodError('evidence_not_verbatim', `method.capsule.commands[${index}]`);
     });
-    if (method.capsule.check && !ranInRecord(method.capsule.check.cmd, record)) throw new MethodError('evidence_not_verbatim', 'method.capsule.check');
+    if (method.capsule.check && !ranInRecord(method.capsule.check.cmd, record, CHECK_KINDS)) throw new MethodError('evidence_not_verbatim', 'method.capsule.check');
     return { ok: true, method };
   } catch (error) {
     if (error instanceof MethodError) return { ok: false, reason: error.reason, field: error.field };
