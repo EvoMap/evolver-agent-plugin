@@ -1,6 +1,6 @@
 import { appendFileSync } from 'node:fs';
 
-import { pointAnswerTo } from '../../point-answer.mjs';
+import { methodAnswerTo } from '../../method-answer.mjs';
 
 let prompt = '';
 process.stdin.setEncoding('utf8');
@@ -11,5 +11,5 @@ process.stdin.on('end', () => {
     process.stdout.write('Authentication required. Please use /login command to sign in to your account\n');
     return;
   }
-  process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: pointAnswerTo(prompt), usage: { input_tokens: 900, output_tokens: 120 } }));
+  process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: methodAnswerTo(prompt), usage: { input_tokens: 900, output_tokens: 120 } }));
 });

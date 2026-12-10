@@ -5,9 +5,9 @@ import { distillDue, distillSession } from '../../lib/app/distill-session.js';
 import { sessionEnded } from '../../lib/app/session-end.js';
 import { RATE_LIMIT_WAIT_MAX_MS } from '../../lib/app/distill-model.js';
 import { RETRY_BASE_MS } from '../../lib/distill/range.js';
-import { checkAtomicPoint } from '../fixtures/core-atomic-point.mjs';
+import { checkKeyMethod } from '../fixtures/core-key-method.mjs';
 import { memoryPorts } from './memory-ports.js';
-import { DRAFTED, firstPromptLineOf, fixTurn, pointAnswerTo, pointFor, screeningAnswer } from './work-turns.js';
+import { DRAFTED, fixTurn, methodAnswerTo, methodFor } from './work-turns.js';
 
 const PROJECT = { root: '/proj', head: 'f'.repeat(40), diff: '' };
 const SESSION_MODEL = 'model-x';
@@ -39,29 +39,27 @@ async function endedSession(model, { distillModels = null } = {}) {
   return made;
 }
 
-const portableFor = (prompt) => [{ ...pointFor(prompt), scope: 'portable', bound_identifiers: [], trigger: 'Tests fail with MaxRetriesPerRequestError while Redis reconnects' }];
-
-test('without distill models in Evolver\'s settings, the session\'s own route writes and screens the points', async () => {
-  const models = fakeModels({ [SESSION_MODEL]: screeningAnswer(portableFor) });
+test('without distill models in Evolver\'s settings, the session\'s own route writes the methods', async () => {
+  const models = fakeModels({ [SESSION_MODEL]: methodAnswerTo });
   const made = await endedSession(models.port);
   const [outcome] = await distillDue(made.ports);
   assert.equal(outcome.status, 'drafted');
   assert.deepEqual([...new Set(models.modelsCalled())], [SESSION_MODEL]);
 });
 
-test('the configured distill model writes the points and screens them, and the session\'s route is not asked', async () => {
-  const models = fakeModels({ 'distill-a': screeningAnswer(portableFor), [SESSION_MODEL]: () => assert.fail('the session route is only a fallback') });
+test('the configured distill model writes the methods, and the session\'s route is not asked', async () => {
+  const models = fakeModels({ 'distill-a': methodAnswerTo, [SESSION_MODEL]: () => assert.fail('the session route is only a fallback') });
   const made = await endedSession(models.port, { distillModels: { models: ['distill-a', 'distill-b'] } });
   const [outcome] = await distillDue(made.ports);
   assert.equal(outcome.status, 'drafted');
-  assert.equal(models.calls.length, 1 + 2 * 3, 'one extraction and three trigger-only samples, each judged');
+  assert.equal(models.calls.length, 1, 'one extraction, and no screen');
   assert.deepEqual([...new Set(models.modelsCalled())], ['distill-a']);
 });
 
 test('a 429 that names its wait is waited out on the same model, costing the range no try', async () => {
   const limitedOnce = (prompt, call) => {
     if (call === 1) throw new Error('API Error: 429 {"type":"rate_limit_error","message":"Too many requests"} retry-after: 7');
-    return screeningAnswer(portableFor)(prompt);
+    return methodAnswerTo(prompt);
   };
   const models = fakeModels({ 'distill-a': limitedOnce, 'distill-b': () => assert.fail('a rate limit with a short wait keeps its model') });
   const made = await endedSession(models.port, { distillModels: { models: ['distill-a', 'distill-b'] } });
@@ -90,20 +88,19 @@ test('a 429 with no usable wait leaves the range for later without counting a tr
   }
 });
 
-test('a model the account may not use is passed over for the next, which writes and screens the points', async () => {
+test('a model the account may not use is passed over for the next, which writes the methods', async () => {
   const models = fakeModels({
     'distill-a': () => { throw new Error('Error: 401 {"error":{"message":"Authentication Error, Invalid proxy server token passed"}}'); },
     'distill-b': () => { throw new Error('403 Forbidden: team not allowed to access model. This team can only access models=[\'small\']'); },
-    [SESSION_MODEL]: screeningAnswer(portableFor),
+    [SESSION_MODEL]: methodAnswerTo,
   });
   const made = await endedSession(models.port, { distillModels: { models: ['distill-a', 'distill-b'] } });
   const [outcome] = await distillDue(made.ports);
   assert.equal(outcome.status, 'drafted');
-  assert.deepEqual(models.modelsCalled().slice(0, 3), ['distill-a', 'distill-b', SESSION_MODEL]);
-  assert.deepEqual([...new Set(models.modelsCalled().slice(3))], [SESSION_MODEL], 'the screen stays on the model that answered');
+  assert.deepEqual(models.modelsCalled(), ['distill-a', 'distill-b', SESSION_MODEL]);
 });
 
-test('when no model may be used the range waits without a try, and distilling now hands the points to the agent', async () => {
+test('when no model may be used the range waits without a try, and distilling now hands the methods to the agent', async () => {
   const denied = () => { throw new Error('401 Unauthorized'); };
   const models = fakeModels({ 'distill-a': denied, [SESSION_MODEL]: denied });
   const made = await endedSession(models.port, { distillModels: { models: ['distill-a'] } });
@@ -121,12 +118,12 @@ test('when no model may be used the range waits without a try, and distilling no
 
 test('an answer no repair can use is asked for once more with its problem, and the rewrite is sent', async () => {
   const rows = [
-    ['broken JSON', () => '{"insights": [{"scope": "project_bound", "surface": "ioredis",', /because it holds no JSON object/],
-    ['no insights list', () => JSON.stringify({ points: [] }), /because its JSON object has no "insights" list/],
-    ['a required field unsaid', (prompt) => JSON.stringify({ insights: [{ ...pointFor(prompt), evidence: undefined }] }), /because insights\[0\] has no "evidence"/],
+    ['broken JSON', () => '{"methods": [{"gene": {"title": "Stop a Redis client",', /because it holds no JSON object/],
+    ['no methods list', () => JSON.stringify({ insights: [] }), /because its JSON object has no "methods" list/],
+    ['a required field unsaid', (prompt) => JSON.stringify({ methods: [{ ...methodFor(prompt), gene: { ...methodFor(prompt).gene, summary: undefined } }] }), /because methods\[0\] has no "gene.summary"/],
   ];
   for (const [name, firstAnswer, problem] of rows) {
-    const models = fakeModels({ [SESSION_MODEL]: (prompt, call) => (call === 1 ? firstAnswer(prompt) : pointAnswerTo(prompt)) });
+    const models = fakeModels({ [SESSION_MODEL]: (prompt, call) => (call === 1 ? firstAnswer(prompt) : methodAnswerTo(prompt)) });
     const made = await endedSession(models.port);
     const [outcome] = await distillDue(made.ports);
     assert.equal(outcome.status, 'drafted', name);
@@ -146,34 +143,31 @@ test('an answer still unusable after its rewrite fails the distillation as unpar
   assert.equal((await made.ports.outcomes.read()).at(-1).error, 'it holds no JSON object');
 });
 
-test('fields past the Proxy\'s limits are cut to them and the point passes its intake; an overlong quote is dropped, never cut', async () => {
-  const longQuote = 'x'.repeat(401);
-  const overlong = (prompt) => ({
-    ...pointFor(prompt),
-    scope: 'portable',
-    surface: 'ioredis client library used in the integration test suite under heavy connection churn and load',
-    trigger: 'Tests fail with MaxRetriesPerRequestError: Reached the max retries per request limit (which is 20) while the Redis connection drops and reconnects under heavy parallel load',
-    insight: 'The client gives up after a fixed number of retries per request. A dropped connection then fails the test. The reconnect never gets the chance to finish. Raising the limit hides the problem.',
-    action: ['Set `maxRetriesPerRequest: null` in the client options.', 'Run `npm test` again.', 'Close the client in teardown.', 'Repeat with `--runInBand`.'],
-    applies_when: 'A test suite shares one Redis client. The connection drops under load.',
-    evidence: [longQuote, firstPromptLineOf(prompt)],
-    bound_identifiers: undefined,
-    not_when: undefined,
-  });
-  const models = fakeModels({ [SESSION_MODEL]: screeningAnswer((prompt) => [overlong(prompt)]) });
+test('fields past the Proxy\'s limits are cut to them and the method passes its intake, its not-in-record mark kept', async () => {
+  const overlong = (prompt) => {
+    const method = methodFor(prompt);
+    return {
+      gene: {
+        ...method.gene,
+        title: 'Stop a Redis client from failing the integration tests whenever its connection drops under heavy load',
+        signals: [...method.gene.signals, 'A', 'B', 'C', 'D'],
+        strategy: [...method.gene.strategy, `(not in record) ${'Open the authenticated client and read its network panel. '.repeat(10)}`, 'E', 'F', 'G'],
+        avoid: ['a', 'b', 'c', 'd', 'e'],
+      },
+      capsule: method.capsule,
+    };
+  };
+  const models = fakeModels({ [SESSION_MODEL]: (prompt) => ({ methods: [overlong(prompt)] }) });
   const made = await endedSession(models.port);
   const [outcome] = await distillDue(made.ports);
   assert.equal(outcome.status, 'drafted');
   assert.equal(models.calls.filter(([, prompt]) => prompt.includes('YOUR PREVIOUS ANSWER')).length, 0, 'a repairable answer is not asked for again');
   const [{ body }] = distills(made.requests);
-  const checked = checkAtomicPoint(body.point, body.screen, body.record);
+  const checked = checkKeyMethod(body.method, body.record);
   assert.equal(checked.ok, true, JSON.stringify(checked));
-  assert.equal(body.point.trigger.length <= 160, true);
-  assert.equal(body.point.action.length, 3);
-  assert.deepEqual(body.point.evidence, ['fix the flaky redis retries'], 'the overlong quote went whole');
-  assert.equal(body.point.insight, 'The client gives up after a fixed number of retries per request. A dropped connection then fails the test. The reconnect never gets the chance to finish.');
-  assert.equal(body.point.applies_when, 'A test suite shares one Redis client.');
-  assert.deepEqual([body.point.bound_identifiers, typeof body.point.not_when], [[], 'string']);
+  const { gene } = body.method;
+  assert.deepEqual([gene.title.length <= 80, gene.signals.length, gene.strategy.length, gene.avoid.length], [true, 6, 6, 4]);
+  assert.ok(gene.strategy[3].startsWith('(not in record) Open') && gene.strategy[3].length <= 400, gene.strategy[3]);
 });
 
 test('a wrong distill.models entry is reported without calling a model, and a capturing runtime refuses any', async () => {

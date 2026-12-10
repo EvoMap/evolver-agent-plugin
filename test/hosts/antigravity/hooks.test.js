@@ -213,7 +213,7 @@ test('the work of a session whose Antigravity process is gone is distilled by ag
   install(home, '.gemini/config/plugins');
   mkdirSync(join(home, 'bin'), { recursive: true });
   copyFileSync(FAKE_AGY, join(home, 'bin', 'agy'));
-  copyFileSync(new URL('../../fixtures/point-answer.mjs', import.meta.url), join(home, 'point-answer.mjs'));
+  copyFileSync(new URL('../../fixtures/method-answer.mjs', import.meta.url), join(home, 'method-answer.mjs'));
   chmodSync(join(home, 'bin', 'agy'), 0o755);
   const dead = spawnSync(process.execPath, ['-e', '']).pid;
   mkdirSync(stateFile(home, ''), { recursive: true });
@@ -227,7 +227,7 @@ test('the work of a session whose Antigravity process is gone is distilled by ag
 
   const [body] = await waitFor(() => proxy.requests.filter((request) => request.path === '/conversation/distill').map((request) => request.body), 5_000);
   assert.deepEqual([body.platform, body.trigger, body.user_prompt, body.persist, body.publish], ['antigravity', 'session_end', 'add a retry to the uploader', true, false]);
-  assert.deepEqual([body.ir_version, body.point.surface, body.screen], ['atomic-point-v1', 'ioredis', null]);
+  assert.deepEqual([body.ir_version, body.method.gene.title, body.validation], ['key-method-v1', 'Stop a Redis client from failing tests when its connection drops', undefined]);
   assert.equal(body.distill_usage.inputTokens, 900);
   const [call] = readFileSync(join(home, 'fake-agy.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   assert.deepEqual(call.args, ['--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands', '--model', 'gemini-test']);

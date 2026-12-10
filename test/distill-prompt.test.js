@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { pointPromptOf } from '../lib/distill/point-prompt.js';
+import { methodPromptOf } from '../lib/distill/method-prompt.js';
 import { sessionRecordOf } from '../lib/distill/record.js';
-import { pointBodyOf, reusedAssetIdsOf } from '../lib/distill/request.js';
+import { methodBodyOf, reusedAssetIdsOf } from '../lib/distill/request.js';
 import { workTurnOf } from '../lib/distill/work-turn.js';
 
 const rangeOf = (records, source = 'observed') => ({
@@ -11,8 +11,8 @@ const rangeOf = (records, source = 'observed') => ({
   source,
 });
 
-const POINT = { scope: 'project_bound', surface: 'T' };
-const bodyOf = (range) => pointBodyOf({ platform: 'codex', sessionId: 's1', trigger: 'idle', session: sessionRecordOf(range), point: POINT, screen: null });
+const METHOD = { gene: { title: 'T' }, capsule: { check: null } };
+const bodyOf = (range) => methodBodyOf({ platform: 'codex', sessionId: 's1', trigger: 'idle', session: sessionRecordOf(range), method: METHOD });
 
 test('a check run with credentials on its command line goes in the trace and the record without them', () => {
   const checks = [
@@ -34,7 +34,7 @@ test('a check of unknown result is a plain command in the record and supplies no
   const body = bodyOf(rangeOf([{ checks: [{ command: 'npm run lint', exit: null, failed: null }, { command: 'npm test', exit: null, failed: false }] }], 'reported'));
   assert.deepEqual(body.record.filter(({ kind }) => kind === 'command' || kind === 'check'), [{ kind: 'command', text: 'npm run lint' }, { kind: 'check', text: 'npm test' }]);
   assert.deepEqual(body.execution.trace, [{ command: 'npm test', ok: true, source: 'reported' }]);
-  assert.match(pointPromptOf({ record: body.record }), /\nR4 check \(passed, no exit code\): npm test\n/);
+  assert.match(methodPromptOf({ record: body.record }), /\nR4 check \(passed, no exit code\): npm test\n/);
 });
 
 test('a check cut to the length limit, now or in a range kept under older rules, supplies no trace row', () => {
@@ -116,7 +116,7 @@ test('a turn of another session epoch reused nothing this session file booked', 
 
 test('a body carries reused_asset_ids only when there are some', () => {
   const session = sessionRecordOf(rangeOf([{ checks: [{ command: 'npm test', exit: 0, failed: false }] }]));
-  const body = (reusedAssetIds) => pointBodyOf({ platform: 'codex', sessionId: 's1', trigger: 'idle', session, point: POINT, screen: null, reusedAssetIds });
+  const body = (reusedAssetIds) => methodBodyOf({ platform: 'codex', sessionId: 's1', trigger: 'idle', session, method: METHOD, reusedAssetIds });
   assert.deepEqual(body([assetId(1)]).reused_asset_ids, [assetId(1)]);
   assert.equal('reused_asset_ids' in body([]), false);
   assert.equal('reused_asset_ids' in body(undefined), false);

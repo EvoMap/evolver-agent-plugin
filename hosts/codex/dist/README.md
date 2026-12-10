@@ -112,9 +112,9 @@ node ~/.codex/plugins/cache/evomap/evolver-plugin/<version>/bin/command.mjs code
 Once the session's work holds three work turns or a fixed error, and its last check passed (10 minutes after the fix,
 30 minutes after the session went quiet, or when it ends), a detached process runs Codex itself headless on the session's model —
 `codex exec --ephemeral --json --sandbox read-only --disable hooks --disable plugins --disable shell_tool …`
-in an empty folder, with the prompt on stdin — to write up to three `atomic-point-v1` points from the numbered record
+in an empty folder, with the prompt on stdin — to write up to two `key-method-v1` methods from the numbered record
 of that work (prompts, commands, checks with their output, edits, answers, corrections and the diff; keys and
-tokens stripped), screens each portable point against three answers given its trigger alone, and sends each to the Proxy's `POST /conversation/distill`. Unless the Proxy verifies it, the answer is a draft, kept until you publish or discard
+tokens stripped), and sends each to the Proxy's `POST /conversation/distill`. Unless the Proxy verifies it, the answer is a draft, kept until you publish or discard
 it with `evolver-drafts`.
 
 It runs on your own `config.toml`, so on the model provider your session used. The MCP servers in that config would

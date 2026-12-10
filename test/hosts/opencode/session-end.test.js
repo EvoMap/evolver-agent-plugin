@@ -5,7 +5,7 @@ import { fileStoresOf } from '../../../lib/runtime/store/file-stores.js';
 import {
   ASSET, PROMPT, callsNamed, deadPid, fakeClient, fixTurn, host, loadServer, reportsOf, requestsTo, startProxy, until,
 } from './host.js';
-import { pointAnswerTo } from '../../app/work-turns.js';
+import { methodAnswerTo } from '../../app/work-turns.js';
 
 async function harness(t, { answer, assets } = {}) {
   const proxy = await startProxy(t, { assets });
@@ -38,7 +38,7 @@ test('a fixed error is distilled once its session is deleted, in a tool-less hel
   assert.equal(typeof callsNamed(client, 'update')[0].options.body.time.archived, 'number');
   const [prompt] = callsNamed(client, 'prompt');
   assert.deepEqual(prompt.options.body.model, { providerID: 'anthropic', modelID: 'claude-sonnet' });
-  assert.match(prompt.options.body.parts[0].text, /^You extract transferable engineering knowledge [\s\S]*\nR3 check \(exit 1\): npm test\n/);
+  assert.match(prompt.options.body.parts[0].text, /^You distill the KEY METHOD that solved a real problem [\s\S]*\nR3 check \(exit 1\): npm test\n/);
   await until(() => callsNamed(client, 'delete').length === 1, 'the helper session to go');
 
   const [{ body }] = distills(proxy);
@@ -86,7 +86,7 @@ test('a distillation the model failed keeps the session\'s work, and a session s
 
   assert.ok(kept.retryAt > Date.now(), 'the next try waits');
   await stores.candidates.update((pending) => ({ ...pending, ses_f: { ...pending.ses_f, retryAt: 0 } }));
-  client.answer = pointAnswerTo;
+  client.answer = methodAnswerTo;
   await oc.prompt('ses_next', 'what does this repo do?');
   await until(() => distills(proxy).length === 1, 'the retry');
   await until(async () => (await stores.candidates.read()).ses_f === undefined, 'the candidate to settle');

@@ -9,11 +9,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { ASSET, PROMPT, recalledFor } from '../../app/memory-ports.js';
-import { POINT_ANSWER, pointAnswerTo } from '../../app/work-turns.js';
+import { METHOD_ANSWER, methodAnswerTo } from '../../app/work-turns.js';
 
 export { ASSET, PROMPT };
 
-export const GENE = POINT_ANSWER;
+export const GENE = METHOD_ANSWER;
 
 const DRAFTED = { ok: true, distill_id: 'distill_1', quality: { ok: true, score: 0.9 }, gene: { asset_id: 'sha256:gene' }, capsule: { asset_id: 'sha256:capsule', summary: 'Retry Redis deterministically.' } };
 
@@ -72,7 +72,7 @@ export const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid;
  * The v1 SDK client: `sessions` is what `session.get` knows, `answer` what the helper session's model writes (a text, or
  * one made from the prompt).
  */
-export function fakeClient({ sessions = {}, answer = pointAnswerTo } = {}) {
+export function fakeClient({ sessions = {}, answer = methodAnswerTo } = {}) {
   const calls = [];
   const record = (name) => async (options) => {
     calls.push({ name, options });

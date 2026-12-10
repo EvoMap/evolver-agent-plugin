@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { methodsAnswerOf, sendableOf } from '../lib/distill/method.js';
+
+const RECORD = [
+  { kind: 'prompt', text: 'fix the flaky redis retries' },
+  { kind: 'check', text: 'npm test -- --grep redis', exit: 1 },
+  { kind: 'output', text: 'MaxRetriesPerRequestError: Reached the max ↵ retries per request limit' },
+];
+const RAN = { cmd: 'npm test -- --grep redis', ref: 'R2' };
+const GENE = {
+  title: 'Stop a Redis client from failing tests when its connection drops',
+  signals: ['MaxRetriesPerRequestError in test output', 'Tests fail only under load', 'Connection resets during the suite'],
+  summary: 'The client gives up after a fixed retry count per request, so a dropped connection fails the test.',
+  strategy: ['Rerun the suite and read the first client error.', 'Compare the retry options with that error.', '(not in record) Lift the per-request retry limit and rerun.'],
+  validation: 'Rerun the suite under load and confirm no retry error.',
+  avoid: ['Raising the test timeout.'],
+};
+const CAPSULE = { case: 'The client dropped its connection under load.', commands: [RAN], check: RAN, refs: ['R2', 'R3'] };
+const METHOD = { gene: GENE, capsule: CAPSULE };
+
+test('a method the Proxy would refuse is named by its field; a command or check that never ran is dropped, not the method', () => {
+  const rows = [
+    ['a sound method', {}, {}, { method: METHOD }],
+    ['two signals', { signals: GENE.signals.slice(0, 2) }, {}, { field: 'method.gene.signals' }],
+    ['a summary too short', { summary: 'Retry more.' }, {}, { field: 'method.gene.summary' }],
+    ['two steps', { strategy: GENE.strategy.slice(0, 2) }, {}, { field: 'method.gene.strategy' }],
+    ['no case', {}, { case: ' ' }, { field: 'method.capsule.case' }],
+    ['a command no record line holds', {}, { commands: [{ cmd: 'redis-cli FLUSHALL --async', ref: 'R9' }, RAN] }, { method: METHOD }],
+    ['a command spliced across two lines', {}, { commands: [{ cmd: 'flaky redis retries npm test', ref: 'R1' }, RAN] }, { method: METHOD }],
+    ['a check that never ran', {}, { check: { cmd: 'npm run test:redis', ref: 'R4' } }, { method: { gene: GENE, capsule: { ...CAPSULE, check: null } } }],
+  ];
+  for (const [name, gene, capsule, expected] of rows) {
+    const sendable = sendableOf({ gene: { ...GENE, ...gene }, capsule: { ...CAPSULE, ...capsule } }, RECORD);
+    if (expected.field) assert.deepEqual(sendable, { status: 'rejected', reason: 'ir_invalid', field: expected.field }, name);
+    else assert.deepEqual(sendable, { status: 'sendable', method: expected.method }, name);
+  }
+});
+
+const LONG_TITLE = `Stop a Redis client ${'from failing tests when its connection drops '.repeat(3)}`.trim();
+
+test('an answer is cut to the Proxy\'s limits where it can be, the not-in-record mark kept, and what no cut fixes is named for the rewrite', () => {
+  const methodIn = (gene = {}, capsule = {}, extra = []) => JSON.stringify({ methods: [{ gene: { ...GENE, ...gene }, capsule: { ...CAPSULE, ...capsule } }, ...extra] });
+  const longStep = `(not in record) ${'open the authenticated client and read its network panel '.repeat(10)}`;
+  const rows = [
+    ['a sound method is left as it is', methodIn(), { method: METHOD }],
+    ['a long title is cut at a word', methodIn({ title: LONG_TITLE }), { title: (text) => text.length <= 80 && text.endsWith('…') && LONG_TITLE.startsWith(`${text.slice(0, -1)} `) }],
+    ['a long step keeps its mark', methodIn({ strategy: [...GENE.strategy, longStep] }), { strategy: (steps) => steps.length === 4 && steps[3].length <= 400 && steps[3].startsWith('(not in record) open') }],
+    ['a seventh step and a fifth avoid go', methodIn({ strategy: Array(7).fill('Step.'), avoid: Array(5).fill('No.') }), { strategy: Array(6).fill('Step.'), avoid: Array(4).fill('No.') }],
+    ['the optional parts get their empty default', methodIn({ avoid: undefined }, { commands: undefined, check: undefined, refs: undefined }), { avoid: [], commands: [], check: null, refs: [] }],
+    ['a third method goes', methodIn({}, {}, [METHOD, METHOD]), { count: 2 }],
+    ['text that is no JSON', 'Nothing worth sharing here.', { problem: 'it holds no JSON object' }],
+    ['JSON with no methods list', '{"insights": []}', { problem: 'its JSON object has no "methods" list' }],
+    ['a method with no strategy or case', methodIn({ strategy: [] }, { case: '' }), { problem: 'methods[0] has no "gene.strategy", "capsule.case"' }],
+    ['a method with no capsule', JSON.stringify({ methods: [{ gene: GENE }] }), { problem: 'methods[0] has no "capsule"' }],
+  ];
+  for (const [name, reply, expected] of rows) {
+    const { methods, problem } = methodsAnswerOf(reply);
+    if (expected.problem) { assert.equal(problem, expected.problem, name); continue; }
+    assert.equal(problem, undefined, name);
+    if (expected.count) { assert.equal(methods.length, expected.count, name); continue; }
+    const [method] = methods;
+    if (expected.method) { assert.deepEqual(method, expected.method, name); continue; }
+    const fields = { ...method.gene, ...method.capsule };
+    for (const [field, wanted] of Object.entries(expected)) {
+      if (typeof wanted === 'function') assert.ok(wanted(fields[field]), `${name}: ${JSON.stringify(fields[field])}`);
+      else assert.deepEqual(fields[field], wanted, name);
+    }
+  }
+});
