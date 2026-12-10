@@ -30,12 +30,14 @@ function list(value, field, min, item) {
   return items.map((raw, index) => item(raw, `${field}[${index}]`));
 }
 
-const comparableText = (value) => value.replace(/[\s↵`"'“”‘’*]/gu, '').toLowerCase();
+const comparableText = (value) => ` ${value.replace(/[`"'“”‘’*]/gu, '').replace(/[\s↵]+/gu, ' ').trim().toLowerCase()} `;
 
 const ranInRecord = (cmd, record) => {
   const wanted = comparableText(cmd);
-  return wanted.length > 0 && record.some((line) => comparableText(line.text).includes(wanted));
+  return wanted.trim().length > 0 && record.some((line) => comparableText(line.text).includes(wanted));
 };
+
+const isPastRecord = (value, record) => Number(value.slice(1)) < 1 || Number(value.slice(1)) > record.length;
 
 const ref = (value, field) => {
   if (typeof value !== 'string' || !RECORD_REF.test(value)) throw new MethodError('ir_invalid', field);
@@ -76,6 +78,11 @@ const strategyLinesOf = (gene) => [...gene.strategy, ...gene.avoid.map((move) =>
 export function checkKeyMethod(raw, record) {
   try {
     const method = parse(raw);
+    const { commands, check, refs } = method.capsule;
+    [...commands.map((command, index) => [command.ref, `method.capsule.commands[${index}].ref`]),
+      ...(check ? [[check.ref, 'method.capsule.check.ref']] : []),
+      ...refs.map((value, index) => [value, `method.capsule.refs[${index}]`])]
+      .forEach(([value, field]) => { if (isPastRecord(value, record)) throw new MethodError('ir_invalid', field); });
     if (injectedChars(strategyLinesOf(method.gene)) > RECALL_STRATEGY_BUDGET_CHARS) throw new MethodError('ir_invalid', 'method.gene.strategy');
     method.capsule.commands.forEach(({ cmd }, index) => {
       if (!ranInRecord(cmd, record)) throw new MethodError('evidence_not_verbatim', `method.capsule.commands[${index}]`);
