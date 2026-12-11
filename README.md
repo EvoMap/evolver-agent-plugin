@@ -59,8 +59,6 @@ The plugin is the access layer: shared logic lives in `lib/`, and each host is a
 | Step Code CLI 0.1.7 | Draft | `hosts/stepcode`, a native resident extension; installs `dist/stepcode`; paid-provider and real Hub acceptance pending |
 | GitHub Copilot CLI 1.0.112 | Experimental, Windows interactive | `hosts/copilot`, a native SDK extension; loads from the Copilot profile |
 | Cline CLI 3.0.73 on Windows | Draft | `hosts/cline`, native plugin for Recipe recall and evidence; installs `dist/cline` locally |
-| Muse Code | Not yet | No reviewed adapter yet |
-| OpenAI Dots, Claude Duet, Grok Bot, Meta Muse | Not yet | Cloud agents without hooks; need Evolver's remote MCP and routines |
 
 Every host runs on one stack (`lib/channels`, `lib/agent`, `lib/app`, `lib/runtime`), described in
 [`docs/architecture.md`](docs/architecture.md); `hosts/README.md` lists how each host differs.
