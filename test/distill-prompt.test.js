@@ -162,6 +162,13 @@ test('the model writes a method in the language the person asked in, keeping err
 test('the model skips a problem only this repository\'s own rules create, and cites only a check that proves the method', () => {
   const prompt = methodPromptOf({ record: [] });
   assert.match(prompt, /3\. NOT HOMEGROWN: the problem would also arise in a stranger's codebase\./);
-  assert.match(prompt, /"check": the command that actually ran and passed AND proves this fix[\s\S]*A command that merely passed \(the whole suite, lint, a build, a check of other work\) is not this method's check; use null/);
+  assert.match(prompt, /"check": the last command that actually ran and passed after the change AND exercises the code the method changed[\s\S]*otherwise the test run of the package or module holding the changed files\. Lint, formatting, type-checking, a build, or a check of other work is not this method's check; use null/);
 });
 
+
+test('a method body names the model the session ran on, and leaves the field out when none is known', () => {
+  const session = sessionRecordOf(rangeOf([{ checks: [] }]));
+  const body = (model) => methodBodyOf({ platform: 'codex', model, sessionId: 's1', trigger: 'idle', session, method: METHOD });
+  assert.equal(body('claude-opus-5-5').model, 'claude-opus-5-5');
+  assert.equal('model' in body(null), false);
+});

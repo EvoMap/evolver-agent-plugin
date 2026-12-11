@@ -343,8 +343,9 @@ test('the gate decides without a model call whether a session\'s work is distill
     assert.deepEqual((await endedAndDistilled(made)).map(({ status }) => status), statuses, name);
     assert.equal(calls, modelCalls, name);
     const traces = distills(made.requests).map(({ body }) => body.execution.trace.length > 0);
+    if (name.includes('no check') || name.includes('cut')) assert.deepEqual(traces, traces.map(() => false), `${name}: no known check, no trace`);
+    if (name.includes('then unchecked edits')) assert.deepEqual(traces, [true], `${name}: experience keeps the checks it ran`);
     if (name.includes('no check') || name.includes('unchecked') || name.includes('cut')) {
-      assert.deepEqual(traces, traces.map(() => false), `${name}: experience goes without a trace`);
       assert.ok(distills(made.requests).every(({ body }) => body.publish === false), `${name}: experience is never published`);
     }
   }
