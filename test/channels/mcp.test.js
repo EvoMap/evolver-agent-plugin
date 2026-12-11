@@ -8,7 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 import { PROMPT } from '../app/memory-ports.js';
-import { DRAFTED, POINT_ANSWER, POINT_TITLE } from '../app/work-turns.js';
+import { DRAFTED, METHOD_ANSWER, METHOD_TITLE } from '../app/work-turns.js';
 import { installFakeEvolver } from '../helpers/fake-evolver.js';
 import { closeProxyWhenSettled, fakeProxy } from '../helpers/fake-proxy.js';
 
@@ -48,18 +48,18 @@ test('a recalled turn that fixed an error is reported under its turn_id, agent-r
   const reported = textOf(await call(client, 'evolver_report', { turn_id: turnId, outcome: 'success', summary: 'Fixed the retries.', checks, files: ['lib/redis.js'] }));
   const writtenFor = /written_for "(v2-[A-Za-z0-9_-]{43})"/.exec(reported)?.[1];
   assert.ok(writtenFor);
-  assert.match(textOf(await call(client, 'evolver_distill', { written_for: 'wrong-reference', gene: JSON.parse(POINT_ANSWER) })), /changed after this answer was asked for/);
-  const legacy = await call(client, 'evolver_distill', { written_for: 123, gene: JSON.parse(POINT_ANSWER) });
+  assert.match(textOf(await call(client, 'evolver_distill', { written_for: 'wrong-reference', gene: JSON.parse(METHOD_ANSWER) })), /changed after this answer was asked for/);
+  const legacy = await call(client, 'evolver_distill', { written_for: 123, gene: JSON.parse(METHOD_ANSWER) });
   assert.equal(legacy.isError, true);
   assert.match(textOf(legacy), /written_for/);
-  assert.ok(textOf(await call(client, 'evolver_distill', { written_for: writtenFor, gene: JSON.parse(POINT_ANSWER) })).includes(`Distilled "${POINT_TITLE}" into a draft`));
-  assert.ok(textOf(await call(client, 'evolver_drafts')).includes(POINT_TITLE));
+  assert.ok(textOf(await call(client, 'evolver_distill', { written_for: writtenFor, gene: JSON.parse(METHOD_ANSWER) })).includes(`Distilled "${METHOD_TITLE}" into a draft`));
+  assert.ok(textOf(await call(client, 'evolver_drafts')).includes(METHOD_TITLE));
   for (const args of ['publish 1', 'discard 1']) {
     const refused = await call(client, 'evolver_drafts', { args });
     assert.equal(refused.isError, true);
     assert.match(textOf(refused), /Draft changes require a direct command/);
   }
-  assert.ok(textOf(await call(client, 'evolver_drafts')).includes(POINT_TITLE));
+  assert.ok(textOf(await call(client, 'evolver_drafts')).includes(METHOD_TITLE));
   assert.ok(!proxy.requests.some(({ path }) => path.startsWith('/asset/submit')));
   const delivered = () => proxy.requests.find((request) => request.path === '/asset/reuse-result')?.body;
   for (let tries = 0; tries < 50 && !delivered(); tries += 1) await new Promise((resolve) => setTimeout(resolve, 50));

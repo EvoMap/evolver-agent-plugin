@@ -74,7 +74,7 @@ export async function fakeProxy({ assets = [ASSET], recipes = [], stepAssets = [
     mkdirSync(join(home, '.evolver'));
     mkdirSync(registry);
     writeFileSync(open, '');
-    writeFileSync(join(home, '.evolver', 'settings.json'), JSON.stringify({ proxy: { url, version: '2.0.50' } }));
+    writeFileSync(join(home, '.evolver', 'settings.json'), JSON.stringify({ proxy: { url, version: '2.0.62' } }));
   } catch (error) {
     stop();
     rmSync(home, { recursive: true, force: true });

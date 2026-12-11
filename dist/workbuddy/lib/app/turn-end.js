@@ -149,6 +149,10 @@ async function checkedTreeSnapshot(project, record, projectDir, base) {
   return projectDir ? snapshotIfReadable(project, projectDir, base) : null;
 }
 
+// The work a range starts with often answers an earlier request ("go on", "yes"): the session's first request and
+// the typed turns just before it say what the work was for.
+const leadOf = ({ task, prompt, recentTurns }) => ({ task: task && task !== prompt ? task : '', recent: recentTurns ?? [] });
+
 // A range captured on one account must never be sent to a later turn's model route.
 function canJoinRange(range, model) {
   // Work without a binding can accumulate evidence but cannot join a bound range or reach a model.
@@ -198,7 +202,7 @@ async function rememberWorkTurn({ candidates, owner, clock, project, sessions, m
   const base = planned ?? (snapshot?.head ? { root: snapshot.root, head: snapshot.head } : null);
   // A detached observer's parent is a hook process, while the open turn carries the native owner.
   const pid = (confirmTurnCompletion ? opened.pid : null) ?? owner.current();
-  const context = { base, project: snapshot, projectDir: projectDir ?? null, model, sessionEpoch: opened.sessionEpoch, pid, source, now: clock.now() };
+  const context = { base, project: snapshot, projectDir: projectDir ?? null, model, sessionEpoch: opened.sessionEpoch, pid, source, lead: leadOf(opened), now: clock.now() };
   return Boolean(await updateCandidateForTurn({ candidates, sessions }, sessionId, opened, (latest) => {
     const current = rangeOf(latest, sessionId);
     const sameEpoch = rangeInEpoch(latest, sessionId, opened.sessionEpoch);

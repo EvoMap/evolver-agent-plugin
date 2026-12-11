@@ -40,7 +40,7 @@ const rangesOf = (pending) => Object.entries(pending ?? {}).map(([sessionId, ent
 
 const lastActiveAt = (range) => Number(range.activeAt ?? range.changedAt ?? range.at);
 
-// `changedAt` names the turns as points were asked for (an agent's `writtenFor`), so two changes never share it.
+// `changedAt` names the turns as methods were asked for (an agent's `writtenFor`), so two changes never share it.
 const changedAtAfter = (range, now) => Math.max(now, Number(range.changedAt ?? 0) + 1);
 
 function timedTriggerOf(range, now) {
@@ -87,11 +87,11 @@ const isOlderEpoch = (epoch, range) => Number.isFinite(epoch) && Number.isFinite
  * session epoch (its state started over, so its turn numbers did) starts a range of its own; its model route replaces
  * a blocked one. A late turn of an older epoch changes nothing.
  */
-export function withWorkTurn(pending, sessionId, workTurn, { now, ...context }) {
+export function withWorkTurn(pending, sessionId, workTurn, { now, lead, ...context }) {
   const range = rangeOf(pending, sessionId);
   if (isOlderEpoch(context.sessionEpoch, range)) return undefined;
   if (!range || range.sessionEpoch !== context.sessionEpoch) {
-    return { ...pending, [sessionId]: { turns: [workTurn], ...context, at: now, changedAt: now, activeAt: now, attempts: 0 } };
+    return { ...pending, [sessionId]: { turns: [workTurn], ...context, ...(lead && { lead }), at: now, changedAt: now, activeAt: now, attempts: 0 } };
   }
   const turns = joinedTurns(range.turns, workTurn);
   // A turn judged again after a later one joined carries an older route, snapshot and owner: only its own turn changes.

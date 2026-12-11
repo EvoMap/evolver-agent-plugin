@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import grok from '../../../hosts/grok/profile.js';
 import { modelRunnerOf } from '../../../lib/runtime/model-executor.js';
+import { METHOD_TITLE } from '../../fixtures/method-answer.mjs';
 
 const posix = { skip: process.platform === 'win32' && 'the fake grok is a shell script' };
 const fixture = (name) => readFileSync(new URL(`../../fixtures/grok/${name}`, import.meta.url), 'utf8');
@@ -53,7 +54,7 @@ test('the runner finds grok and runs it headless in an empty folder, the prompt 
     const log = join(scratch, 'calls.jsonl');
     const env = { ...process.env, PATH: [FAKE_GROK, dirname(process.execPath), process.env.PATH].join(delimiter), FAKE_GROK_NODE: process.execPath, FAKE_GROK_LOG: log };
     const reply = await modelRunnerOf(grok.model, env).complete({ model: null }, '## Task\nadd a retry', AbortSignal.timeout(10_000));
-    assert.equal(JSON.parse(reply.answer).insights[0].surface, 'ioredis');
+    assert.equal(JSON.parse(reply.answer).methods[0].gene.title, METHOD_TITLE);
     const [call] = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
     assert.equal(call.prompt, '## Task\nadd a retry');
     assert.equal(call.headless, '1', 'the plugin\'s own hooks stay quiet inside the run');

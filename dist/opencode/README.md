@@ -42,7 +42,7 @@ bash tool's exit code. Every strategy injected into a turn is reported then; a t
 or ran three commands joins the session's work. Once that work holds three work turns or a fixed error and its last
 check passed (10 minutes after the fix, 30 minutes after the session went quiet, when the session is deleted, or at
 the next session start after OpenCode exits), one prompt to the session's own model in a tool-less, archived helper
-session writes up to three points, and a portable one is screened the same way before it is sent.
+session writes a key method per solved problem, each sent on its own.
 State lives in `~/.evolver/state/opencode-*`.
 
 ## Upgrading from `evolver-opencode-plugin`

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 
 import { createPluginChannel } from '../../../lib/channels/plugin/adapter.js';
-import { isDistillPrompt } from '../../../lib/distill/point-prompt.js';
+import { isDistillPrompt } from '../../../lib/distill/method-prompt.js';
 import { withoutSecrets } from '../../../lib/redact.js';
 import { isVerificationCommand } from '../../../lib/verification.js';
 import profile from '../profile.js';

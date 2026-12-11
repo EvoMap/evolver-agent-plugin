@@ -5,6 +5,7 @@ import { checkCommandOf, checkOutcomeOf, verdictOf } from '../checks.js';
 import { checkSourceOf } from '../reuse.js';
 import { modelDiffLinesOf } from './model-diff.js';
 import { DIFF_OMITTED, diffFieldsOf } from './project-diff.js';
+import { withoutSecrets } from '../redact.js';
 import { redactedAgain } from './work-turn.js';
 
 // A session's work turns as numbered record lines (`R<n>` is line n), the one text the model reads and the Proxy
@@ -12,9 +13,11 @@ import { redactedAgain } from './work-turn.js';
 // it is sent by.
 
 export const PROXY_BODY_MAX_BYTES = 256 * 1024;
-// Kept free for the point, its screen and the request's other fields, so the record is fitted once, before the model reads it.
+// Kept free for the method and the request's other fields, so the record is fitted once, before the model reads it.
 const RESERVED_BYTES = 32 * 1024;
 const TEXT_LINE_MAX_CHARS = 400;
+const LEAD_PROMPT_MAX_CHARS = 2_000;
+const LEAD_ANSWER_MAX_CHARS = 1_000;
 const COMMAND_LINE_MAX_CHARS = 1_000;
 
 const bytesOf = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
@@ -42,9 +45,14 @@ function checkLinesOf(step) {
   return [check, ...textLines('output', step.output)];
 }
 
+function commandLinesOf(step) {
+  if (!step.failed) return [{ kind: 'command', text: oneLine(step.command) }];
+  return [{ kind: 'command', text: oneLine(step.command), failed: true }, ...textLines('output', step.output)];
+}
+
 function stepLinesOf(step, root) {
   if (step.kind === 'edit') return [{ kind: 'edit', text: relativePathOf(step.path, root) }];
-  if (step.kind === 'command') return [{ kind: 'command', text: oneLine(step.command) }];
+  if (step.kind === 'command') return commandLinesOf(step);
   return checkLinesOf(step);
 }
 
@@ -59,6 +67,20 @@ function turnLinesOf(turn, root) {
     ...textLines('answer', turn.answer),
     ...textLines('correction', turn.correction),
   ];
+}
+
+const leadText = (text, max) => withoutSecrets(String(text ?? '')).slice(0, max);
+
+// What the person asked for before the range's work began, so work that answers "go on" or "yes" still reads as
+// the task it serves. Context only: the lines name no work of the range.
+function leadLinesOf(lead) {
+  const task = lead?.task ? [{ kind: 'turn', text: 'Session request (context)' }, ...textLines('prompt', leadText(lead.task, LEAD_PROMPT_MAX_CHARS))] : [];
+  const recent = (lead?.recent ?? []).flatMap(({ prompt, answer }) => [
+    { kind: 'turn', text: 'Earlier turn (context)' },
+    ...textLines('prompt', leadText(prompt, LEAD_PROMPT_MAX_CHARS)),
+    ...textLines('answer', leadText(answer, LEAD_ANSWER_MAX_CHARS)),
+  ]);
+  return [...task, ...recent];
 }
 
 function diffLinesOf(project) {
@@ -99,21 +121,25 @@ function fitted(range, root) {
   let turns = range.turns;
   let project = recheckedProject(range.project);
   let withDiff = true;
+  let withLead = true;
   const diffLines = diffLinesOf(project);
-  const recordOf = () => [...turns.flatMap((turn) => turnLinesOf(turn, root)), ...(withDiff ? diffLines : [])];
+  const leadLines = leadLinesOf(range.lead);
+  const recordOf = () => [...(withLead ? leadLines : []), ...turns.flatMap((turn) => turnLinesOf(turn, root)), ...(withDiff ? diffLines : [])];
   const fits = () => bytesOf({ record: recordOf(), project, ...fieldsOf(turns, range.source) }) <= PROXY_BODY_MAX_BYTES - RESERVED_BYTES;
   if (!fits() && typeof project?.diff === 'string') project = { diff_omitted: DIFF_OMITTED.TOO_LARGE };
   if (!fits()) withDiff = false;
+  if (!fits()) withLead = false;
   while (!fits() && turns.length > 1) turns = turns.slice(1);
   while (!fits() && turns[0]?.steps.length > 0) turns = [{ ...turns[0], steps: turns[0].steps.slice(1) }];
   return { turns, project, record: recordOf() };
 }
 
 /**
- * What one distillation of `range` reads and sends: the record lines, the project snapshot (its diff left out as
+ * What one distillation of `range` reads and sends: the record lines, led by what the person asked for before the
+ * range began (its `lead`), the project snapshot (its diff left out as
  * too_large when the body would not fit), the first prompt and last answer, the trace of every check and the project
  * directory. Fitted to the Proxy's body limit before any model reads it, so the lines it cites are the lines sent:
- * the diff first, then the diff lines, then the oldest turns, then the last turn's oldest steps give way.
+ * the diff first, then the diff lines, then the lead, then the oldest turns, then the last turn's oldest steps give way.
  */
 export function sessionRecordOf(range) {
   const root = range.project?.root ?? range.base?.root ?? null;

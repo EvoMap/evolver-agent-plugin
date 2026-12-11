@@ -37,6 +37,13 @@ export function checkStepOf(check, output) {
   return { kind: 'check', ...check, ...(tail && { output: tail }) };
 }
 
+// A command that failed keeps the end of what it printed: the error is often the turn's turning point.
+function commandStepOf(note) {
+  const failed = note.kind === 'shell' && !note.running && (note.failed === true || (Number.isInteger(note.exit) && note.exit !== 0));
+  const tail = failed && note.output ? outputTailOf(note.output) : '';
+  return { kind: 'command', command: note.command, ...(failed && { failed: true }), ...(tail && { output: tail }) };
+}
+
 /**
  * What a turn did, from the tool notes a host adapter wrote as each call finished:
  *   { kind: 'shell', command, exit?: number | null, failed?: true, output?: string, running?: true, callId?, label? }
@@ -64,7 +71,7 @@ export function turnRecordOf(notes, { pairShellCalls = false } = {}) {
     const isCheck = note.kind === 'shell' && isVerificationCommand(note.command);
     if (typeof note.command === 'string' && note.command && !isCompletion) {
       record.commands.push(note.command);
-      if (!isCheck) record.steps.push({ kind: 'command', command: note.command });
+      if (!isCheck) record.steps.push(commandStepOf(note));
     }
     record.paths.push(...(note.paths ?? []).filter((file) => typeof file === 'string' && file));
     if (note.kind === 'edit') noteEdit(record, note);

@@ -3,14 +3,14 @@
 import { promptSubmitted } from '../../lib/app/prompt.js';
 import { toolFinished } from '../../lib/app/tool-result.js';
 import { turnEnded } from '../../lib/app/turn-end.js';
-import { POINT, POINT_ANSWER, POINT_TITLE, firstPromptLineOf, pointAnswerTo, pointFor } from '../fixtures/point-answer.mjs';
+import { METHOD, METHOD_ANSWER, METHOD_TITLE, firstPromptLineOf, methodAnswerTo, methodFor } from '../fixtures/method-answer.mjs';
 
-export { POINT, POINT_ANSWER, POINT_TITLE, firstPromptLineOf, pointAnswerTo, pointFor };
+export { METHOD, METHOD_ANSWER, METHOD_TITLE, firstPromptLineOf, methodAnswerTo, methodFor };
 
 export const DRAFTED = {
   ok: true, status: 'draft', publishable: false, distill_id: 'd'.repeat(16), quality: { ok: true }, signals: ['redis'],
-  gene: { type: 'Gene', asset_id: 'sha256:' + 'g'.repeat(64), summary: POINT.insight },
-  capsule: { type: 'Capsule', asset_id: 'sha256:' + 'c'.repeat(64), summary: POINT.insight },
+  gene: { type: 'Gene', asset_id: 'sha256:' + 'g'.repeat(64), summary: METHOD.gene.summary },
+  capsule: { type: 'Capsule', asset_id: 'sha256:' + 'c'.repeat(64), summary: METHOD.gene.summary },
 };
 
 export const FAILED_OUTPUT = 'ℹ tests 3\nℹ pass 2\nℹ fail 1\nMaxRetriesPerRequestError: Reached the max retries per request limit';
@@ -22,24 +22,17 @@ const answerTextOf = (answer, prompt) => {
 
 /**
  * A headless model that answers every prompt with `answer`: a text, a value as JSON, or `(prompt) => either`. By
- * default it writes the project-bound point of the fixtures, quoting the record it was given.
+ * default it writes the method of the fixtures, citing the record it was given.
  */
-export const modelAnswering = (answer = pointAnswerTo, onCall = () => {}) => ({
+export const modelAnswering = (answer = methodAnswerTo, onCall = () => {}) => ({
   complete: async (model, prompt) => {
     await onCall(prompt);
     return { answer: answerTextOf(answer, prompt), usage: { inputTokens: 10, outputTokens: 5 } };
   },
 });
 
-/**
- * An answer for `modelAnswering` that writes `points(prompt)` for a distillation prompt and screens each portable
- * one: a trigger-only answer, judged covered for a point whose trigger `isCovered` names.
- */
-export const screeningAnswer = (points, isCovered = () => false) => (prompt) => {
-  if (prompt.startsWith('You are a senior engineer.')) return 'Check the client options and retry.';
-  if (prompt.includes('TRIGGER-ONLY ANSWER:')) return { covered: isCovered(prompt) };
-  return { insights: points(prompt) };
-};
+/** An answer for `modelAnswering` that writes `methods(prompt)` for a distillation prompt. */
+export const methodsAnswer = (methods) => (prompt) => ({ methods: methods(prompt) });
 
 const STEP_NOTES = {
   edit: (path) => ({ kind: 'edit', paths: [path] }),

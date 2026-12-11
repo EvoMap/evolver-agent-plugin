@@ -36,7 +36,10 @@ export const isCutCommand = (command) => withoutSecrets(String(command ?? '')).l
 // command anyone can rerun or read safely (a heredoc loses its quote), so it is neither evidence nor a trace row.
 function redactedStep(step) {
   if (step.kind === 'edit') return { kind: 'edit', path: withoutSecrets(step.path) };
-  if (step.kind === 'command') return { kind: 'command', command: clipped(step.command, COMMAND_MAX_CHARS) };
+  if (step.kind === 'command') {
+    const failed = step.failed === true ? { failed: true, ...(step.output && { output: outputTailOf(withoutSecrets(step.output)) }) } : {};
+    return { kind: 'command', command: clipped(step.command, COMMAND_MAX_CHARS), ...failed };
+  }
   const { command, exit, failed, output } = step;
   const whole = !isCutCommand(command);
   return {

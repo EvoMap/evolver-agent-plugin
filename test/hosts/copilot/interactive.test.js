@@ -9,7 +9,7 @@ import { test } from 'node:test';
 
 import { connectCopilot } from '../../../hosts/copilot/dist/adapter.js';
 import profile from '../../../hosts/copilot/profile.js';
-import { pointPromptOf } from '../../../lib/distill/point-prompt.js';
+import { methodPromptOf } from '../../../lib/distill/method-prompt.js';
 import { memoryPorts, PROMPT, RECIPE, RECIPE_STEPS } from '../../app/memory-ports.js';
 
 const command = 'node --test fixture-pass.test.cjs';
@@ -645,7 +645,7 @@ test('a verification call without a matching Copilot request keeps the interacti
 
 test('the generated private distillation prompt stays out of Copilot recall even when pasted with its instructions', async (t) => {
   const host = await interactive(t);
-  const prompt = pointPromptOf({
+  const prompt = methodPromptOf({
     focus: 'Keep the local fixture evidence private',
     record: [{ kind: 'check', text: 'node --test private-fixture-path.cjs', exit: 0 }],
   });

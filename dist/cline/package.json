@@ -1,6 +1,6 @@
 {
   "name": "evolver-plugin",
-  "version": "1.0.23",
+  "version": "1.0.24",
   "private": true,
   "description": "Recipe recall, native verification evidence and private drafts for Cline CLI.",
   "type": "module",
