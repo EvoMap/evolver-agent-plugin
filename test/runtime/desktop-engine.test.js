@@ -12,7 +12,7 @@ import { evolverCliOf } from '../../lib/runtime/cli-executor.js';
 import { desktopEngineOf } from '../../lib/runtime/engine/desktop.js';
 import { environmentFor, EPHEMERAL } from '../../lib/runtime/environment.js';
 
-const version = '2.0.50';
+const version = '2.0.62';
 const schema = 'evolver.desktop.plugin-engine.v1';
 const binaryName = process.platform === 'win32' ? 'evolver-windows-x64.exe' : `evolver-${process.platform}-${process.arch}`;
 
