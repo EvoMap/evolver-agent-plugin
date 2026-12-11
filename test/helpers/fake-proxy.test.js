@@ -40,7 +40,7 @@ test('the fake Proxy stays healthy while the test process does synchronous work'
   assert.deepEqual(await exited, [0, null], stderr);
   assert.equal(blocked, true);
   const result = JSON.parse(stdout.trim().split(/\r?\n/).at(-1));
-  assert.equal(result?.version, '2.0.50');
+  assert.equal(result?.version, '2.0.62');
   proxy.close();
   assert.equal(proxy.requests.filter(request => request.path === '/proxy/status').length, 1);
 });

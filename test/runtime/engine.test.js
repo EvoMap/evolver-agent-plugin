@@ -42,7 +42,7 @@ test('Desktop setup retries belong to the selected installation, and queued work
   let starts = 0;
   const desktopEngine = () => {
     if (corrupt) throw Object.assign(new Error('Repair the Desktop installation'), { source: 'desktop' });
-    return { command: 'desktop-evolver', args: [], version: '2.0.50' };
+    return { command: 'desktop-evolver', args: [], version: '2.0.62' };
   };
   const runningProxy = async () => running;
   const runtime = {
@@ -50,7 +50,7 @@ test('Desktop setup retries belong to the selected installation, and queued work
     runDesktop: async () => {
       starts += 1;
       if (failStart) return { ok: false, error: 'Proxy did not start' };
-      running = { version: '2.0.50', desktopProof: 'desktop-proxy' };
+      running = { version: '2.0.62', desktopProof: 'desktop-proxy' };
       return { ok: true };
     },
     waitForProxy: runningProxy,
@@ -93,9 +93,9 @@ test('Desktop setup retries belong to the selected installation, and queued work
 
 test('setup does not persist a Proxy result across a concurrent Desktop selection change', async (t) => {
   let readyProxy;
-  const updated = { command: 'new-desktop-evolver', args: [], version: '2.0.51' };
+  const updated = { command: 'new-desktop-evolver', args: [], version: '2.0.63' };
   let selection = {
-    command: 'old-desktop-evolver', args: [], version: '2.0.50',
+    command: 'old-desktop-evolver', args: [], version: '2.0.62',
     verify: async () => {
       selection = updated;
       readyProxy = { version: updated.version, desktopProof: 'new-proxy' };
@@ -117,12 +117,12 @@ test('setup does not persist a Proxy result across a concurrent Desktop selectio
 
 test('current names the Evolver setup would run and the running Proxy\'s version and process, without writing an outcome', async (t) => {
   const engineAt = (version, source) => async () => (version ? { version, source } : null);
-  const runtime = { managedEngine: engineAt('2.0.49', 'managed'), pathEngine: engineAt('2.0.55', 'path') };
-  const { engine } = enginePort(t, { runtime, runningProxy: async () => ({ version: '2.0.55', pid: 81 }) });
-  assert.deepEqual(await engine.current(), { installed: { version: '2.0.55', source: 'path' }, proxy: { version: '2.0.55', pid: 81 } });
+  const runtime = { managedEngine: engineAt('2.0.49', 'managed'), pathEngine: engineAt('2.0.65', 'path') };
+  const { engine } = enginePort(t, { runtime, runningProxy: async () => ({ version: '2.0.65', pid: 81 }) });
+  assert.deepEqual(await engine.current(), { installed: { version: '2.0.65', source: 'path' }, proxy: { version: '2.0.65', pid: 81 } });
   assert.equal(await engine.outcome(), null);
   const none = enginePort(t, { runtime: { managedEngine: engineAt(null), pathEngine: engineAt(null) } });
   assert.deepEqual(await none.engine.current(), { installed: null, proxy: null });
   const brokenDesktop = enginePort(t, { runtime: { ...runtime, desktopEngine: () => { throw new Error('bad selection'); } } });
-  assert.deepEqual((await brokenDesktop.engine.current()).installed, { version: '2.0.55', source: 'path' }, 'an unreadable Desktop selection still names the engine beside it');
+  assert.deepEqual((await brokenDesktop.engine.current()).installed, { version: '2.0.65', source: 'path' }, 'an unreadable Desktop selection still names the engine beside it');
 });

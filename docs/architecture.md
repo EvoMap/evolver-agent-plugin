@@ -19,7 +19,7 @@ them is in `hosts/README.md`):
 | `/evolver-distill [focus]` | Distill the session's work since its last distillation into drafts now, optionally steered by the focus text. It waives the three-turn threshold, never the passing last check. |
 | `/evolver-drafts [publish\|discard <number>]` | List drafts; publish one to the Hub for review through `POST /asset/submit`, or drop it. |
 | `/evolver-evolve [focus]` | An evolution checkpoint the agent answers: recall, reflect, record the lesson. |
-| `/evolver-sync`, `/evolver-review`, `/evolver-run`, `/evolver-solidify` | Run the `evolver` CLI in the project (`npx -y @evomap/evolver@2.0.50` when it is not installed), ten minutes at most. |
+| `/evolver-sync`, `/evolver-review`, `/evolver-run`, `/evolver-solidify` | Run the `evolver` CLI in the project (`npx -y @evomap/evolver@2.0.62` when it is not installed), ten minutes at most. |
 
 ## Configuration
 
@@ -280,7 +280,7 @@ stamped one from the packed manifest; Antigravity installs from a clone of it. O
 from npm: the same tag publishes `dist/opencode` as `@evomap/evolver-opencode` and `dist/dsh` as `@evomap/dsh-evolver`,
 each skipped when npm already holds that version.
 
-**Engine.** When no Proxy of `2.0.50` or newer answers, a session start installs or upgrades `@evomap/evolver` under
+**Engine.** When no Proxy of `2.0.62` or newer answers, a session start installs or upgrades `@evomap/evolver` under
 `<state>/<host>-engine/` in the background and starts its Proxy, without the self-update service.
 
 ## Layout
