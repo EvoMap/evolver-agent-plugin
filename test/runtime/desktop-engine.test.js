@@ -17,7 +17,8 @@ const schema = 'evolver.desktop.plugin-engine.v1';
 const binaryName = process.platform === 'win32' ? 'evolver-windows-x64.exe' : `evolver-${process.platform}-${process.arch}`;
 
 function fixture(t) {
-  const home = mkdtempSync(join(tmpdir(), 'evolver desktop engine '));
+  // macOS's tmpdir is under the /var symlink, which the Desktop resolver rightly refuses to follow.
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'evolver desktop engine ')));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const root = join(home, '.evomap-desktop', 'tools', 'evolver');
   const write = (file, contents) => {

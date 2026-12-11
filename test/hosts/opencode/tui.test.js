@@ -122,7 +122,7 @@ test("/evolver-distill distills the open session's work now, through a helper se
   (await loadTui(api))['evolver-distill'].run();
   api.shown.at(-1).onConfirm('the retry option');
   await until(() => lastAlert(api), 'the distillation');
-  assert.match(lastAlert(api).message, /^Distilled "ioredis: Tests fail with MaxRetriesPerRequestError[^"]*" into a draft/);
+  assert.match(lastAlert(api).message, /^Distilled "Stop a Redis client from failing tests when its connection drops" into a draft/);
   const prompt = api.client.calls.find((call) => call.name === 'prompt').parameters;
   assert.equal(prompt.sessionID, 'ses_helper');
   assert.match(prompt.parts[0].text, /Focus on: the retry option/);

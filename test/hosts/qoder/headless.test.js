@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import qoder from '../../../hosts/qoder/profile.js';
 import { modelRunnerOf } from '../../../lib/runtime/model-executor.js';
+import { METHOD_TITLE } from '../../fixtures/method-answer.mjs';
 
 // What Qoder CLI 1.1.79 prints for `-p --output-format json`: answered (print-answer.json) and signed out.
 
@@ -52,7 +53,7 @@ test('the runner finds qodercli on the PATH and gives it the prompt on stdin in 
     const env = { HOME: home, PATH: [FAKE_QODERCLI, dirname(process.execPath), '/usr/bin', '/bin'].join(delimiter), FAKE_QODER_NODE: process.execPath, FAKE_QODER_LOG: log };
     const runner = modelRunnerOf(qoder.model, env);
     const { answer, usage } = await runner.complete(null, 'Distill this turn.');
-    assert.equal(JSON.parse(answer).insights[0].surface, 'ioredis');
+    assert.equal(JSON.parse(answer).methods[0].gene.title, METHOD_TITLE);
     assert.deepEqual(usage, { inputTokens: 900, outputTokens: 120 });
     const [run] = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
     assert.deepEqual(run.args, qoder.model.args(null, 'Distill this turn.', {}));

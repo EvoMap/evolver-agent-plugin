@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { pointPromptOf } from '../lib/distill/point-prompt.js';
+import { methodPromptOf } from '../lib/distill/method-prompt.js';
 import { sessionRecordOf } from '../lib/distill/record.js';
-import { pointBodyOf, reusedAssetIdsOf } from '../lib/distill/request.js';
+import { methodBodyOf, reusedAssetIdsOf } from '../lib/distill/request.js';
 import { workTurnOf } from '../lib/distill/work-turn.js';
+import { turnRecordOf } from '../lib/turn/record.js';
 
 const rangeOf = (records, source = 'observed') => ({
   turns: records.map((record, index) => workTurnOf({ turn: index + 1, prompt: 'Fix the client', record: { commands: [], edits: [], answer: 'Fixed.', ...record }, answer: 'Fixed.', now: 1 })),
   source,
 });
 
-const POINT = { scope: 'project_bound', surface: 'T' };
-const bodyOf = (range) => pointBodyOf({ platform: 'codex', sessionId: 's1', trigger: 'idle', session: sessionRecordOf(range), point: POINT, screen: null });
+const METHOD = { gene: { title: 'T' }, capsule: { check: null } };
+const bodyOf = (range) => methodBodyOf({ platform: 'codex', sessionId: 's1', trigger: 'idle', session: sessionRecordOf(range), method: METHOD });
 
 test('a check run with credentials on its command line goes in the trace and the record without them', () => {
   const checks = [
@@ -34,7 +35,7 @@ test('a check of unknown result is a plain command in the record and supplies no
   const body = bodyOf(rangeOf([{ checks: [{ command: 'npm run lint', exit: null, failed: null }, { command: 'npm test', exit: null, failed: false }] }], 'reported'));
   assert.deepEqual(body.record.filter(({ kind }) => kind === 'command' || kind === 'check'), [{ kind: 'command', text: 'npm run lint' }, { kind: 'check', text: 'npm test' }]);
   assert.deepEqual(body.execution.trace, [{ command: 'npm test', ok: true, source: 'reported' }]);
-  assert.match(pointPromptOf({ record: body.record }), /\nR4 check \(passed, no exit code\): npm test\n/);
+  assert.match(methodPromptOf({ record: body.record }), /\nR4 check \(passed, no exit code\): npm test\n/);
 });
 
 test('a check cut to the length limit, now or in a range kept under older rules, supplies no trace row', () => {
@@ -116,8 +117,58 @@ test('a turn of another session epoch reused nothing this session file booked', 
 
 test('a body carries reused_asset_ids only when there are some', () => {
   const session = sessionRecordOf(rangeOf([{ checks: [{ command: 'npm test', exit: 0, failed: false }] }]));
-  const body = (reusedAssetIds) => pointBodyOf({ platform: 'codex', sessionId: 's1', trigger: 'idle', session, point: POINT, screen: null, reusedAssetIds });
+  const body = (reusedAssetIds) => methodBodyOf({ platform: 'codex', sessionId: 's1', trigger: 'idle', session, method: METHOD, reusedAssetIds });
   assert.deepEqual(body([assetId(1)]).reused_asset_ids, [assetId(1)]);
   assert.equal('reused_asset_ids' in body([]), false);
   assert.equal('reused_asset_ids' in body(undefined), false);
+});
+
+test('the record opens with what the person asked before the range, as context the model is told not to quote', () => {
+  const range = { ...rangeOf([{ edits: ['src/a.js'], checks: [] }]), lead: { task: 'Why is the statement page slow?', recent: [{ prompt: 'Look at the server logs', answer: 'The route takes 9s.' }] } };
+  const { record } = sessionRecordOf(range);
+  assert.deepEqual(record.slice(0, 6), [
+    { kind: 'turn', text: 'Session request (context)' },
+    { kind: 'prompt', text: 'Why is the statement page slow?' },
+    { kind: 'turn', text: 'Earlier turn (context)' },
+    { kind: 'prompt', text: 'Look at the server logs' },
+    { kind: 'answer', text: 'The route takes 9s.' },
+    { kind: 'turn', text: 'Turn 1' },
+  ]);
+  assert.match(methodPromptOf({ record }), /marked "\(context\)"[\s\S]*Never cite a context line in the Capsule\./);
+});
+
+test('a range with no lead keeps the record it had', () => {
+  assert.deepEqual(sessionRecordOf(rangeOf([{ edits: ['src/a.js'], checks: [] }])).record[0], { kind: 'turn', text: 'Turn 1' });
+});
+
+test('a failed command keeps the end of its output in the record; a command that worked keeps none', () => {
+  const record = turnRecordOf([
+    { kind: 'shell', command: 'kubectl get pods', exit: 0, output: 'ok' },
+    { kind: 'shell', command: 'kubectl logs web', exit: 1, output: 'Error from server (NotFound): pods "web" not found' },
+  ]);
+  const body = bodyOf({ turns: [workTurnOf({ turn: 1, prompt: 'p', record: { ...record, commands: [...record.commands, 'a', 'b'] }, answer: '', now: 1 })], source: 'observed' });
+  assert.deepEqual(body.record.filter(({ kind }) => kind === 'command' || kind === 'output'), [
+    { kind: 'command', text: 'kubectl get pods' },
+    { kind: 'command', text: 'kubectl logs web', failed: true },
+    { kind: 'output', text: 'Error from server (NotFound): pods "web" not found' },
+  ]);
+  assert.match(methodPromptOf({ record: body.record }), /R\d+ command \(failed\): kubectl logs web\n/);
+});
+
+test('the model writes a method in the language the person asked in, keeping errors, commands and tool names as they are', () => {
+  assert.match(methodPromptOf({ record: [{ kind: 'prompt', text: '修一下 redis 重试' }] }), /LANGUAGE: write every Gene and Capsule field in the language the person wrote their requests in[\s\S]*Keep error messages, commands, code, file names and tool, library and API names verbatim/);
+});
+
+test('the model skips a problem only this repository\'s own rules create, and cites only a check that proves the method', () => {
+  const prompt = methodPromptOf({ record: [] });
+  assert.match(prompt, /3\. NOT HOMEGROWN: the problem would also arise in a stranger's codebase\./);
+  assert.match(prompt, /"check": the last command that actually ran and passed after the change AND exercises the code the method changed[\s\S]*otherwise the test run of the package or module holding the changed files\. Lint, formatting, type-checking, a build, or a check of other work is not this method's check; use null/);
+});
+
+
+test('a method body names the model the session ran on, and leaves the field out when none is known', () => {
+  const session = sessionRecordOf(rangeOf([{ checks: [] }]));
+  const body = (model) => methodBodyOf({ platform: 'codex', model, sessionId: 's1', trigger: 'idle', session, method: METHOD });
+  assert.equal(body('claude-opus-5-5').model, 'claude-opus-5-5');
+  assert.equal('model' in body(null), false);
 });

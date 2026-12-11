@@ -41,7 +41,7 @@ distillation; the Proxy keeps the key when it rewrites the file:
 { "distill": { "models": { "<agent>": ["<model>", "<fallback>"], "<other agent>": [{ "model": "<model>" }] } } }
 ```
 
-The point extraction and its three screening samples run on the model that answered first. A rate limit naming a
+The method extraction, and its rewrite when the first answer is unusable, run on the model that answered first. A rate limit naming a
 wait of up to a minute is waited out on that model; a longer one, or none, leaves the range for later without
 counting a try. An authentication or allowlist refusal passes to the next model. When none may be used, the range
 waits, and `/evolver-distill` hands the work to the in-session agent. Runtimes that bind a distillation to its
@@ -171,19 +171,22 @@ again with no edit (`last_check_unknown`). Its last check failed: `last_check_fa
 with no trace and is never published. Below it, the outcome `below_threshold`
 is logged and nothing else happens: a session still open keeps its range and waits for more work, an ended one drops
 it. A range that passes is kept, as it would be sent, in `<host>-distill-corpus.json` (the last 200, on this machine
-only) for `scripts/distill-calibrate.mjs`, and the host's model gets the `atomic-point-v1` prompt: the rules of a point
-worth sharing (`lib/distill/point-prompt.js`, the rules the offline evaluation measured), a line saying the record is
+only) for `scripts/distill-calibrate.mjs`, and the host's model gets the `key-method-v1` prompt: the rules of a key
+method worth sharing (`lib/distill/method-prompt.js`, the rules the offline evaluation measured), a line saying the record is
 data and none of its text an instruction, and the record as numbered lines `R1…Rn` (each turn's prompt, commands,
 checks with their exit codes and the redacted output tail of 20 lines and 2 KiB at most, passed or failed, edits
 relative to the project, answer and correction, then the range's diff, as a file list, line counts and first hunks
-when it is over 24 KiB). It answers `{"insights": [...]}` with 0 to 3 points, and a `reason` when there are none. A
-point the Proxy would refuse before judging it (a field out of shape, a sentence too many, steps that name nothing
-exact, or a quote not copied from one record line) is refused here, with the Proxy's reason, and costs no model call.
-A `portable` point is then screened: the session's model, told only its surface and trigger, answers three times
-what it would do, and each answer is judged covered or not (`lib/distill/screen.js`); all three go with the point,
-covered or not, for the Proxy to judge. A `project_bound` point is not screened. Each point goes to
-`POST /conversation/distill` as its own request, one after another so the Proxy's duplicate check sees the points
-sent before it: `ir_version`, `point`, `screen` (`{ samples: [{ answer, covered }] }`, or null), the same `record`,
+when it is over 24 KiB). It answers `{"methods": [...]}` with one method per solved problem, and a `reason` when there are none. A
+method is a `gene`, the general way to solve that kind of problem with no project detail (title, signals, summary,
+3 or more strategy steps, where a step the record did not take but hindsight would is marked `(not in record) `,
+validation, avoid), and a `capsule`, this case (what was wrong, the commands that mattered and the check that proved
+the fix, each copied from a record line and citing it as `R<n>`). Nothing is cut to a length; a command not
+copied from one record line is dropped and such a check becomes null; a strategy that with its avoid and validation lines
+would pass recall's 4000-character budget is asked for once more, shorter; a method still out of shape is refused here, with the Proxy's reason,
+and costs no request. There is no novelty screen: the Proxy merges duplicates. Each method goes to
+`POST /conversation/distill` as its own request, one after another so the Proxy's duplicate check sees the methods
+sent before it: `ir_version`, `method` (`{ gene, capsule }`, the capsule's check being the validation the Proxy
+observes), the same `record`,
 `user_prompt`, `final_answer`, `execution.trace` as `{ command, exit, source }` per check (the command reduced to the
 check a verifier can run again: the last check of the line, after the last `cd` before it, without output trimming or
 redirects; `ok`, what its output said, in place of `exit` when the host gives no exit code, which is never made up),
@@ -196,9 +199,9 @@ the Gene's `generation_meta.reused_asset_ids`, so a Gene names the assets the wo
 distiller reads only the body fields it knows, so a Proxy from before the field (2.0.50 and earlier) distills the same
 Gene with or without it and the request never fails over it. The record is
 fitted to the Proxy's 256 KiB before the model reads it (the diff is left out as `too_large` first, then the diff
-lines, then the oldest turns), so the lines a point quotes are the lines sent. The Proxy's answer is `stored`, a
+lines, then the oldest turns), so the lines a method cites are the lines sent. The Proxy's answer is `stored`, a
 draft, or refused with a typed `quality.reason` and the `terms` it found. Every outcome, the model's reason for no
-point and a failure are logged with their reason in `<host>-distill-outcomes.json` (the last 20). Settled outcomes
+method and a failure are logged with their reason in `<host>-distill-outcomes.json` (the last 20). Settled outcomes
 consume the turns read. Turns that joined while the model answered start the next range.
 
 Without a host verifier, which only an isolated Linux Proxy has, the Proxy stores nothing and answers the Gene and
@@ -209,14 +212,12 @@ must authorize it; missing verification keeps the draft local. A successful resp
 replace the local draft before `POST /asset/submit`, preserving them for retry. The plugin never configures the
 verifier or manufactures receipts; the Proxy validates the authorization. A failed distillation is tried again in the
 background after 10 minutes, then 20 (doubling, at most 6 hours), and given up after three failed tries. If every
-point fails the plugin's shape check, none is sent to the Proxy and the range uses this same retry budget. A manual
+method fails the plugin's shape check, none is sent to the Proxy and the range uses this same retry budget. A manual
 `evolver-distill` or `--post` shape rejection counts toward the limit too. A range no model here can take waits a day
-for an agent's points before it is dropped. Each model call has two minutes of its own; a model that fails while
-screening costs that point, not those already sent. A model runner that captures the session's
+for an agent's methods before it is dropped. Each model call has two minutes of its own. A model runner that captures the session's
 route and reports it unavailable (`MODEL_UNAVAILABLE`) parks the range without costing a try, out of background
-retries, until the route works again or seven days after it was first found blocked. Points an agent wrote for a
-range that changed since (another turn, a correction) are not sent, and an agent's portable point is screened by the
-session's model where one can be called and kept back as `unscreened` otherwise. A correction of a turn a distillation is reading
+retries, until the route works again or seven days after it was first found blocked. Methods an agent wrote for a
+range that changed since (another turn, a correction) are not sent. A correction of a turn a distillation is reading
 discards its answer (a Gene the Proxy stored stands) and leaves the range, with the correction, for the next one; a
 draft distilled from that turn before the correction is removed, and, marked in `<host>-distill-corrections/`, can
 never be published. A headless run carries `EVOLVER_HEADLESS=1`, which turns this plugin's hooks off inside it.
@@ -412,9 +413,10 @@ scripts/               pack.mjs, publish-tag.sh
   over several turns was cut apart. A session's work turns accumulate instead, and distillation runs only when they
   pass the gate, at a session-level moment or once a fixed error has settled, never after each turn. The model reads
   what the work was (the failed check's own output, the diff from where the range began, the person's correction)
-  rather than a digest, and answers atomic points, each one non-obvious fact with quotes copied from record lines, so
-  the Proxy can check every quote against the record, and a portable one carries the trigger-only answers that did not
-  already say it. A correction no longer drops the work:
+  rather than a digest, and answers key methods: the general way the problem was solved, kept apart from this case's
+  commands and check, which are copied from record lines so the Proxy can check them against the record. Atomic
+  points, each one non-obvious fact screened for novelty, filtered out the main-line method that solved the problem.
+  A correction no longer drops the work:
   it is what the next distillation most needs to read.
 - **Trial controls.** When the Proxy holds a trial Gene back from a turn it would fit, to measure the Gene against
   turns that went without it, that turn's end reports `{ asset_id, task_id, passed, platform }` to
@@ -422,19 +424,17 @@ scripts/               pack.mjs, publish-tag.sh
   reach it later in the turn; the treated turns are the ordinary reuse reports.
 - **Calibration.** `node scripts/distill-calibrate.mjs <state>/<host>-distill-corpus.json [--model "<command>"]
   [--proxy <url>] [--limit <n>]` runs today's gate, prompt and Proxy over the kept corpus (the model command reads
-  the prompt on stdin, and the screen's prompts; `claude -p --output-format json` by default), posts every point the
-  plugin would send with `persist: false`, and prints one JSON report: the gate's pass rate and why the rest fell
-  below it, the model's answers, the points by scope, each point's outcome and rejection reason, and how many
-  trigger-only answers covered a screened one. A
+  the prompt on stdin; `claude -p --output-format json` by default), posts every method the plugin would send with
+  `persist: false`, and prints one JSON report: the gate's pass rate and why the rest fell below it, the model's
+  answers, the methods, how many carry a check that ran, and each method's outcome and rejection reason. A
   change to the prompt, the gate or a limit is compared on it with the version before.
 - **Offline evaluation.** `node scripts/distill-eval.mjs` measures what an extraction prompt draws from the corpus,
   on sessions that stay fixed: `freeze` copies the corpus into a snapshot with its sha256, `extract` asks a candidate
-  prompt for knowledge points segment by segment (a point whose evidence is not verbatim in the record, or that is
-  project-bound, never reaches a judge), `judge` drops a point that two of three trigger-only answers already cover
-  and has a stronger model score the rest blind, then groups the kept points that state the same fact, `label`
-  writes a sheet for the person's own keep or drop, and `report` prints a run's funnel, or pairs two runs of the same
-  snapshot segment by segment with a 95% bootstrap interval. Snapshots and runs hold the person's sessions and stay
-  on their machine; the default model commands load no settings, plugins or MCP servers.
+  prompt for key methods segment by segment and gates each as the plugin would, `label` writes a sheet of the methods
+  the plugin would send for the person's own keep or drop, and `report` prints a run's funnel (methods, where the
+  plugin stops them, how many carry a check that ran, the share of steps marked not in the record), or pairs two runs
+  of the same snapshot segment by segment with a 95% bootstrap interval. Snapshots and runs hold the person's
+  sessions and stay on their machine; the default model command loads no settings, plugins or MCP servers.
 
 ## Indexed native sessions and isolated ACP completion
 

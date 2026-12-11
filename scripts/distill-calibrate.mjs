@@ -8,17 +8,17 @@
 //   node scripts/distill-calibrate.mjs <corpus.json> [--model "<command>"] [--proxy <url>] [--limit <n>]
 //
 // `--model` reads the prompt on stdin and prints the answer, or `{ "result": "<answer>" }` (default
-// `claude -p --output-format json`); it also answers the screen of each portable point. Every point the plugin would
-// send goes to `POST /conversation/distill` with `persist: false`, so the Proxy judges it and keeps nothing.
+// `claude -p --output-format json`). Every method the plugin would send goes to `POST /conversation/distill` with
+// `persist: false`, so the Proxy judges it and keeps nothing.
 
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
 import { distillationOf } from '../lib/app/distill-run.js';
 import { rangeOfCorpusEntry } from '../lib/distill/corpus.js';
-import { pointsReplyOf, pointTitleOf, sendableOf } from '../lib/distill/point.js';
-import { POINT_VERSION } from '../lib/distill/point-prompt.js';
-import { pointBodyOf } from '../lib/distill/request.js';
+import { methodsReplyOf, methodTitleOf, sendableOf } from '../lib/distill/method.js';
+import { METHOD_VERSION } from '../lib/distill/method-prompt.js';
+import { methodBodyOf } from '../lib/distill/request.js';
 import { distillResultOf } from '../lib/distill/result.js';
 import { withoutSecrets } from '../lib/redact.js';
 import { proxyFetchOf } from '../lib/runtime/proxy.js';
@@ -46,54 +46,47 @@ function proxyOf(url) {
 
 const counted = (counts, key) => ({ ...counts, [key]: (counts[key] ?? 0) + 1 });
 
-async function calibratedPoint(point, { entry, distillation, model, proxy }) {
-  const title = pointTitleOf(point);
-  const facts = { title, scope: point.scope };
-  const ask = (prompt) => modelAnswer(model, prompt);
-  let sendable;
-  try {
-    sendable = await sendableOf(point, { record: distillation.session.record, ask });
-  } catch (error) {
-    return { ...facts, status: 'failed', reason: 'model_failed', error: withoutSecrets(String(error?.message ?? error)) };
-  }
-  const screened = sendable.screen ? { covered: sendable.screen.samples.filter(({ covered }) => covered).length } : {};
-  if (sendable.status !== 'sendable') return { ...facts, ...sendable, ...(sendable.status === 'rejected' && { by: 'plugin' }) };
-  const body = pointBodyOf({ platform: entry.platform, sessionId: entry.session_id, trigger: entry.trigger, session: distillation.session, point, screen: sendable.screen, persist: false });
+async function calibratedMethod(method, { entry, distillation, proxy }) {
+  const title = methodTitleOf(method);
+  const sendable = sendableOf(method, distillation.session.record, distillation.terms);
+  if (sendable.status !== 'sendable') return { title, ...sendable, by: 'plugin' };
+  const checked = { checked: sendable.method.capsule.check !== null };
+  const body = methodBodyOf({ platform: entry.platform, sessionId: entry.session_id, trigger: entry.trigger, session: distillation.session, method: sendable.method, persist: false });
   const { draft, data, ...result } = distillResultOf(await proxy('POST', '/conversation/distill', body), { title, sessionId: entry.session_id }, Date.now());
-  return { ...facts, ...result, ...screened };
+  return { title, ...result, ...checked };
 }
 
 async function calibratedEntry(entry, { model, proxy }) {
   const distillation = distillationOf(rangeOfCorpusEntry(entry));
-  if (!distillation.gate.passed) return { gate: distillation.gate, points: [] };
+  if (!distillation.gate.passed) return { gate: distillation.gate, methods: [] };
   let reply;
   try {
-    reply = pointsReplyOf(await modelAnswer(model, distillation.prompt));
+    reply = methodsReplyOf(await modelAnswer(model, distillation.prompt));
   } catch (error) {
-    return { gate: distillation.gate, model: 'failed', error: String(error?.message ?? error), points: [] };
+    return { gate: distillation.gate, model: 'failed', error: String(error?.message ?? error), methods: [] };
   }
-  if (!reply) return { gate: distillation.gate, model: 'unparsed', points: [] };
-  if (reply.points.length === 0) return { gate: distillation.gate, model: 'declined', points: [] };
-  const points = [];
-  for (const point of reply.points) points.push(await calibratedPoint(point, { entry, distillation, model, proxy }));
-  return { gate: distillation.gate, model: 'answered', points };
+  if (!reply) return { gate: distillation.gate, model: 'unparsed', methods: [] };
+  if (reply.methods.length === 0) return { gate: distillation.gate, model: 'declined', methods: [] };
+  const methods = [];
+  for (const method of reply.methods) methods.push(await calibratedMethod(method, { entry, distillation, proxy }));
+  return { gate: distillation.gate, model: 'answered', methods };
 }
 
 function reportOf(corpusPath, model, calibrated) {
-  const points = calibrated.flatMap(({ entry, points: list }) => list.map((point) => ({ session_id: entry.session_id, ...point })));
+  const methods = calibrated.flatMap(({ entry, methods: list }) => list.map((method) => ({ session_id: entry.session_id, ...method })));
   const passed = calibrated.filter(({ gate }) => gate.passed).length;
   return {
     corpus: corpusPath,
-    prompt_version: POINT_VERSION,
+    prompt_version: METHOD_VERSION,
     model: withoutSecrets(model),
     entries: calibrated.length,
     gate: { passed, pass_rate: calibrated.length > 0 ? Number((passed / calibrated.length).toFixed(3)) : 0, below: calibrated.filter(({ gate }) => !gate.passed).reduce((counts, { gate }) => counted(counts, gate.reason), {}) },
     model_answers: calibrated.filter(({ model: answer }) => answer).reduce((counts, { model: answer }) => counted(counts, answer), {}),
-    points: points.length,
-    scopes: points.reduce((counts, point) => counted(counts, point.scope), {}),
-    outcomes: points.reduce((counts, point) => counted(counts, point.status), {}),
-    rejection_reasons: points.filter((point) => point.status === 'rejected').reduce((counts, point) => counted(counts, point.reason), {}),
-    per_point: points,
+    methods: methods.length,
+    checked: methods.filter((method) => method.checked).length,
+    outcomes: methods.reduce((counts, method) => counted(counts, method.status), {}),
+    rejection_reasons: methods.filter((method) => method.status === 'rejected').reduce((counts, method) => counted(counts, method.reason), {}),
+    per_method: methods,
   };
 }
 
