@@ -8,9 +8,16 @@ import { stepsAfter, turnActivityOf } from './transcript.js';
 // (`The command exited with code 2.`), so every call of a turn is read back from the transcript as a tool note.
 
 export const SHELL_TOOL = 'run_command';
-export const EDIT_TOOLS = Object.freeze(['write_to_file', 'replace_file_content', 'multi_replace_file_content']);
+// Antigravity renamed its file tools: agy 2.x writes with `write_file` and `edit_file` (the path under `Path`), earlier
+// versions with `write_to_file`, `replace_file_content` and `multi_replace_file_content` (under `TargetFile`). Both
+// generations are edits, or a session on either would never record one.
+export const EDIT_TOOLS = Object.freeze(['write_to_file', 'replace_file_content', 'multi_replace_file_content', 'write_file', 'edit_file']);
+// An MCP call (a browser, a database, a cloud console) is the work of an analysis session. It is a command for the
+// work-turn count, named by server and tool only: its arguments can hold queries, credentials or a person's data.
+export const MCP_TOOL = 'call_mcp_tool';
 
-const PATH_KEYS = ['TargetFile', 'AbsolutePath', 'DirectoryPath', 'SearchPath', 'SearchDirectory'];
+const EDIT_PATH_KEYS = ['TargetFile', 'Path'];
+const PATH_KEYS = ['TargetFile', 'AbsolutePath', 'DirectoryPath', 'SearchPath', 'SearchDirectory', 'Path'];
 const COMPLETED = new Set(['DONE', 'ERROR']);
 const EXIT_LINE = /^The command exited with code (-?\d+)\./m;
 const EXIT_IN_ERROR = /\bexit (?:status|code)\D*(-?\d+)/i;
@@ -20,8 +27,18 @@ const isFailed = (result) => !result || result.status === 'ERROR' || Boolean(res
 
 /** The file an edit is about to change, or null for any other tool call. */
 export function editedFileOf(toolCall) {
-  const file = EDIT_TOOLS.includes(toolCall?.name) ? toolCall.args?.TargetFile : null;
-  return typeof file === 'string' && file ? file : null;
+  if (!EDIT_TOOLS.includes(toolCall?.name)) return null;
+  const file = EDIT_PATH_KEYS.map((key) => toolCall.args?.[key]).find((value) => typeof value === 'string' && value);
+  return file ?? null;
+}
+
+const MCP_NAME_PART = /^[\w.-]{1,64}$/;
+
+/** `mcp:<server>/<tool>` for an MCP call whose server and tool are plain names, else null. */
+export function mcpCommandOf(args) {
+  const server = args?.ServerName;
+  const tool = args?.ToolName;
+  return MCP_NAME_PART.test(server ?? '') && MCP_NAME_PART.test(tool ?? '') ? `mcp:${server}/${tool}` : null;
 }
 
 function exitCodeOf(result) {
@@ -45,6 +62,8 @@ function shellNote(command, result) {
 function noteOf({ name, args, result }) {
   const paths = PATH_KEYS.map((key) => args[key]).filter((value) => typeof value === 'string' && value);
   if (name === SHELL_TOOL && typeof args.CommandLine === 'string') return { ...shellNote(args.CommandLine, result), paths };
+  const mcp = name === MCP_TOOL ? mcpCommandOf(args) : null;
+  if (mcp) return { kind: 'tool', command: mcp, paths: [] };
   return { kind: EDIT_TOOLS.includes(name) && !isFailed(result) ? 'edit' : 'tool', paths };
 }
 

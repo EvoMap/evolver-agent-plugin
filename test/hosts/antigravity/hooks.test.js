@@ -129,6 +129,7 @@ test('the registration names documented events the profile maps, edit tools only
   }
   const matcher = new RegExp(hooks.PreToolUse[0].matcher);
   assert.ok(EDIT_TOOLS.every((tool) => matcher.test(tool)));
+  for (const tool of ['write_file', 'edit_file']) assert.ok(matcher.test(tool), tool);
   assert.equal(matcher.test('run_command'), false);
   assert.equal(handlerOf('PreInvocation').timeout * 1000, profile.budgets.prompt);
 });

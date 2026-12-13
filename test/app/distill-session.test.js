@@ -354,7 +354,7 @@ test('the gate decides without a model call whether a session\'s work is distill
   made.advance(IDLE_DISTILL_MS);
   assert.deepEqual((await distillDue(made.ports)).map(({ status }) => status), ['drafted']);
   await changeTurn(made.ports, 's1', 4);
-  assert.deepEqual(await endedAndDistilled(made), [{ status: 'below_threshold', reason: 'too_little_work', detail: '1 of 3 work turns and no fixed error' }]);
+  assert.deepEqual(await endedAndDistilled(made), [{ status: 'below_threshold', reason: 'too_little_work', detail: '1 of 3 work turns and no fixed error or accepted correction' }]);
 });
 
 test('a live session is distilled ten minutes after it fixed an error, thirty after other work, and below the threshold waits for more work', async () => {
@@ -386,7 +386,7 @@ test('/evolver-status names the last distillation\'s outcome, with the Proxy\'s 
   const rows = [
     ['a Proxy rejection', { model: modelAnswering(), distillAnswer: refused }, fixTurn, 'Last distillation: rejected by the Proxy (too_project_specific: invoiceTotal, BILLING_URL), just now.'],
     ['a model skip', { model: modelAnswering({ methods: [], reason: 'routine edit' }) }, fixTurn, 'Last distillation: declined by the model (routine edit), just now.'],
-    ['below the threshold', { model: modelAnswering() }, changeTurn, 'Last distillation: below the threshold, no model call (1 of 3 work turns and no fixed error), just now.'],
+    ['below the threshold', { model: modelAnswering() }, changeTurn, 'Last distillation: below the threshold, no model call (1 of 3 work turns and no fixed error or accepted correction), just now.'],
   ];
   for (const [name, options, work, line] of rows) {
     const made = memoryPorts(options);
