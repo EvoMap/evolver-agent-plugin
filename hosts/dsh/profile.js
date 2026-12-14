@@ -38,6 +38,7 @@ export default defineProfile({
     projectDir: (payload) => text(payload.cwd) || null,
     isIgnored: (payload, context) => payload.origin === 'subagent' || isOtherProducersTurn(payload, context.hostEvent),
     model: (payload) => modelOf(payload.lastAssistant),
+    agentVersion: (payload) => text(payload.dshVersion) || null,
   },
   reply: {
     context: (strategy) => (strategy ? { strategy } : {}),
