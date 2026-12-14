@@ -161,7 +161,7 @@ test('the model writes a method in the language the person asked in, keeping err
 
 test('the model skips a problem only this repository\'s own rules create, and cites only a check that proves the method', () => {
   const prompt = methodPromptOf({ record: [] });
-  assert.match(prompt, /3\. NOT HOMEGROWN: the problem would also arise in a stranger's codebase\./);
+  assert.match(prompt, /3\. TRANSFERABLE: judge the KIND of problem, not where it happened\./);
   assert.match(prompt, /"check": the last command that actually ran and passed after the change AND exercises the code the method changed[\s\S]*otherwise the test run of the package or module holding the changed files\. Lint, formatting, type-checking, a build, or a check of other work is not this method's check; use null/);
 });
 
