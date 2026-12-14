@@ -34,11 +34,14 @@ export function editedFileOf(toolCall) {
 
 const MCP_NAME_PART = /^[\w.-]{1,64}$/;
 
-/** `mcp:<server>/<tool>` for an MCP call whose server and tool are plain names, else null. */
+/**
+ * `mcp:<server>/<tool>` for an MCP call: the names when they are plain names, else `mcp:other`, so every MCP call is one
+ * command of the same shape whatever it is named.
+ */
 export function mcpCommandOf(args) {
   const server = args?.ServerName;
   const tool = args?.ToolName;
-  return MCP_NAME_PART.test(server ?? '') && MCP_NAME_PART.test(tool ?? '') ? `mcp:${server}/${tool}` : null;
+  return MCP_NAME_PART.test(server ?? '') && MCP_NAME_PART.test(tool ?? '') ? `mcp:${server}/${tool}` : 'mcp:other';
 }
 
 function exitCodeOf(result) {
@@ -60,10 +63,10 @@ function shellNote(command, result) {
 }
 
 function noteOf({ name, args, result }) {
+  // An MCP call is its names only: its arguments (a query, a path, a person's data) are never read.
+  if (name === MCP_TOOL) return { kind: 'tool', command: mcpCommandOf(args), paths: [] };
   const paths = PATH_KEYS.map((key) => args[key]).filter((value) => typeof value === 'string' && value);
   if (name === SHELL_TOOL && typeof args.CommandLine === 'string') return { ...shellNote(args.CommandLine, result), paths };
-  const mcp = name === MCP_TOOL ? mcpCommandOf(args) : null;
-  if (mcp) return { kind: 'tool', command: mcp, paths: [] };
   return { kind: EDIT_TOOLS.includes(name) && !isFailed(result) ? 'edit' : 'tool', paths };
 }
 

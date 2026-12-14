@@ -61,3 +61,21 @@ test('a redirection to what the person wanted instead reads as a correction', ()
   }
   for (const text of ['我要看看日志', '帮我查一下 429', 'show me the logs']) assert.equal(looksLikeCorrection(text), false, text);
 });
+
+test('a turn holds one verdict of the person\'s at a time: acceptance and correction take each other back', () => {
+  const context = { now: 1, sessionEpoch: 5 };
+  let pending = withWorkTurn({}, 's1', turn(1), context);
+  pending = withWorkTurn(pending, 's1', turn(2), { ...context, now: 2 });
+  pending = withCorrection(pending, 's1', 1, 'wrong', 3, { sessionEpoch: 5 });
+  pending = withAcceptance(pending, 's1', 2, 4, { sessionEpoch: 5 });
+  assert.equal(correctionEpisodesOf(pending.s1.turns).closed.length, 1);
+  pending = withCorrection(pending, 's1', 2, 'still wrong', 5, { sessionEpoch: 5 });
+  assert.deepEqual([pending.s1.turns[1].accepted, pending.s1.turns[1].correction], [undefined, 'still wrong']);
+  assert.equal(correctionEpisodesOf(pending.s1.turns).closed.length, 0, 'a stale acceptance closes nothing');
+  pending = withWorkTurn(pending, 's1', turn(2), { ...context, now: 6 });
+  assert.equal(pending.s1.turns[1].accepted, undefined, 'judging the turn again brings no acceptance back');
+});
+
+test('asking whether something is the case is no redirection', () => {
+  for (const text of ['我要看是不是 tokenhub 的问题', '我想查是不是限流导致的', '我要看的是不是这个看板？']) assert.equal(looksLikeCorrection(text), false, text);
+});

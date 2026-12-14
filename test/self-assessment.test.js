@@ -39,14 +39,36 @@ test('a secret in the reason is redacted before it is reported', () => {
   assert.equal(reason.includes('sk-evomap-AAAA'), false);
 });
 
-test('a turn report carries the agent\'s assessment beside the evidence, never instead of it', () => {
-  const answer = 'Done.\nEvolver reuse: negative | path: longer | tokens: cost | quality: same — the steps did not apply';
-  const [{ report }] = turnReportsOf(IDENTITY, [ASSET], { reason: 'answer', checks: PASSED, answer });
+test('a turn report carries the agent\'s assessment beside the evidence, never instead of it, and no free text', () => {
+  const answer = 'Done.\nEvolver reuse: negative | path: longer | tokens: cost | quality: same — the steps did not apply to alice@example.com';
+  const [{ report }] = turnReportsOf(IDENTITY, [ASSET], { reason: 'answer', checks: PASSED, answer, turn: ASSET.turn });
   assert.equal(report.outcome, 'success');
   assert.equal(report.evidence.tier, 'L1');
-  assert.deepEqual(report.evidence.self_assessment, { verdict: 'negative', path: 'longer', tokens: 'cost', quality: 'same', reason: 'the steps did not apply', reported_by: 'agent' });
-  assert.match(report.reason, /The agent judged the strategy negative \(path longer, tokens cost, quality same\): the steps did not apply\.$/);
+  assert.deepEqual(report.evidence.self_assessment, { verdict: 'negative', path: 'longer', tokens: 'cost', quality: 'same', reported_by: 'agent' });
+  assert.match(report.reason, /The agent judged the strategy negative \(path longer, tokens cost, quality same\)\.$/);
+  assert.equal(JSON.stringify(report).includes('alice@example.com'), false, 'the model\'s free text never leaves the machine');
   assert.equal(selfAssessmentPhraseOf(null), '');
+});
+
+test('a strategy of an earlier turn reported late is not judged by this turn\'s answer', () => {
+  const answer = 'Evolver reuse: positive | path: shorter';
+  const earlier = { ...ASSET, assetId: 'sha256:' + 'b'.repeat(64), turn: 1 };
+  const reports = turnReportsOf(IDENTITY, [earlier, ASSET], { reason: 'answer', checks: PASSED, answer, turn: ASSET.turn });
+  assert.deepEqual(reports.map(({ report }) => Boolean(report.evidence.self_assessment)), [false, true]);
+  assert.equal(turnReportsOf(IDENTITY, [ASSET], { reason: 'answer', checks: PASSED, answer })[0].report.evidence.self_assessment, undefined, 'no turn named, nothing judged');
+});
+
+test('a word on the object prototype is no verdict and no level', () => {
+  for (const word of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    assert.equal(selfAssessmentOf(`Evolver reuse: ${word} | path: shorter`), null, word);
+  }
+  assert.equal(selfAssessmentOf('Evolver reuse: positive | path: constructor').path, 'unknown');
+});
+
+test('markdown emphasis on the marker, the verdict or the whole line is read through', () => {
+  for (const line of ['**Evolver reuse: negative** | path: longer', '__Evolver reuse: negative__ | path: longer', '_Evolver reuse:_ `negative` | path: longer', '- **Evolver reuse:** **negative** | path: longer']) {
+    assert.deepEqual([selfAssessmentOf(line)?.verdict, selfAssessmentOf(line)?.path], ['negative', 'longer'], line);
+  }
 });
 
 test('a turn whose answer holds no assessment reports as before', () => {

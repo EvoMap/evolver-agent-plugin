@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -204,7 +204,7 @@ test('a session folder outside git claims no tree: a check that changed into a r
   t.after(() => rmSync(workspace, { recursive: true, force: true }));
   const snapshot = await projectSnapshotOf().snapshot(dir, { within: workspace });
   assert.match(snapshot.diff, /export const a = 3/);
-  assert.equal(snapshot.root, realpathSync(dir));
+  assert.equal(snapshot.root, git(dir, 'rev-parse', '--show-toplevel').trim());
 });
 
 test('a folder outside any git repository, or one before its first commit, has no snapshot', async (t) => {

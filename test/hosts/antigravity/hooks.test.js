@@ -244,7 +244,7 @@ test('an analysis session through the installed hooks: MCP work, a correction, t
   t.after(() => closeProxyWhenSettled(proxy));
   install(proxy.env.HOME, '.gemini/config/plugins');
   const s = conversation(antigravity(t, proxy.env), proxy.env.HOME, 's-analysis');
-  const mcp = (tool) => ({ name: 'call_mcp_tool', args: { ServerName: JSON.stringify('chrome-devtools'), ToolName: JSON.stringify(tool), Arguments: JSON.stringify({ function: 'secret query' }) } });
+  const mcp = (tool) => ({ name: 'call_mcp_tool', args: { ServerName: JSON.stringify('chrome-devtools'), ToolName: JSON.stringify(tool), Arguments: JSON.stringify({ function: 'secret query' }), Path: JSON.stringify('/home/secret/path') } });
   const analysisTurn = async (prompt, answer) => {
     s.prompt(prompt);
     const injected = await s.invoke();
@@ -260,7 +260,8 @@ test('an analysis session through the installed hooks: MCP work, a correction, t
   const first = await analysisTurn(PROMPT, 'API call volume is in the report.\nEvolver reuse: negative | path: longer | tokens: cost | quality: same — the strategy was about Redis, not dashboards');
   assert.match(first.injectSteps[0].ephemeralMessage, /Evolver reuse: <positive\|neutral\|negative\|unused>[\s\S]*Apply them where they fit\.$/);
   const [report] = await waitFor(() => reuseReports(proxy));
-  assert.deepEqual(report.evidence.self_assessment, { verdict: 'negative', path: 'longer', tokens: 'cost', quality: 'same', reason: 'the strategy was about Redis, not dashboards', reported_by: 'agent' });
+  assert.deepEqual(report.evidence.self_assessment, { verdict: 'negative', path: 'longer', tokens: 'cost', quality: 'same', reported_by: 'agent' });
+  assert.equal(JSON.stringify(report).includes('dashboards'), false, 'the reason stays with the person');
   assert.equal(report.evidence.tier, 'none');
 
   await analysisTurn('我要看的是tokenhub的调用情况', 'TokenHub call volume is in the report.');
@@ -271,6 +272,7 @@ test('an analysis session through the installed hooks: MCP work, a correction, t
   assert.deepEqual(range.turns.map(({ turn, correction, accepted }) => [turn, Boolean(correction), Boolean(accepted)]), [[1, true, false], [2, false, true]]);
   assert.deepEqual(range.turns[0].steps.map(({ kind, command }) => [kind, command]), [['command', 'mcp:chrome-devtools/navigate_page'], ['command', 'mcp:chrome-devtools/evaluate_script'], ['command', 'mcp:chrome-devtools/evaluate_script']]);
   assert.equal(JSON.stringify(range).includes('secret query'), false, 'an MCP call keeps no arguments');
+  assert.equal(JSON.stringify(range).includes('/home/secret/path'), false, 'nor a path among them');
   assert.deepEqual(gateOf(range.turns), { workTurns: 2, episodes: 0, corrections: 1, passed: true, tier: 'experiential', reason: null });
   assert.equal(isEpisodeReady(range.turns), true, 'due ten minutes after the accepted fix, with no command');
 });

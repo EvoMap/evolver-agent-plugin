@@ -80,3 +80,37 @@ test('a Hub that refuses keeps the draft for the person and logs why', async () 
   const [logged] = (await made.ports.outcomes.read()).filter(({ by }) => by === 'auto_publish');
   assert.deepEqual([logged.status, /hub 503/.test(logged.error)], ['publish_failed', true]);
 });
+
+test('a draft replaced under the same source after it was confirmed is not sent in its place', async () => {
+  const made = memoryPorts({ distillAnswer: DRAFTED, project: PROJECT, model: modelAnswering() });
+  made.ports.settings = { autoDistill: true, autoPublish: true };
+  await fixTurn(made.ports, 's1');
+  await sessionEnded(made.ports, { sessionId: 's1', projectDir: '/proj' });
+  const read = made.ports.drafts.read;
+  let reads = 0;
+  made.ports.drafts.read = async () => {
+    const list = await read();
+    reads += 1;
+    return reads > 1 ? list.map((draft) => ({ ...draft, id: 'replaced' })) : list;
+  };
+  await distillDue(made.ports);
+  assert.deepEqual(submits(made.requests), []);
+  const [logged] = (await made.ports.outcomes.read()).filter(({ by }) => by === 'auto_publish');
+  assert.equal(logged.status, 'publish_skipped');
+});
+
+test('a log that cannot be written never stops the publication or the drafts after it', async () => {
+  const made = memoryPorts({ distillAnswer: DRAFTED, project: PROJECT, model: modelAnswering() });
+  made.ports.settings = { autoDistill: true, autoPublish: true };
+  await fixTurn(made.ports, 's1');
+  await sessionEnded(made.ports, { sessionId: 's1', projectDir: '/proj' });
+  const update = made.ports.outcomes.update;
+  made.ports.outcomes.update = async (mutate) => {
+    const before = JSON.stringify(await made.ports.outcomes.read());
+    const result = await update(mutate);
+    if (JSON.stringify(await made.ports.outcomes.read()).includes('auto_publish') && !before.includes('auto_publish')) throw new Error('disk full');
+    return result;
+  };
+  await distillDue(made.ports);
+  assert.equal(submits(made.requests).length, 1);
+});
