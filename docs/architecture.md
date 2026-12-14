@@ -32,6 +32,7 @@ Evolver flags from hooks; its persistent preferences are described below.
 | `EVOMAP_PROXY_PORT` | `19820` | Fallback Proxy port when `~/.evolver/settings.json` names no URL. |
 | `EVOLVER_RECALL` | (on) | `off` turns recall off. |
 | `EVOLVER_AUTO_DISTILL` | (on) | `off` leaves distillation to an explicit command. |
+| `EVOLVER_AUTO_PUBLISH` | (off) | `on` sends each draft a background distillation confirms to the Hub for review on its own, as `/evolver-drafts publish` would (`/asset/submit` with a receipt, else `/asset/submit-candidate`); a corrected or unconfirmed draft never goes, a refusal keeps the draft, and every attempt is logged as `published` or `publish_failed`. The `autoPublish` preference does the same where the environment is stripped. |
 
 `~/.evolver/settings.json` may name, per agent and in order, the models a distillation asks before the session's own
 route. Each entry has the shape that agent's session model is recorded in. The file is read again at each
