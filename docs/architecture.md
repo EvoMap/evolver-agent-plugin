@@ -374,7 +374,7 @@ scripts/               pack.mjs, publish-tag.sh
 
   | Report | `task_id` | `evidence` |
   |---|---|---|
-  | Turn end | `<host>:<session>:<turn>` | `tier` `L1` when the last check has a known result, else `none`; `applied: used`; `check` `{kind, passed, fail_then_pass}`; `source` (`observed` or `reported`); `aborted`; `stage: immediate`; `self_assessment` `{verdict, path, tokens, quality, reason, reported_by: agent}` when the answer ends with an `Evolver reuse:` line, a claim that never changes the outcome or tier |
+  | Turn end | `<host>:<session>:<turn>` | `tier` `L1` when the last check has a known result, else `none`; `applied: used`; `check` `{kind, passed, fail_then_pass}`; `source` (`observed` or `reported`); `aborted`; `stage: immediate`; `self_assessment` `{verdict, path, tokens, quality, reported_by: agent}` when the answer ends with an `Evolver reuse:` line (its free-text reason stays on the machine), a claim that never changes the outcome or tier |
   | Next prompt corrects or approves | `…:correction` | `tier: L3`, `applied`, `stage: correction` |
   | Next session finds the edits kept or reverted | `…:retention` | `tier: L2`, `applied`, `stage: retention` |
 
