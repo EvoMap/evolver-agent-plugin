@@ -66,6 +66,7 @@ function turnLinesOf(turn, root) {
     ...steps,
     ...textLines('answer', turn.answer),
     ...textLines('correction', turn.correction),
+    ...(turn.accepted === true && !turn.correction ? [{ kind: 'accepted', text: 'The person accepted this turn\'s result.' }] : []),
   ];
 }
 

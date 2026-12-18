@@ -2,16 +2,19 @@
 // Copyright (c) 2026 EvoMap
 
 import { draftSourcesOf, withoutDraftsForTurn } from '../distill.js';
-import { rangeOf, withCorrection, withSessionActivity } from '../distill/range.js';
+import { rangeOf, withAcceptance, withCorrection, withSessionActivity } from '../distill/range.js';
 import { correctionTextOf } from '../distill/work-turn.js';
 import { promptTextOf, recallStrategy, recentTurnsOf, sessionTitleOf, taskTextOf } from '../recall.js';
+import { SELF_ASSESSMENT_INSTRUCTION } from '../self-assessment.js';
 import { correctionReportsOf, followUpLabelOf } from '../session/follow-ups.js';
 import { boundTurn, joinedWaiting, listedIdsOf, openedTurn, sessionOf, withInjection, withShown, withTurnHead, withWaiting, withWithheld } from '../session/state.js';
 import { scheduleDueDistillation } from './distill-session.js';
 import { recallRequestOf } from './recall-request.js';
 import { TASKS } from './ports.js';
 
-export const CLOSING = 'Apply them where they fit.';
+// The last paragraph of every injected strategy: the agent closes its answer with a one-line verdict on the strategy
+// (see lib/self-assessment.js), which the person reads and the turn's reuse report carries as the agent's claim.
+export const CLOSING = `${SELF_ASSESSMENT_INSTRUCTION}\nApply them where they fit.`;
 // A Recipe still pending this close to the hook's deadline gives way to the single strategy, which needs the rest to be booked.
 const RECIPE_MARGIN_MS = 300;
 const LATE_RECIPE_WAIT_MS = 6_000;
@@ -68,6 +71,10 @@ async function labelFollowUp(ports, sessionId, prompt) {
     skipped = correction.skipped;
     await candidates.update((pending) => withCorrection(pending, sessionId, session.turn, correctionTextOf(promptTextOf(prompt)), clock.now(), correction));
     if (correction.turn > 0) await drafts.update((list) => withoutDraftsForTurn(list, sessionId, correction.turn, correction.sessionEpoch));
+  }
+  // Acceptance closes a correction episode: the last turn redid what the person corrected, and they took it.
+  if (label === 'praise' && session.turn > 0) {
+    await candidates.update((pending) => withAcceptance(pending, sessionId, session.turn, clock.now(), session));
   }
   // Read again: a turn end that overlapped the waits above may have left newer reuses to label.
   const { labelable } = sessionOf(await sessions.read(sessionId));

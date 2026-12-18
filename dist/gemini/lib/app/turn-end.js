@@ -9,7 +9,7 @@ import { isWorkTurn, workTurnOf } from '../distill/work-turn.js';
 import { answerTextOf } from '../recall.js';
 import { reportedReuseOf } from '../reuse.js';
 import { closedTurn, isSettling, markedReported, pendingReportsOf, sessionOf, settledSession, unreportedOf, withPendingReports } from '../session/state.js';
-import { trialControlEntriesOf } from '../trial-control.js';
+import { trialControlEntriesOf, unsettledControlOf } from '../trial-control.js';
 import { reasonOfNativeStatus } from '../turn-outcomes.js';
 import { turnRecordOf } from '../turn/record.js';
 import { scheduleDueDistillation } from './distill-session.js';
@@ -51,16 +51,18 @@ async function closeTurn({ sessions, clock }, sessionId, turnId, expected, closi
 // reported twice, which the outbox keys away, rather than never.
 // Controls that could not be queued wait in the session for the next turn or session end. Hosts that accept inferred
 // completion also retry unreported injections at the next turn end.
-async function reportTurn({ identity, sessions, reports, clock, confirmTurnCompletion }, sessionId, opened, { reason, checks, source, verified }) {
+async function reportTurn({ identity, sessions, reports, clock, confirmTurnCompletion }, sessionId, opened, { reason, checks, source, verified, answer = '' }) {
   const session = sessionOf(await sessions.read(sessionId));
-  if (session.sessionEpoch !== opened.sessionEpoch) return { queued: [], controls: 0, strategies: [] };
+  if (session.sessionEpoch !== opened.sessionEpoch) return { queued: [], controls: 0, unsettled: [], strategies: [] };
   // Native evidence covers exactly the turn that produced it.
   const due = verified ? unreportedOf(session, sessionId, opened.turn)
     .filter((asset) => !confirmTurnCompletion || asset.turn === opened.turn) : [];
-  const queued = turnReportsOf(identity, due, { reason, checks, source });
+  const queued = turnReportsOf(identity, due, { reason, checks, source, answer, turn: opened.turn });
   const retries = confirmTurnCompletion ? pendingReportsOf(session, sessionId, opened.turn - 1) : [];
-  const controls = [...session.pendingControls, ...(verified ? trialControlsOf(identity, session, sessionId, opened, checks) : [])];
-  const result = { queued, controls: controls.length + retries.length, strategies: due.map((asset) => asset.strategyText) };
+  const turnControls = verified ? trialControlsOf(identity, session, sessionId, opened, checks) : [];
+  const controls = [...session.pendingControls, ...turnControls];
+  const unsettled = turnControls.map(unsettledControlOf).filter((control) => control !== null);
+  const result = { queued, controls: controls.length + retries.length, unsettled, strategies: due.map((asset) => asset.strategyText) };
   try {
     await reports.enqueue([...retries.map(({ entry }) => entry), ...queued, ...controls]);
   } catch (error) {
@@ -79,8 +81,8 @@ async function reportTurn({ identity, sessions, reports, clock, confirmTurnCompl
     if (current.sessionEpoch !== opened.sessionEpoch) return undefined;
     const session = markedReported(current, [...due, ...retries.map(({ asset }) => asset)], clock.now()) ?? current;
     if (!sameTurn(session, opened)) return withoutPendingControls(session, controls);
-    const keepsLabelable = opened.isCommand || queued.length === 0;
-    const labelable = keepsLabelable ? session.labelable : queued.map(({ report }) => reportedReuseOf(report));
+    const keepsLabelable = opened.isCommand || queued.length + unsettled.length === 0;
+    const labelable = keepsLabelable ? session.labelable : [...queued.map(({ report }) => reportedReuseOf(report)), ...unsettled];
     return { ...withoutPendingControls(session, controls), labelable };
   });
   return result;
@@ -278,10 +280,10 @@ async function recordTurn(ports, sessionId, opened, { reason, answer, model, pro
   const isOrdered = Boolean(observed) || notes.ordered !== false;
   const verified = isOrdered && (!ports.confirmTurnCompletion || (reason === 'answer' && finished.answer
     && finished.checks.length > 0 && finished.checks.every((check) => verdictOf(check) !== 'unknown')));
-  const { queued, controls, strategies, failure: reportFailure } = await reportTurn(ports, sessionId, opened,
-    { reason, checks: finished.checks, source, verified });
+  const { queued, controls, unsettled, strategies, failure: reportFailure } = await reportTurn(ports, sessionId, opened,
+    { reason, checks: finished.checks, source, verified, answer: finished.answer });
   if ((await ports.sessions.read(sessionId)).sessionEpoch !== opened.sessionEpoch) return null;
-  const reuses = queued.map(({ report }) => reportedReuseOf(report));
+  const reuses = [...queued.map(({ report }) => reportedReuseOf(report)), ...unsettled];
   let failure = reportFailure;
   // A prior attempt with cached reports may already have appended retention before its bookkeeping failed.
   const retentionMayHaveRun = Object.values(opened.injected ?? {})

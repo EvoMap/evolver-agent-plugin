@@ -20,7 +20,8 @@ test('a recalled Recipe books each step under its own text, and the turn keeps t
   const { ports } = withRecipe();
   const { injection } = await promptSubmitted(ports, { sessionId: 's1', prompt: PROMPT, ...WAIT });
   assert.match(injection, /^\[Evolution Memory\] Recipe: Stabilise flaky redis connection retries \(EvoMap network, 2 steps, in order\):/);
-  assert.ok(injection.endsWith('Follow the steps in order. Apply them where they fit.'));
+  assert.ok(injection.includes('Follow the steps in order. When you finish, end your final answer with one line'));
+  assert.ok(injection.endsWith('\nApply them where they fit.'));
   const { injected } = await sessionIn(ports);
   assert.deepEqual(Object.keys(injected), STEP_IDS);
   assert.equal(injected['sha256:step2'].strategyText, '[Evolution Memory] Close the redis client (EvoMap network):\n1. Close the connection in the global teardown hook');

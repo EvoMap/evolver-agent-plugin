@@ -17,7 +17,7 @@ test('preferences survive a fresh hook with stripped environment and keep explic
     assert.equal(settingsOf({}, file).autoDistill, false);
     assert.equal(settingsOf({ EVOLVER_RECALL: 'on' }, file).recall, true);
     assert.equal(settingsOf({ EVOLVER_AUTO_DISTILL: 'off' }, file).autoDistill, false);
-    assert.deepEqual(settingsOf({ EVOLVER_RECALL: 'off' }), { recall: false, autoDistill: true });
+    assert.deepEqual(settingsOf({ EVOLVER_RECALL: 'off' }), { recall: false, autoDistill: true, autoPublish: false });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

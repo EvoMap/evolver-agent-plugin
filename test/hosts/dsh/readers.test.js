@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
+import { dshRuntimeVersion } from '../../../hosts/dsh/dist/runtime-version.js';
 import { answerTextOf, modelOf, personTextOf } from '../../../hosts/dsh/messages.js';
 import profile from '../../../hosts/dsh/profile.js';
 import { editedFilesOf, toolNoteOf } from '../../../hosts/dsh/tools.js';
@@ -104,4 +107,22 @@ test('commands come typed from the dsh command registry, never from a prompt', (
   assert.deepEqual(profile.commands.parse({ command: 'evolver-search', arguments: '  redis retries ' }), { name: 'evolver-search', args: 'redis retries' });
   assert.equal(profile.commands.parse({ messages: [{ source: { kind: 'user' }, content: [{ type: 'text', text: '/evolver-status' }] }] }), null);
   assert.equal(profile.commands.answerReachesModel, true);
+});
+
+test('the dsh version comes from the app-boot beside the entry dsh started from, through a link as the CLI\'s bin is', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'evolver-dsh-runtime-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cli = join(root, 'lib', 'node_modules', '@deepseek-ai', 'dsh');
+  const appBoot = join(cli, 'node_modules', '@deepseek-ai', 'dsh-app-boot');
+  mkdirSync(join(cli, 'lib'), { recursive: true });
+  mkdirSync(appBoot, { recursive: true });
+  writeFileSync(join(cli, 'lib', 'bin.js'), '');
+  writeFileSync(join(appBoot, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-app-boot', version: '0.3.0-rc.1' }));
+  mkdirSync(join(root, 'bin'));
+  symlinkSync(join(cli, 'lib', 'bin.js'), join(root, 'bin', 'dsh'));
+  assert.equal(dshRuntimeVersion(join(root, 'bin', 'dsh')), '0.3.0-rc.1');
+  assert.equal(dshRuntimeVersion(join(root, 'elsewhere.js')), null, 'an entry outside dsh names no version');
+  assert.equal(dshRuntimeVersion(undefined), null);
+  assert.equal(profile.payload.agentVersion({ dshVersion: '0.3.0-rc.1' }), '0.3.0-rc.1');
+  assert.equal(profile.payload.agentVersion({ dshVersion: null }), null);
 });

@@ -46,16 +46,28 @@ async function storedForPublication(ports, draft, signal) {
 }
 
 async function publish(ports, listed, signal) {
+  const published = await publishedDraft(ports, listed, signal);
+  return published.ok ? success(published.text) : failure(published.text);
+}
+
+/**
+ * Offers one draft to the EvoMap Hub, the same way whoever asks: refused when a correction invalidated it or
+ * distillation never confirmed it; a private preview is stored by the Proxy first; then `/asset/submit` with its
+ * receipt, or `/asset/submit-candidate` without one, for the Hub to review. `{ ok, text }`; a submitted draft leaves
+ * the list, any other keeps it.
+ */
+export async function publishedDraft(ports, listed, signal) {
+  const as = (result) => ({ ok: result.ok, text: result.text });
   const blocked = await publicationBlock(ports, listed);
-  if (blocked) return blocked;
+  if (blocked) return as(blocked);
   const { draft, refused } = listed.request ? await storedForPublication(ports, listed, signal) : { draft: listed };
-  if (refused) return refused;
+  if (refused) return as(refused);
   const started = await dispatched(ports, draft, submitRequestOf(draft), signal);
-  if (!started) return invalidatedDraft(draft);
+  if (!started) return as(invalidatedDraft(draft));
   const answered = await started.response;
-  if (!answered.ok) return failure(`"${draft.title}" was not submitted: ${answered.error}. The draft was kept.`);
+  if (!answered.ok) return { ok: false, text: `"${draft.title}" was not submitted: ${answered.error}. The draft was kept.` };
   await ports.drafts.update((list) => withoutSubmittedDraft(list, draft));
-  return success(`Submitted "${draft.title}" to the EvoMap Hub for review (message ${answered.data?.message_id ?? 'pending'}).`);
+  return { ok: true, text: `Submitted "${draft.title}" to the EvoMap Hub for review (message ${answered.data?.message_id ?? 'pending'}).` };
 }
 
 export default {

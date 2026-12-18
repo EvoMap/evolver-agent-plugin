@@ -5,13 +5,15 @@ import { lstatSync, readFileSync } from 'node:fs';
 
 import { withLock, writeState } from './store/file-lock.js';
 
-const KEYS = ['recall', 'autoDistill', 'distillFallbackModels'];
+const KEYS = ['recall', 'autoDistill', 'autoPublish', 'distillFallbackModels'];
+// A switch that sends work to the network opens only on a clear yes.
+const ON_VALUES = new Set(['on', '1', 'true', 'yes']);
 const MAX_FALLBACK_MODELS = 8;
 const MODEL_ID = /^[^\s\u0000-\u001F\u007F,]{1,128}$/;
 const isModelList = (value) => Array.isArray(value) && value.length <= MAX_FALLBACK_MODELS && value.every((id) => typeof id === 'string' && MODEL_ID.test(id));
 function checked(value) {
   if (!value || Array.isArray(value) || typeof value !== 'object' || Object.entries(value).some(([key, setting]) => !KEYS.includes(key)
-    || (key === 'distillFallbackModels' ? !isModelList(setting) : typeof setting !== 'boolean'))) throw new Error('Plugin settings must contain only boolean recall and autoDistill fields, and an optional distillFallbackModels list of model ids.');
+    || (key === 'distillFallbackModels' ? !isModelList(setting) : typeof setting !== 'boolean'))) throw new Error('Plugin settings must contain only boolean recall, autoDistill and autoPublish fields, and an optional distillFallbackModels list of model ids.');
   return value;
 }
 
@@ -35,12 +37,16 @@ export function settingsOf(env, file) {
   const effective = saved => ({
     recall: env.EVOLVER_RECALL === undefined ? saved.recall ?? true : env.EVOLVER_RECALL !== 'off',
     autoDistill: env.EVOLVER_AUTO_DISTILL === undefined ? saved.autoDistill ?? true : env.EVOLVER_AUTO_DISTILL !== 'off',
+    // Off unless the person turns it on: a background distillation's drafts then go to the Hub for review on their own.
+    // The environment reads like the other switches: unset defers to the file, `off` (or `0`, `false`) turns it off, and
+    // `on` (or `1`, `true`) turns it on; any other value is no decision and leaves it off.
+    autoPublish: env.EVOLVER_AUTO_PUBLISH === undefined ? saved.autoPublish ?? false : ON_VALUES.has(String(env.EVOLVER_AUTO_PUBLISH).trim().toLowerCase()),
     ...(fallbacksOf(saved).length > 0 && { distillFallbackModels: fallbacksOf(saved) }),
   });
   if (!file) return effective({});
   let saved = {}, error;
   try { saved = readSaved(file); } catch { error = INVALID; }
-  const settings = { ...(error ? { recall: false, autoDistill: false } : effective(saved)), file, error };
+  const settings = { ...(error ? { recall: false, autoDistill: false, autoPublish: false } : effective(saved)), file, error };
   settings.configure = async patch => {
     if (error) throw new Error(error);
     checked(patch);

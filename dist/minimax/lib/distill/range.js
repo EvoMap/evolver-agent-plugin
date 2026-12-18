@@ -72,7 +72,7 @@ export function baseFor(pending, sessionId, workTurn, { sessionEpoch } = {}) {
 
 function joinedTurns(turns, workTurn) {
   const known = turns.find((turn) => turn.turn === workTurn.turn);
-  const merged = known ? { ...workTurn, at: known.at, ...(known.correction && { correction: known.correction }) } : workTurn;
+  const merged = known ? { ...workTurn, at: known.at, ...(known.correction && { correction: known.correction }), ...(!known.correction && known.accepted && { accepted: true }) } : workTurn;
   return [...turns.filter((turn) => turn.turn !== workTurn.turn), merged].sort((left, right) => left.turn - right.turn).slice(-MAX_RANGE_TURNS);
 }
 
@@ -116,7 +116,28 @@ export function withoutWorkTurn(pending, sessionId, turnNumber, { sessionEpoch }
 export function withCorrection(pending, sessionId, turnNumber, text, now, { sessionEpoch } = {}) {
   const range = rangeOf(pending, sessionId);
   if (!text || !range?.turns.some((turn) => turn.turn === turnNumber) || isOtherEpoch(sessionEpoch, range)) return undefined;
-  const turns = range.turns.map((turn) => (turn.turn === turnNumber ? { ...turn, correction: text } : turn));
+  const turns = range.turns.map((turn) => {
+    if (turn.turn !== turnNumber) return turn;
+    const { accepted, ...rest } = turn;
+    return { ...rest, correction: text };
+  });
+  return { ...pending, [sessionId]: { ...range, turns, changedAt: changedAtAfter(range, now) } };
+}
+
+/**
+ * The person's next prompt accepted `turnNumber` (thanks, it works): the turn is marked `accepted`, which closes a
+ * correction episode when an earlier turn of the range was corrected (see `correctionEpisodesOf`). A turn holds one
+ * verdict of the person's at a time: acceptance takes back a correction it had, as a later correction takes back the
+ * acceptance (see `withCorrection`).
+ */
+export function withAcceptance(pending, sessionId, turnNumber, now, { sessionEpoch } = {}) {
+  const range = rangeOf(pending, sessionId);
+  if (!range?.turns.some((turn) => turn.turn === turnNumber) || isOtherEpoch(sessionEpoch, range)) return undefined;
+  const turns = range.turns.map((turn) => {
+    if (turn.turn !== turnNumber) return turn;
+    const { correction, ...rest } = turn;
+    return { ...rest, accepted: true };
+  });
   return { ...pending, [sessionId]: { ...range, turns, changedAt: changedAtAfter(range, now) } };
 }
 

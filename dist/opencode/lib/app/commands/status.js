@@ -27,7 +27,7 @@ function signInLine(state) {
 
 function chosenSettingsOf(settings) {
   if (!settings) return null;
-  return { recall: settings.recall, auto_distill: settings.autoDistill, ...(settings.file && { file: settings.file }), ...(settings.error && { error: settings.error }) };
+  return { recall: settings.recall, auto_distill: settings.autoDistill, auto_publish: settings.autoPublish === true, ...(settings.file && { file: settings.file }), ...(settings.error && { error: settings.error }) };
 }
 
 // The version is read from the Proxy's settings record and the status from its answer, in two calls; across a

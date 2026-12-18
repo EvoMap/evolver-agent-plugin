@@ -49,10 +49,15 @@ async function repositoryOf(dir, options) {
   return Number.isInteger(result?.code) && NOT_A_REPOSITORY.test(result.stderr ?? '') ? NOT_GIT : UNREADABLE;
 }
 
-/** `null` when `dir` may be read as a tree of `within`'s repository, else the snapshot to record instead. */
+/**
+ * `null` when `dir` may be read as a tree of `within`'s repository, else the snapshot to record instead. A session
+ * directory that is no repository at all (a plain workspace folder) claims no tree, so a check that changed into a
+ * repository is that repository's tree: the session's work happened there.
+ */
 async function outsideRepositoryOf(dir, within, options) {
   const [mine, theirs] = await Promise.all([repositoryOf(dir, options), repositoryOf(within, options)]);
   if (mine.kind === 'unreadable' || theirs.kind === 'unreadable') return { snapshot: { diff_omitted: DIFF_OMITTED.UNAVAILABLE } };
+  if (mine.kind === 'repository' && theirs.kind === 'not_git') return null;
   return mine.kind === 'repository' && theirs.kind === 'repository' && mine.path === theirs.path ? null : { snapshot: null };
 }
 

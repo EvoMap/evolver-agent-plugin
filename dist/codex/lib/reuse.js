@@ -106,12 +106,13 @@ export function retentionReportOf(reuse, retentionClass) {
 const MAX_LOCAL_FAILURES = 3;
 const REJECTED_BY_HUB = /^hub (?:400|422)\b/;
 
-// A trial control whose withholding is unknown or expired, or was answered already, would get the same answer again.
-const NOT_WITHHELD = 'not_withheld';
+// A trial control whose withholding is unknown or expired, or was answered already, would get the same answer again;
+// so would a follow-up for a control that is settled already or was never taken.
+const UNANSWERABLE_CONTROL = new Set(['not_withheld', 'not_settleable']);
 const TAKEN_REASONS = new Set(['duplicate_report', 'duplicate']);
 
 function isRejection(data) {
-  return data?.terminal === true || REJECTED_BY_HUB.test(String(data?.reason ?? '')) || data?.reason === NOT_WITHHELD;
+  return data?.terminal === true || REJECTED_BY_HUB.test(String(data?.reason ?? '')) || UNANSWERABLE_CONTROL.has(data?.reason);
 }
 
 function isTaken(data) {
@@ -153,22 +154,33 @@ async function recordedLocally(recordLocally, { report, sessionId }) {
 
 const VALIDATION_ERROR = 'validation_error';
 
-const isRefusedForSource = (delivery, report) => delivery.verdict === REJECTED && delivery.reason === VALIDATION_ERROR && report.evidence?.source !== undefined;
+const isRefusedForSource = (delivery, report) => delivery.verdict === REJECTED && delivery.reason === VALIDATION_ERROR
+  && (report.evidence?.source !== undefined || report.evidence?.self_assessment !== undefined);
 
+// The fields a Hub that refused the report may not know, newest first: one it refuses for a newer field gets the
+// report back without that field alone, and only a refusal of a report that has none of them left drops the older ones.
 function withoutAnnotations(report) {
+  const { self_assessment: selfAssessment, ...rest } = report.evidence;
+  if (selfAssessment !== undefined) return { ...report, evidence: rest };
   const { source, reported_by: reportedBy, ...evidence } = report.evidence;
   return { ...report, evidence };
 }
 
-// A Hub that does not know `evidence.source` (nor `reported_by`, its companion on an agent's own report) refuses the
-// whole report as invalid, though the rest of it is evidence it takes: the report goes once more without both, and
-// that answer settles it. The outbox keeps the report as last sent.
+// A Hub that does not know `evidence.self_assessment`, or `evidence.source` (nor `reported_by`, its companion on an
+// agent's own report), refuses the whole report as invalid, though the rest of it is evidence it takes: the report goes
+// again without the newest of those fields, then, refused again, without the older ones too, and that answer settles
+// it. The outbox keeps the report as last sent.
 async function postedOf(ledgers, entry) {
-  const first = await postToHub(ledgers.proxyFetch, entry);
-  const resent = isRefusedForSource(first, entry.report) ? withoutAnnotations(entry.report) : null;
-  const delivery = resent ? await postToHub(ledgers.proxyFetch, { ...entry, report: resent }) : first;
+  let report = entry.report;
+  let delivery = await postToHub(ledgers.proxyFetch, entry);
+  let resent = false;
+  while (isRefusedForSource(delivery, report)) {
+    report = withoutAnnotations(report);
+    resent = true;
+    delivery = await postToHub(ledgers.proxyFetch, { ...entry, report });
+  }
   if (delivery.verdict === REJECTED) await ledgers.onRejected({ taskId: entry.report.task_id, assetId: entry.report.asset_id, ...delivery });
-  return resent ? { ...delivery, report: resent } : delivery;
+  return resent ? { ...delivery, report } : delivery;
 }
 
 async function attemptOf(ledgers, entry) {

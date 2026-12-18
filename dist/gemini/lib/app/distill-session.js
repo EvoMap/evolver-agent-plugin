@@ -2,11 +2,14 @@
 // Copyright (c) 2026 EvoMap
 
 import { sameDraftSource } from '../distill.js';
+import { withOutcome } from '../distill/outcomes.js';
 import { methodsReplyOf } from '../distill/method.js';
 import { claimedDue, claimedOwn, hasDueRange, nextDueAt, rangeOf, rangeSessionOf, RETRY_BASE_MS, settledRange, TRIGGERS, withoutExpiredLeftovers } from '../distill/range.js';
 import { isDiscarded, isParked, isSchemaRejection, isSettled, needsAgentModel, postedOutcomeOf, PRIVATE_PREVIEW_UNAVAILABLE } from '../distill/result.js';
 import { DISTILL_TIMEOUT_MS, distillClaimed, distillationOf, draftWasCorrected, postedReply } from './distill-run.js';
 import { TASKS } from './ports.js';
+import { publishedDraft } from './commands/drafts.js';
+import { taskSessionId } from './turn-reports.js';
 
 export { DISTILL_TIMEOUT_MS, draftWasCorrected };
 // A range due already was missed by the pass that just ran (it came due meanwhile) or by one that failed before
@@ -130,7 +133,54 @@ export async function distillDue(ports) {
       throw error;
     }
   }
-  return confirmDraftOutcomes(ports, outcomes);
+  return autoPublished(ports, await confirmDraftOutcomes(ports, outcomes));
+}
+
+/**
+ * With `autoPublish` on, each draft a background distillation just confirmed goes to the Hub for review, exactly as
+ * `/evolver-drafts publish` would send it: corrected or unconfirmed drafts are refused the same way, and the Hub, not
+ * the plugin, decides what is accepted. The list is read again before each draft, and a draft is taken only when the
+ * row saved now is the very draft this run confirmed (same id and source), so a newer or replaced draft is never sent
+ * in its place. Each attempt, and each draft it had to leave, is logged; a log that cannot be written never stops
+ * the rest, and a failure keeps the draft for the person.
+ */
+async function autoPublished(ports, outcomes) {
+  if (ports.settings?.autoPublish !== true) return outcomes;
+  const fresh = outcomes.flatMap((outcome) => outcome.results ?? []).filter((result) => result.status === 'drafted' && result.draft);
+  for (const { draft } of fresh) {
+    const list = await ports.drafts.read();
+    const saved = (Array.isArray(list) ? list : []).find((row) => row.id === draft.id && sameDraftSource(row, draft));
+    const published = skippedPublicationOf(saved) ?? await attemptedPublication(ports, saved);
+    await loggedPublication(ports, saved ?? draft, published);
+  }
+  return outcomes;
+}
+
+// A draft rewritten under the same source is the newer run's to confirm, and that run publishes it.
+function skippedPublicationOf(saved) {
+  if (!saved) return { ok: false, skipped: true, text: 'the confirmed draft was no longer saved as distilled' };
+  if (saved.pendingCandidateCheck) return { ok: false, skipped: true, text: 'a newer distillation of the same work is checking it; that run publishes it once confirmed' };
+  return null;
+}
+
+async function attemptedPublication(ports, draft) {
+  try {
+    return await publishedDraft(ports, draft, ports.scheduler?.signal);
+  } catch (error) {
+    return { ok: false, text: String(error?.message ?? error) };
+  }
+}
+
+async function loggedPublication(ports, draft, published) {
+  const status = published.ok ? 'published' : published.skipped ? 'publish_skipped' : 'publish_failed';
+  try {
+    await ports.outcomes?.update((log) => withOutcome(log, {
+      status, title: draft.title, by: 'auto_publish', ...(!published.ok && { error: published.text }),
+      session: taskSessionId(ports.identity, draft.sessionId), at: ports.clock.now(),
+    }));
+  } catch {
+    // The publication stands, or the draft stays for the person; a lost log line costs neither.
+  }
 }
 
 /** Whether distillation runs in the background here: a model outside the conversation, and the person did not turn it off. */
