@@ -97,6 +97,26 @@ test('a draft replaced under the same source after it was confirmed is not sent 
   assert.deepEqual(submits(made.requests), []);
   const [logged] = (await made.ports.outcomes.read()).filter(({ by }) => by === 'auto_publish');
   assert.equal(logged.status, 'publish_skipped');
+  assert.match(logged.error, /no longer saved/);
+});
+
+test('a draft a newer distillation is rewriting is left to that run, and the log says so', async () => {
+  const made = memoryPorts({ distillAnswer: DRAFTED, project: PROJECT, model: modelAnswering() });
+  made.ports.settings = { autoDistill: true, autoPublish: true };
+  await fixTurn(made.ports, 's1');
+  await sessionEnded(made.ports, { sessionId: 's1', projectDir: '/proj' });
+  const read = made.ports.drafts.read;
+  let reads = 0;
+  made.ports.drafts.read = async () => {
+    const list = await read();
+    reads += 1;
+    return reads > 1 ? list.map((draft) => ({ ...draft, pendingCandidateCheck: true })) : list;
+  };
+  await distillDue(made.ports);
+  assert.deepEqual(submits(made.requests), []);
+  const [logged] = (await made.ports.outcomes.read()).filter(({ by }) => by === 'auto_publish');
+  assert.equal(logged.status, 'publish_skipped');
+  assert.match(logged.error, /newer distillation/);
 });
 
 test('a log that cannot be written never stops the publication or the drafts after it', async () => {
