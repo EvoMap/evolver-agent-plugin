@@ -50,6 +50,8 @@ export default defineProfile({
       || (!turnId(payload) && hostEvent !== 'SessionStart')
       || !isAbsolute(typeof payload.cwd === 'string' ? payload.cwd : ''),
     transcriptPath: () => null,
+    // Desktop hands its own version to the agent, whose hooks inherit it; a standalone CLI names none.
+    agentVersion: (payload, { env }) => env.ZCODE_APP_VERSION?.trim() || null,
   },
   evidence: { toolNote, editedFiles: () => [] },
   turnEnd: {

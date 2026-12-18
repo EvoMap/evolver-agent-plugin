@@ -169,6 +169,21 @@ test('packed ZCode prompt hook injects a Recipe in step order and skips duplicat
   await until(() => f.session().open === false && !f.session().settling);
 });
 
+test('a hook names the ZCode version Desktop handed down, and a standalone CLI none', async t => {
+  const f = await fixture(t);
+  f.status('t1', 'running');
+  await f.hook('SessionStart', { turnId: undefined, source: 'startup' });
+  await f.hook('UserPromptSubmit', { prompt: PROMPT });
+  assert.ok(f.proxy.requests.length > 0);
+  assert.ok(f.proxy.requests.every(({ client }) => client['x-evomap-client-agent'] === 'zcode' && !client['x-evomap-client-agent-version']));
+  f.env.ZCODE_APP_VERSION = '4.0.0';
+  await f.hook('UserPromptSubmit', { prompt: PROMPT, turnId: 't2' });
+  assert.equal(f.proxy.requests.at(-1).client['x-evomap-client-agent-version'], '4.0.0');
+  f.status('t1', 'cancelled');
+  f.status('t2', 'cancelled');
+  await until(() => f.session().open === false && !f.session().settling);
+});
+
 test('only matching native turn and tool IDs count towards a verified turn', async t => {
   const f = await fixture(t);
   await delay(2_000);
