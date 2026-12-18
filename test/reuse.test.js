@@ -469,3 +469,24 @@ test('the Hub delivery alone (no local record) resends a source refusal too', as
   assert.equal(Object.values(outbox)[0].report.evidence.source, undefined);
   assert.deepEqual(sinks.locals, []);
 });
+
+const withAssessment = () => {
+  const report = verified();
+  return { ...report, evidence: { ...report.evidence, self_assessment: { verdict: 'positive', path: 'shorter', tokens: 'same', quality: 'same', reported_by: 'agent' } } };
+};
+
+test('a Hub that refuses only the agent\'s self-assessment gets the report back with its source kept', async () => {
+  const sinks = answering([refusedForSource, { ok: true, data: { recorded: true } }]);
+  const outbox = await deliverPending(sinks, queuedOne(withAssessment()), NOW);
+  assert.equal(sinks.posts[1].body.evidence.self_assessment, undefined);
+  assert.equal(sinks.posts[1].body.evidence.source, 'observed');
+  assert.equal(Object.values(outbox)[0].sentAt, NOW);
+});
+
+test('a Hub that knows neither field sheds the newest first, then the older ones, and stops there', async () => {
+  const sinks = answering([refusedForSource, refusedForSource, refusedForSource]);
+  const outbox = await deliverPending(sinks, queuedOne(withAssessment()), NOW);
+  assert.equal(sinks.posts.length, 3);
+  assert.deepEqual([sinks.posts[1].body.evidence.source, sinks.posts[2].body.evidence.source], ['observed', undefined]);
+  assert.equal(Object.values(outbox)[0].rejectedAt, NOW);
+});
