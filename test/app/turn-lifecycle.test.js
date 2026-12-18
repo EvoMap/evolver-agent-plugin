@@ -301,7 +301,7 @@ test('a range that comes due while another is distilled is woken for shortly aft
   assert.deepEqual(wakeUps.at(-1), { at: ports.clock.now() + MIN_WAKE_DELAY_MS, tasks: ['distill'] });
 });
 
-test('a trial Gene the Proxy withheld from a turn is reported as its control under the withholding\'s id, once the turn ran a check, even after its own end could not queue it', async () => {
+test('a trial Gene the Proxy withheld from a turn is reported as its control under the withholding\'s id, settled by its check when it ran one, even after its own end could not queue it', async () => {
   const later = [
     ['the next turn end', async (ports) => {
       await promptSubmitted(ports, { sessionId: 's1', prompt: 'and explain why the retries were flaky', ...WAIT });
@@ -323,10 +323,26 @@ test('a trial Gene the Proxy withheld from a turn is reported as its control und
     withheld = { asset_id: 'sha256:trial' };
     await verifiedTurn(ports, 's1');
     await end(ports, 's1');
-    assert.deepEqual(queued.filter(({ path }) => path), [
-      { report: { asset_id: 'sha256:trial', withheld_id: 'wh-1', task_id: 'testagent:s1:1', passed: true, platform: 'testagent' }, sessionId: 's1', path: '/asset/trial-control' },
+    const unchecked = name === 'the next turn end' ? [{ asset_id: 'sha256:trial', withheld_id: 'wh-1', task_id: 'testagent:s1:2', platform: 'testagent' }] : [];
+    assert.deepEqual(queued.filter(({ path }) => path).map(({ report }) => report), [
+      { asset_id: 'sha256:trial', withheld_id: 'wh-1', task_id: 'testagent:s1:1', passed: true, platform: 'testagent' }, ...unchecked,
     ], name);
   }
+});
+
+test('a withheld turn that ran no check is reported unsettled and settled by the next prompt\'s label under its withholding', async () => {
+  const { ports, queued } = memoryPorts({ assets: [] });
+  const answered = ports.proxy.request;
+  ports.proxy.request = async (method, path, body) => (path === '/asset/fetch' && !body?.asset_ids
+    ? { ok: true, data: { assets: [], trial_withheld: { asset_id: 'sha256:trial', withheld_id: 'wh-1' } } } : answered(method, path, body));
+  await promptSubmitted(ports, { sessionId: 's1', prompt: PROMPT, ...WAIT });
+  await toolFinished(ports, { sessionId: 's1', note: { kind: 'edit', paths: ['/proj/lib/redis.js'] } });
+  await end(ports, 's1');
+  await promptSubmitted(ports, { sessionId: 's1', prompt: 'perfect, thanks', ...WAIT });
+  assert.deepEqual(queued.filter(({ path }) => path).map(({ report }) => report), [
+    { asset_id: 'sha256:trial', withheld_id: 'wh-1', task_id: 'testagent:s1:1', platform: 'testagent' },
+    { asset_id: 'sha256:trial', withheld_id: 'wh-1', task_id: 'testagent:s1:1:correction', passed: true, platform: 'testagent' },
+  ]);
 });
 
 test('a turn end clears only the pending controls it queued, never one another end left meanwhile', async () => {
