@@ -308,10 +308,11 @@ scripts/               pack.mjs, publish-tag.sh
 
 ## Design decisions
 
-- **Fit is the Hub's call.** Every recall carries the session's task as `context`, and the Hub has a model judge
-  each recalled asset's fit to that task before it answers. The plugin keeps what the Hub answers and adds no
-  word-matching gate of its own: counting words a prompt shares with an asset dropped on-topic Chinese prompts, since
-  a Han bigram weighed half a Latin word, and every asset described in another language than the prompt. Before
+- **Fit and ambiguous follow-ups.** Every recall carries the session's task as `context` for the Hub to judge fit.
+  A short turn-start reference such as “use that hook” can match a different domain on that word alone. If the
+  latest user message provides other clues, the plugin skips single strategies that repeat the sole topic word
+  without any of those clues. It tries the next candidate and may show none. This narrow check leaves translations
+  with no literal match, locally qualified strategies, assigned trials and judged Recipes alone. Before
   recall, `<system-reminder>` blocks, markup and links are stripped from the prompt, so a session notification
   recalls nothing. Lengths are in estimated tokens, not characters (a Han character about one, Latin text about four
   characters to one), so a Chinese strategy is not cut four times shorter than an English one: each line keeps 100
