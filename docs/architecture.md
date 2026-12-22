@@ -67,9 +67,10 @@ Claude Code's options, editable from the `/config` menu, set the same things for
 State lives in `~/.evolver/state/` (WorkBuddy and MiniMax: their plugin data folders), every file named `<host>-<kind>`. The Hub sign-in is one for every host, as Evolver's identity home is: `~/.evolver/login/`.
 
 - **Recall injects nothing.** Hub text recall usually takes 3–11 s and sometimes fails with a Hub 504, which the
-  Proxy relays as HTTP 400. The Hub judges each recalled asset's fit to the session's task and returns only those
-  that fit, so an off-topic prompt usually recalls nothing; the plugin adds no word-matching gate of its own. Engine
-  reminders, markup and links are removed from the prompt first. A long strategy is shortened, not passed over.
+  Proxy relays as HTTP 400. The Hub judges fit against the session's task. On a short follow-up such as “use that
+  hook”, the plugin can also skip a strategy that matches only the ambiguous word and lacks support from the last
+  user message. See **Fit and ambiguous follow-ups** below. The plugin strips engine reminders, markup and links
+  before recall and shortens long strategies to fit the budget.
 - **Every reuse is reported twice.** A host's earlier Evolver plugin is enabled too: `evolver-mods` or
   `evolver-agent-plugin` on Claude Code, `evolver@evomap` on Codex, `evolver@evomap-workbuddy` on WorkBuddy,
   `evolver-antigravity-plugin`, `evolver-opencode-plugin`, or the npm `@evomap/dsh-evolver` in a dsh profile. The earlier `evolver-agent-plugin` 0.1.0 on Claude Code

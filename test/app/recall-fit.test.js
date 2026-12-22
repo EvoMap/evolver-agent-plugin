@@ -83,6 +83,14 @@ test('an ambiguous single match does not veto a judged recipe', async () => {
   assert.deepEqual(match.ids, ['sha256:step1', 'sha256:step2']);
 });
 
+test('short action verbs do not turn a single ambiguous topic into two topics', async () => {
+  const proxy = async () => ({ ok: true, data: { assets: [social] } });
+  for (const verb of ['Use', 'Run', 'Fix']) {
+    const match = await recallStrategy(proxy, `${verb} that hook`, { context });
+    assert.deepEqual(match.ids, [], verb);
+  }
+});
+
 test('avoid a general word-overlap requirement and preserve local or assigned trial candidates', async () => {
   for (const asset of [
     { asset_id: 'translated', short_title: '检查插件输出', strategy: ['检查配置', '运行钩子', '记录输出', '检查回复'] },
