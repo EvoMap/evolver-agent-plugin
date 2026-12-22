@@ -170,6 +170,21 @@ test('a whole turn through the packed hooks: the strategy rides the prompt, the 
   assert.ok(readdirSync(stateFile('')).every((name) => name.startsWith('codex-')), 'every state file carries the agent name');
 });
 
+test('Stop reports a declined strategy as exposure even after a passing check', posix, async () => {
+  const s = session('s-unused');
+  await s.prompt(PROMPT);
+  await s.bash('npm test', PASSED_RUN);
+  const reply = await s.stop('Done.\nEvolver reuse: unused | path: same | tokens: same | quality: same');
+  assert.match(reply.systemMessage, /unused/);
+  assert.doesNotMatch(reply.systemMessage, /check passed|tokens saved/);
+  const report = await waitFor(() => reportOf('codex:s-unused:1'));
+  assert.equal(report.asset_id, ASSET.asset_id);
+  assert.equal(report.outcome, 'mismatched');
+  assert.equal(report.evidence.applied, 'unused');
+  assert.equal(report.evidence.tier, 'none');
+  assert.equal(report.evidence.check, undefined);
+});
+
 test('evolver-evolve typed while a turn runs still hands that turn its checkpoint', posix, async () => {
   const s = session('s-evolve-mid');
   await s.prompt(PROMPT);

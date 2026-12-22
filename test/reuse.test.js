@@ -6,6 +6,7 @@ import { test } from 'node:test';
 
 import { events } from '@evomap/evolver-core';
 
+import { turnReportsOf } from '../lib/app/turn-reports.js';
 import { recordReuseLocally } from '../lib/local-ledger.js';
 import { withQueued } from '../lib/report-outbox.js';
 import {
@@ -403,6 +404,22 @@ function answering(answers) {
     },
   };
 }
+
+test('compatibility retries preserve an unused exposure without writing a local reuse event', async () => {
+  const [entry] = turnReportsOf({ agent: 'codex' }, [{ ...ASSET, sessionId: 's1', turn: 1 }], {
+    turn: 1, reason: 'answer', answer: 'Evolver reuse: unused', checks: [{ command: 'npm test', failed: false }],
+  });
+  const sinks = answering([refusedForSource, refusedForSource, { ok: true, data: { recorded: true } }]);
+  const [settled] = Object.values(await deliverPending(sinks, withQueued({}, [entry], NOW), NOW));
+  assert.equal(settled.sentAt, NOW);
+  assert.equal(sinks.posts.length, 3);
+  for (const { body } of sinks.posts) {
+    assert.deepEqual([body.task_id, body.outcome, body.evidence.applied, body.evidence.tier], ['codex:s1:1', 'mismatched', 'unused', 'none']);
+    assert.equal(body.evidence.check, undefined);
+  }
+  assert.equal(settled.report.evidence.self_assessment, undefined);
+  assert.deepEqual(sinks.locals, []);
+});
 
 test('a report the Hub refuses as invalid for its evidence source goes once more without it, and that answer settles it', async () => {
   const sinks = answering([refusedForSource, { ok: true, data: { recorded: true } }]);
