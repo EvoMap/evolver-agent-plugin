@@ -30,15 +30,36 @@ test('an unused strategy settles once without earning savings, retention, follow
   assert.deepEqual(queued.map(({ report }) => report.task_id), ['testagent:unused:1']);
 });
 
-test('retry after an interrupted enqueue cannot credit an unused injection to the following turn', async () => {
+test('an unordered turn defers the report but keeps its explicit opt-out', async () => {
   const { ports, queued } = memoryPorts();
+  await prompt(ports);
+  const take = ports.notes.take;
+  ports.notes.take = async (...args) => ({ ...await take(...args), ordered: false });
+  await turnEnded(ports, { sessionId, reason: 'answer', answer });
+  assert.equal(queued.length, 0);
+  ports.notes.take = take;
+  await prompt(ports);
+  await toolFinished(ports, { sessionId, note: { kind: 'shell', command: 'npm test', exit: 0 } });
+  await turnEnded(ports, { sessionId, reason: 'answer', answer: 'Done.' });
+  assert.deepEqual(queued.map(({ report }) => [report.task_id, report.evidence.applied, report.evidence.tier]),
+    [['testagent:unused:1', 'unused', 'none']]);
+});
+
+test('retry after an interrupted enqueue cannot credit an unused injection to the following turn', async () => {
+  const next = { ...ASSET, asset_id: 'sha256:' + 'b'.repeat(64), short_title: 'Another strategy' };
+  const { ports, queued, retained } = memoryPorts({ assets: [ASSET, next] });
   await prompt(ports);
   const enqueue = ports.reports.enqueue;
   ports.reports.enqueue = async () => { throw new Error('queue offline'); };
   await assert.rejects(turnEnded(ports, { sessionId, reason: 'answer', answer }), /queue offline/);
   ports.reports.enqueue = enqueue;
   await prompt(ports);
-  await turnEnded(ports, { sessionId, reason: 'answer', answer: 'Done.\nEvolver reuse: positive' });
+  await toolFinished(ports, { sessionId, note: { kind: 'shell', command: 'npm test', exit: 0 } });
+  const ended = await turnEnded(ports, { sessionId, reason: 'answer', answer: 'Done.\nEvolver reuse: positive' });
   assert.deepEqual(queued.map(({ report }) => [report.asset_id, report.outcome, report.evidence.applied]),
-    [[ASSET.asset_id, 'mismatched', 'unused']]);
+    [[ASSET.asset_id, 'mismatched', 'unused'], [next.asset_id, 'success', 'used']]);
+  assert.deepEqual(retained.flatMap((entry) => entry.reuses.map((reuse) => reuse.assetId)), [next.asset_id]);
+  const summary = endedTurnSummaryOf(ended, { usage: { input_tokens: 1000 } });
+  assert.match(summary, /unused/);
+  assert.match(summary, /last check passed.*tokens saved/);
 });
