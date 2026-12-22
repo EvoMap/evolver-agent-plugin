@@ -346,8 +346,12 @@ scripts/               pack.mjs, publish-tag.sh
   to. `title` is the host's newest name for the session (120 characters), where it gives one: Claude Code's
   `custom-title` from the end of its transcript. The Hub records both for evaluation and does not rank by them yet.
   The context stays within the Proxy's 16 KiB (2.0.50; 4096 bytes up to 2.0.48): the oldest recent turns go first,
-  a prompt with its answer, and only then is the task cut. The Hub
-  judges each recalled asset's fit to the task with it, never recalls by it. The text recall also carries `project_dir`, the session's project directory,
+  a prompt with its answer, and only then is the task cut. The Hub judges each recalled asset's fit to the task
+  with this context. For text recall the plugin takes up to eight `signals` from Unicode words and identifiers
+  in the prompt, normalised to NFC, with error names first. Unsegmented CJK runs stay in the query text.
+  A short prompt that points back to an earlier turn and names at most one topic can add one signal from the most
+  recent user prompt left in the cleaned context. The Proxy also uses these signals for local matching. The original
+  query and Recipe search stay unchanged. The text recall also carries `project_dir`, the session's project directory,
   for the Proxy to recognise the project by, so its local project notes and project-bound Genes can be recalled. A
   prompt's opening is often its boilerplate, and an error line alone names no
   task: an offline replay of 53 SWE runs fired on 15 failed
