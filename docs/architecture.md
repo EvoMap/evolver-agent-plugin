@@ -67,9 +67,9 @@ Claude Code's options, editable from the `/config` menu, set the same things for
 State lives in `~/.evolver/state/` (WorkBuddy and MiniMax: their plugin data folders), every file named `<host>-<kind>`. The Hub sign-in is one for every host, as Evolver's identity home is: `~/.evolver/login/`.
 
 - **Recall injects nothing.** Hub text recall usually takes 3–11 s and sometimes fails with a Hub 504, which the
-  Proxy relays as HTTP 400. The Hub judges each recalled asset's fit to the session's task and returns only those
-  that fit, so an off-topic prompt usually recalls nothing; the plugin adds no word-matching gate of its own. Engine
-  reminders, markup and links are removed from the prompt first. A long strategy is shortened, not passed over.
+  Proxy relays as HTTP 400. The Hub judges fit against the session's task. At turn start a remote strategy whose
+  stated scope conflicts with the request can also be skipped (see **Conflicting subjects**). The plugin removes
+  engine reminders, markup and links before recall and shortens long strategies to fit the budget.
 - **Every reuse is reported twice.** A host's earlier Evolver plugin is enabled too: `evolver-mods` or
   `evolver-agent-plugin` on Claude Code, `evolver@evomap` on Codex, `evolver@evomap-workbuddy` on WorkBuddy,
   `evolver-antigravity-plugin`, `evolver-opencode-plugin`, or the npm `@evomap/dsh-evolver` in a dsh profile. The earlier `evolver-agent-plugin` 0.1.0 on Claude Code
@@ -308,10 +308,9 @@ scripts/               pack.mjs, publish-tag.sh
 
 ## Design decisions
 
-- **Fit is the Hub's call.** Every recall carries the session's task as `context`, and the Hub has a model judge
-  each recalled asset's fit to that task before it answers. The plugin keeps what the Hub answers and adds no
-  word-matching gate of its own: counting words a prompt shares with an asset dropped on-topic Chinese prompts, since
-  a Han bigram weighed half a Latin word, and every asset described in another language than the prompt. Before
+- **Task fit.** Every recall carries the session's task as `context` for the Hub to judge fit. The plugin avoids
+  a general word-overlap threshold. Counting shared words dropped relevant Chinese results and strategies
+  written in a different language from the prompt. Before
   recall, `<system-reminder>` blocks, markup and links are stripped from the prompt, so a session notification
   recalls nothing. Lengths are in estimated tokens, not characters (a Han character about one, Latin text about four
   characters to one), so a Chinese strategy is not cut four times shorter than an English one: each line keeps 100
@@ -319,6 +318,13 @@ scripts/               pack.mjs, publish-tag.sh
   lines and as many others as fit, giving up a compiled Gene's `Exact …` contract lines first and its `Do not use
   when` line next, then names how many lines of which asset it left out. A Recipe, likewise, is
   taken only from an answer the Hub judged (below).
+- **Conflicting subjects.** A high score or a missing score can accompany a strategy for an unrelated task.
+  For automatic single remote results the plugin compares the prompt with both `signals_match` and the
+  strategy's name, summary or positive preconditions. It recognises memory retrieval, field parsing and
+  social media content. A shared diagnostic, a relevant step or the latest user
+  message in the supplied context can connect the subjects. Explicit topic switches disregard the older subject.
+  Unknown subjects and sparse evidence keep the Hub's decision. The plugin tries the next eligible strategy
+  on conflict. This check leaves local results, trials, explicit search, failure recall and Recipes alone.
 - **Recipes.** A Recipe is an ordered chain of strategies. Each prompt is searched for Recipes
   (`POST /recipe/search`, with the same `context` as the text recall) alongside the text recall, both at once, and a
   fitting Recipe comes before a single strategy. Recipe search alone has no relevance floor, and a few shared words
