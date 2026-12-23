@@ -48,6 +48,10 @@ test('later candidates remain eligible even with shared terms; quoted commands, 
   }
   for (const text of [
     'Do not forget to inspect audit history and signature records.',
+    'Do not use a script while checking audit history and signature records.',
+    'Do not skip checking audit history and signature records.',
+    'Không biết cách kiểm tra audit history và signature records. Chỉ em với.',
+    'Không thấy audit history và signature records. Cần kiểm tra.',
     'Do not modify the originals when you inspect audit history and signature records.',
     "Don't know how to inspect audit history and signature records. Please help.",
     'Không thấy audit history và signature records, giúp mình với.',
@@ -68,6 +72,7 @@ test('evidence belongs to the instruction, including non-English boundaries and 
   const sparse = { asset_id: 'sparse', strategy: ASSET.strategy };
   assert.deepEqual(await choose('禁止发布目录！只问候。', [{ ...sparse, summary: '发布目录' }]), []);
   assert.deepEqual(await choose(prompt, [{ ...sparse, signals_match: ['signature records', 'audit history'] }]), []);
+  assert.deepEqual(await choose('Em đừng inspect audit history and signature records. Chỉ đếm dòng.', [audit]), []);
   assert.deepEqual(await choose(prompt, [{ ...sparse, payload: { strategy: [audit.summary, ...ASSET.strategy] }, strategy: null }]), []);
   assert.deepEqual(await choose(prompt, [{ ...sparse, signals_match: ['audit'] }]), ['sparse']);
   assert.deepEqual(await choose(prompt, [{ ...sparse, summary: 'Count lines. Do not inspect audit history and signature records.' }]), ['sparse']);
