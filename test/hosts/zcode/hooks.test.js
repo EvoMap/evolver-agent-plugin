@@ -318,6 +318,29 @@ test('a later unfinished check cannot promote an earlier pass on a completed tur
   assert.deepEqual(reports(f), []);
 });
 
+test('ZCode bounds its Stop note without losing the closing verdict or promoting an example', async () => {
+  const marker = 'Evolver reuse: unused | path: same | tokens: cost | quality: same';
+  for (const [responseText, applied] of [
+    ['a'.repeat(3_001) + '\n' + marker + ' — private explanation', 'unused'],
+    ['a'.repeat(2_999 - marker.length) + '\n' + marker + '\nThat was an example.', 'used'],
+  ]) {
+    const { ports, queued } = memoryPorts();
+    ports.confirmTurnCompletion = true;
+    ports.turnStatus = () => null;
+    const driver = createDriver({ profile, ports, lifetime: 'ephemeral' });
+    const base = { sessionId: 's1', turnId: 't1', cwd: process.cwd() };
+    await driver.handle('UserPromptSubmit', { ...base, prompt: PROMPT });
+    for (const event of ['PreToolUse', 'PostToolUse']) await driver.handle(event, { ...base, ...shell('t1', 'check', 0) });
+    await driver.handle('Stop', { ...base, responseText });
+    const ended = await turnEnded(ports, { ...base, reason: 'answer' });
+    assert.ok(ended.record.answer.length <= 3_000);
+    assert.doesNotMatch(ended.record.answer, /private explanation/);
+    const { evidence } = queued[0].report;
+    assert.equal(evidence.applied, applied);
+    assert.equal(evidence.self_assessment?.tokens, applied === 'unused' ? 'cost' : undefined);
+  }
+});
+
 test('a check result and Stop re-arm native status observation for a long turn', async () => {
   const { ports, scheduled } = memoryPorts();
   ports.confirmTurnCompletion = true;

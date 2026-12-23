@@ -85,7 +85,7 @@ async function interactive(t, expectedErrors = []) {
 
 async function verificationAttempt(host, exit, { followUp, startFollowUp = false, followUpExit, check = command,
   output = 'Fixture shell output reports exit code 0.', timestamp = Date.now(), requestedTool = 'powershell', requestedCommand = check,
-  duplicateCompletion, replayCompletion = false, requestExtras = [] } = {}) {
+  duplicateCompletion, replayCompletion = false, requestExtras = [], finalAnswer = answer } = {}) {
   const transformedContent = await host.transform(PROMPT, { timestamp });
   assert.ok(transformedContent.includes(recipeMarker), 'the SDK hook passes the Recipe to the model');
   const interactionId = randomUUID(), messageId = randomUUID();
@@ -125,7 +125,7 @@ async function verificationAttempt(host, exit, { followUp, startFollowUp = false
   }
   const finalTurn = { interactionId, turnId: followUp ? '2' : '1' };
   await host.emit('assistant.turn_start', finalTurn);
-  await host.emit('assistant.message', { ...finalTurn, originatingMessageId: messageId, content: answer, toolRequests: [] });
+  await host.emit('assistant.message', { ...finalTurn, originatingMessageId: messageId, content: finalAnswer, toolRequests: [] });
   await host.emit('assistant.turn_end', { turnId: finalTurn.turnId });
   await host.stop();
   assert.deepEqual(host.queued, [], 'the first Stop is still provisional');
@@ -218,6 +218,17 @@ test('only a completed Copilot session.idle reports the passing check and saves 
   await host.emit('session.idle', { mode: 'interactive' }, settlement);
   assert.deepEqual(outcomes(), expected, 'replaying idle adds no report');
   assert.deepEqual((await host.candidate()).steps.map(({ kind, command, exit }) => [kind, command, exit]), [['check', command, 0]]);
+});
+
+test('Copilot keeps a long final answer’s unused verdict for each Recipe step at session.idle', async (t) => {
+  const host = await interactive(t);
+  const finalAnswer = 'a'.repeat(10_001) + '\nEvolver reuse: unused | path: same | tokens: same | quality: same — private explanation';
+  await verificationAttempt(host, 0, { finalAnswer });
+  await host.emit('session.idle');
+  assert.deepEqual(host.queued.map(({ report }) => [report.evidence.applied, report.outcome, report.evidence.tier]),
+    [['unused', 'mismatched', 'none'], ['unused', 'mismatched', 'none']]);
+  assert.doesNotMatch(JSON.stringify(host.queued), /private explanation/);
+  assert.equal((await host.candidate()).steps.at(-1).failed, false);
 });
 
 test('Copilot cannot verify an execution whose tool name or command differs from its request', async (t) => {
