@@ -30,6 +30,21 @@ test('an unused strategy settles once without earning savings, retention, follow
   assert.deepEqual(queued.map(({ report }) => report.task_id), ['testagent:unused:1']);
 });
 
+test('reset while saving the opt-out discards the old turn before enqueue', async () => {
+  const { ports, queued, retained } = memoryPorts();
+  await prompt(ports);
+  const { read, update } = ports.sessions;
+  const { sessionEpoch } = await read(sessionId);
+  ports.sessions.update = async (id, mutate) => {
+    if ((await read(id)).settling) await update(id, () => ({ sessionEpoch: sessionEpoch + 1, turn: 0 }));
+    return update(id, mutate);
+  };
+  assert.equal(await turnEnded(ports, { sessionId, reason: 'answer', answer }), null);
+  assert.equal((await read(sessionId)).sessionEpoch, sessionEpoch + 1);
+  assert.deepEqual(queued, []);
+  assert.deepEqual(retained, []);
+});
+
 test('an unordered turn defers the report but keeps its explicit opt-out', async () => {
   const { ports, queued } = memoryPorts();
   await prompt(ports);
