@@ -18,6 +18,7 @@ const parser = {
 };
 const work = 'Sửa bug recall của plugin, giữ Gene đúng chủ đề và mở PR riêng.';
 const question = 'Vì sao vẫn inject Gene xử lý chuỗi khi sửa recall?';
+const mixedLanguage = 'Tạo Issue và sửa bug P1 recall còn sót, tránh chặn nhầm Gene phù hợp.';
 const context = { trigger: 'turn_start', task: 'Review the repository' };
 
 async function choose(text, assets, sent = context, options = {}) {
@@ -28,7 +29,7 @@ async function choose(text, assets, sent = context, options = {}) {
 test('a high, borderline or absent score does not make parser instructions fit recall work', async () => {
   for (const similarity of [0.93, 0.30, undefined]) {
     const asset = { ...parser, similarity };
-    for (const prompt of [work, question, 'Sửa bug recall của Evolver v2']) {
+    for (const prompt of [work, question, mixedLanguage, 'Sửa bug recall của Evolver v2']) {
       assert.deepEqual(await choose(prompt, [asset]), [], prompt);
     }
     assert.deepEqual(await choose('Reject an empty header field in the parser', [asset]), ['fields']);
@@ -111,7 +112,7 @@ test('uncertain evidence preserves the Hub decision, including translations and 
   ]) assert.deepEqual(await choose(prompt, [asset]), [asset.asset_id], prompt);
 });
 
-test('irrelevant remote results leave no delivery or feedback, including after a background retry', async () => {
+async function assertNoDelivery(prompt) {
   const { ports, queued } = memoryPorts({ assets: [] });
   const request = ports.proxy.request;
   const calls = [];
@@ -121,7 +122,7 @@ test('irrelevant remote results leave no delivery or feedback, including after a
     return request(verb, path, ...args);
   };
   const sessionId = 'scope';
-  const first = await promptSubmitted(ports, { sessionId, prompt: work, waitMs: 5000 });
+  const first = await promptSubmitted(ports, { sessionId, prompt, waitMs: 5000 });
   assert.equal(first.injection, '');
   await recallForToolResult(ports, { sessionId, turn: first.turn, sessionEpoch: first.sessionEpoch });
   assert.equal(calls.filter((path) => path === '/asset/fetch').length, 2);
@@ -133,6 +134,11 @@ test('irrelevant remote results leave no delivery or feedback, including after a
   assert.equal(queued.length, 0);
   const next = await promptSubmitted(ports, { sessionId, prompt: 'Fix the CSV parser', waitMs: 5000 });
   assert.match(next.injection, /Split at the first separator/);
+}
+
+test('irrelevant remote results leave no delivery or feedback, including after a background retry', async () => {
+  await assertNoDelivery(work);
+  await assertNoDelivery('Normalize audio loudness for a podcast');
 });
 
 test('search, failure, local, trial, control receipts and judged Recipes keep their own decisions', async () => {
@@ -244,6 +250,7 @@ test('casing, incidental names and unrenderable alternatives cannot veto a valid
   const short = { asset_id: 'short', signals_match: ['repair'], strategy: ['One step'] };
   for (const prompt of [
     'Sửa lỗi recall của plugin khi tên cột bị rỗng trên Windows',
+    'Tạo Issue và sửa Gene khi tên cột bị rỗng.',
     'Repair null column labels in CSV',
     'Repair null column labels in csv',
   ]) assert.deepEqual(await choose(prompt, [parser, short]), ['fields'], prompt);
@@ -278,7 +285,7 @@ test('a repeated named task phrase can carry an explicit request across a short 
   }
 });
 
-test('one ambiguous word preserves a fallback without outranking corroborated evidence', async () => {
+test('an action colliding with a plural noun alone does not support a different task', async () => {
   const plans = {
     ...failover, summary: 'Inspect PostgreSQL execution plans for slow queries',
     signals_match: ['PostgreSQL execution', 'query plans'],
@@ -291,9 +298,12 @@ test('one ambiguous word preserves a fallback without outranking corroborated ev
   const prompt = 'Plan irrigation for tomato seedlings';
   for (const similarity of [0.96, undefined]) {
     const first = { ...plans, similarity };
-    assert.deepEqual(await choose(prompt, [first]), [plans.asset_id]);
+    assert.deepEqual(await choose(prompt, [first]), []);
     assert.deepEqual(await choose(prompt, [first, water]), [water.asset_id]);
-    assert.deepEqual(await choose(prompt, [first, { ...water, strategy: ['One step.'] }]), [plans.asset_id]);
+    assert.deepEqual(await choose(prompt, [first, { ...water, strategy: ['One step.'] }]), []);
+    assert.deepEqual(await choose('Inspect query plans for slow statements', [first]), [plans.asset_id]);
+    assert.deepEqual(await choose('Plan irrigation for PostgreSQL reports', [first]), [plans.asset_id]);
+    assert.deepEqual(await choose('What about those plans?', [first]), [plans.asset_id]);
   }
 });
 
@@ -312,4 +322,55 @@ test('a paraphrase need not share a keyword, even when a competing strategy cann
     ['Debug K8s workloads stuck in Pending', 'Investigate Kubernetes scheduling on tainted nodes', ['tainted nodes', 'Kubernetes scheduling']],
     ['Notify the team about slow requests from Grafana', 'Configure Prometheus latency alerts', ['Prometheus alerts', 'latency threshold']],
   ]) assert.deepEqual(await choose(prompt, [{ ...method, asset_id: 'method', summary, signals_match }]), ['method']);
+});
+
+test('a specific task need not name a product to exclude a well-described unrelated method', async () => {
+  const request = 'Calibrate bicycle derailleur indexing';
+  const method = {
+    asset_id: 'gears', summary: 'Adjust bicycle gear indexing on a rear derailleur',
+    signals_match: ['bicycle gear', 'derailleur indexing'],
+    strategy: ['Inspect the gear cable.', 'Shift gears.', 'Adjust cable tension.', 'Verify indexing.'],
+  };
+  for (const prompt of [request, request.toLowerCase(), 'Calibrate Bicycle Derailleur Indexing']) {
+    for (const similarity of [0.96, undefined]) {
+      const wrong = { ...renewal, similarity };
+      assert.deepEqual(await choose(prompt, [wrong]), [], prompt);
+      assert.deepEqual(await choose(prompt, [wrong, method]), ['gears']);
+      assert.deepEqual(await choose(prompt, [method]), ['gears']);
+    }
+  }
+});
+
+test('describing a symptom inside a named product need not name the method', async () => {
+  const method = {
+    asset_id: 'espresso', short_title: 'Fix uneven espresso extraction',
+    summary: 'Adjust grind size for uneven espresso flow.',
+    signals_match: ['espresso extraction', 'grind size', 'uneven flow'],
+    strategy: ['Weigh beans.', 'Time extraction.', 'Adjust grinder finer for fast flow.', 'Retest the same dose.'],
+  };
+  for (const prompt of ['Help me slow down the sour shots on a Breville Barista.',
+    'Make the bitter drinks taste better on a Barista Pro', 'My morning coffee pours too quickly and tastes acidic.']) {
+    assert.deepEqual(await choose(prompt, [method]), ['espresso'], prompt);
+  }
+});
+
+test('avoid vetoing an exact trigger, related word forms or an ambiguous paraphrase', async () => {
+  const cases = [
+    ['Improve application startup speed', 'Reduce cold start latency',
+      ['startup', 'cold start', 'start latency'], ['Profile boot.', 'Defer imports.', 'Trace cold start.', 'Compare latency.']],
+    ['Repair bicycle gear shifting', 'Adjust rear derailleur indexing',
+      ['rear derailleur', 'chain slipping', 'indexing adjustment'], ['Inspect chain tension.', 'Rotate barrel adjuster.', 'Check limit screws.', 'Verify shifts.']],
+    ['Improve relational database performance', 'Reduce query latency by adding missing indexes',
+      ['query latency', 'missing indexes'], ['Compare timings.', 'Collect plans.', 'Build indexes.', 'Verify latency.']],
+    ['Controlar riego para plantas nuevas', 'Schedule irrigation for tomato seedlings',
+      ['irrigation schedule', 'tomato seedlings'], ['Check moisture.', 'Measure the flow.', 'Water the plants.', 'Check drainage.']],
+    ['Measure application delay for startup', 'Reduce cold start latency',
+      ['startup', 'cold start', 'start latency'], ['Profile boot.', 'Defer imports.', 'Trace cold start.', 'Compare latency.']],
+    ['Adjust chain tension for shifting', 'Align rear derailleur indexing',
+      ['rear derailleur', 'indexing adjustment'], ['Inspect pivots.', 'Reset stops.', 'Set limits.', 'Verify shifts.']],
+  ];
+  for (const [prompt, summary, signals_match, strategy] of cases) {
+    const asset = { asset_id: 'method', summary, signals_match, strategy };
+    assert.deepEqual(await choose(prompt, [asset]), ['method'], prompt);
+  }
 });

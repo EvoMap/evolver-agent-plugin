@@ -321,11 +321,14 @@ scripts/               pack.mjs, publish-tag.sh
 - **Conflicting subjects.** A high score or a missing score can accompany an unrelated strategy.
   For automatic single remote results the plugin derives the subject from distinct `signals_match`
   entries corroborated by the title, summary or positive preconditions. A named task, two named
-  targets or an explicit task switch can indicate a conflict. Shared diagnostics, a relevant step or
+  targets or an explicit task switch can indicate a conflict. A short English command can also
+  specify an object through a compound and a qualifier. A leading verb matching only a plural noun
+  in the description is weak evidence. A product mentioned in a longer symptom report can be
+  incidental. Shared diagnostics, an explicit trigger, a relevant step or
   the most recent user request can connect the two. A follow-up can carry a named task forward by
   repeating a phrase with that name and two other distinct terms from the last user request.
-  This lexical estimate relies on Latin identifiers
-  for exclusion. It can miss translations, aliases or an implicit change of subject.
+  This lexical estimate relies on Latin terms for exclusion. It can miss translations, aliases
+  or an implicit change of subject. A paraphrase with no shared terms may be misclassified.
   When evidence is uncertain, the first usable strategy remains available. An alternative with
   corroborated terms or an acronym from the request can displace that fallback only if it renders.
   With no distinguishing evidence, the original order wins. Local and trial strategies, explicit
