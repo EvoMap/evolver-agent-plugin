@@ -262,6 +262,22 @@ test('a verbose previous request and generic test steps do not override the curr
   assert.deepEqual(await choose('Investigate PostgreSQL failover, run the tests', [parser]), []);
 });
 
+test('a repeated named task phrase can carry an explicit request across a short follow-up', async () => {
+  const user = (text) => ({ role: 'user', text });
+  const previous = user('Sửa bug recall của plugin để không chặn nhầm Gene phù hợp.');
+  const follow = 'Làm tổng quát hơn để không chặn nhầm Gene phù hợp.';
+  const sent = { ...context, recent_turns: [previous, { role: 'assistant', text: 'Check the parser.' }] };
+  for (const similarity of [0.93, undefined]) {
+    const first = { ...parser, similarity };
+    assert.deepEqual(await choose(follow, [first], sent), []);
+    assert.deepEqual(await choose(follow, [first, retrieval], sent), ['retrieval']);
+    assert.deepEqual(await choose(follow + ' Validate field names.', [first], sent), ['fields']);
+    assert.deepEqual(await choose(follow, [first], { ...context, recent_turns: [user('Check the Gene in the plugin')] }), ['fields']);
+    assert.deepEqual(await choose(follow, [first], { ...context, recent_turns: [{ ...previous, role: 'assistant' }] }), ['fields']);
+    assert.deepEqual(await choose(follow, [first], { ...context, recent_turns: [previous, user('Một yêu cầu khác')] }), ['fields']);
+  }
+});
+
 test('one ambiguous word preserves a fallback without outranking corroborated evidence', async () => {
   const plans = {
     ...failover, summary: 'Inspect PostgreSQL execution plans for slow queries',

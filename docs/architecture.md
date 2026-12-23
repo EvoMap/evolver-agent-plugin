@@ -322,7 +322,9 @@ scripts/               pack.mjs, publish-tag.sh
   For automatic single remote results the plugin derives the subject from distinct `signals_match`
   entries corroborated by the title, summary or positive preconditions. A named task, two named
   targets or an explicit task switch can indicate a conflict. Shared diagnostics, a relevant step or
-  the most recent user request can connect the two. This lexical estimate relies on Latin identifiers
+  the most recent user request can connect the two. A follow-up can carry a named task forward by
+  repeating a phrase with that name and two other distinct terms from the last user request.
+  This lexical estimate relies on Latin identifiers
   for exclusion. It can miss translations, aliases or an implicit change of subject.
   When evidence is uncertain, the first usable strategy remains available. An alternative with
   corroborated terms or an acronym from the request can displace that fallback only if it renders.
