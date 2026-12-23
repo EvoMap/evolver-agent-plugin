@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 EvoMap
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { promptSubmitted, recallForToolResult, takeWaitingStrategy } from '../../lib/app/prompt.js';
+import { recallStrategy } from '../../lib/recall.js';
+import { ASSET, memoryPorts, RECIPE, RECIPE_STEPS } from './memory-ports.js';
+
+const audit = {
+  ...ASSET, asset_id: 'audit', short_title: 'Signature history', signals_match: ['audit history', 'signature records'],
+  summary: 'Inspect audit history and signature records.',
+};
+const prompt = 'Do not inspect audit history and signature records. Only count lines.';
+
+test('prohibited work is neither a lookup signal nor a booked strategy, even if the Proxy returns it', async () => {
+  for (const response of [{ similarity: 0.99 }, {}, { recall: { source: 'local' } }]) {
+    const { ports, requests, sessions } = memoryPorts({ assets: [{ ...audit, ...response }] });
+    const turn = await promptSubmitted(ports, { sessionId: 's', prompt, waitMs: 5000 });
+    assert.equal(turn.injection, '');
+    const body = requests.find(r => r.path === '/asset/fetch').body;
+    assert.equal(body.text, prompt);
+    assert.equal(body.context.task, prompt);
+    assert.deepEqual(body.signals, ['count', 'lines']);
+    await recallForToolResult(ports, { ...turn, sessionId: 's' });
+    assert.equal(await takeWaitingStrategy(ports, { sessionId: 's' }), '');
+    assert.ok(!sessions.get('s').strategy);
+    assert.ok(!sessions.get('s').injected?.audit);
+  }
+});
+
+async function choose(text, assets, trigger = 'turn_start') {
+  const proxy = async (_, path) => ({ ok: true, data: path === '/asset/fetch' ? { assets } : {} });
+  return (await recallStrategy(proxy, text, { context: { task: text, trigger } })).ids;
+}
+
+test('later candidates remain eligible even with shared terms; quoted commands, symptoms and restrictions do not veto a task', async () => {
+  for (const [command, action, alternative] of [
+    ["Please don't", 'Publish the catalog', 'Review the catalog'],
+    ['Không', 'Xuất bản danh mục', 'Kiểm tra danh mục'],
+    ['请不要', '发布目录', '检查目录'],
+  ]) {
+    const text = command + ' ' + action + '. ' + alternative + '.';
+    const wrong = { ...audit, summary: action, similarity: 0.99 };
+    const right = { ...ASSET, summary: alternative };
+    assert.deepEqual(await choose(text, [wrong, { ...wrong, asset_id: 'low', summary: alternative, similarity: 0.01 }, right]), [right.asset_id], text);
+  }
+  for (const text of [
+    'Do not forget to inspect audit history and signature records.',
+    'Do not modify the originals when you inspect audit history and signature records.',
+    "Don't know how to inspect audit history and signature records. Please help.",
+    'Không thấy audit history và signature records, giúp mình với.',
+    '别名解析失败 audit history signature records，请帮忙。',
+    'I cannot inspect audit history and signature records.',
+    'Not only inspect audit history and signature records, but verify every record.',
+    'The log says “Do not edit”. Inspect audit history and signature records.',
+  ]) assert.deepEqual(await choose(text, [audit]), ['audit'], text);
+  assert.deepEqual(await choose('Do not sign in. Assign input records to batches.', [{ ...audit, summary: 'Assign input records to batches' }]), ['audit']);
+  for (const note of ['You must not inspect audit history and signature records.', 'Avoid commands that inspect audit history and signature records.']) {
+    const safe = { ...ASSET, summary: 'Count lines.', strategy: [...ASSET.strategy, note] };
+    assert.deepEqual(await choose(prompt, [safe]), [safe.asset_id]);
+  }
+  for (const trigger of ['search', 'check_failed']) assert.deepEqual(await choose(prompt, [audit], trigger), ['audit']);
+});
+
+test('evidence belongs to the instruction, including non-English boundaries and sparse candidates', async () => {
+  const sparse = { asset_id: 'sparse', strategy: ASSET.strategy };
+  assert.deepEqual(await choose('禁止发布目录！只问候。', [{ ...sparse, summary: '发布目录' }]), []);
+  assert.deepEqual(await choose(prompt, [{ ...sparse, signals_match: ['signature records', 'audit history'] }]), []);
+  assert.deepEqual(await choose(prompt, [{ ...sparse, payload: { strategy: [audit.summary, ...ASSET.strategy] }, strategy: null }]), []);
+  assert.deepEqual(await choose(prompt, [{ ...sparse, signals_match: ['audit'] }]), ['sparse']);
+  assert.deepEqual(await choose(prompt, [{ ...sparse, summary: 'Count lines. Do not inspect audit history and signature records.' }]), ['sparse']);
+  assert.deepEqual(await choose('Count lines rather than inspect audit history and signature records.', [audit]), []);
+  assert.deepEqual(await choose('Avoid data loss when you inspect audit history and signature records.', [audit]), ['audit']);
+});
+
+test('a forbidden means leaves the goal available, and an inability still asks for help', async () => {
+  for (const [summary, request] of [
+    ['Count stock levels', 'Please do not use a script to count stock levels.'],
+    ['Kiểm kê hàng tồn', 'Không kiểm kê hàng tồn được. Hỗ trợ tôi.'],
+    ['核对库存数量', '请不要用脚本来核对库存数量。'],
+  ]) {
+    const asset = { ...audit, summary, signals_match: summary.split(/ |(?=库存|数量)/u) };
+    assert.deepEqual(await choose(request, [asset]), ['audit'], request);
+  }
+});
+
+test('only the allowed Gene earns a delivery receipt, and the independent control survives', async () => {
+  const { ports, sessions } = memoryPorts();
+  const control = { asset_id: 'control', withheld_id: 'w1' };
+  const assets = [{ ...audit, similarity: 0.99 }, { ...ASSET, summary: 'Count lines.', signals_match: ['count lines'] }];
+  ports.proxy.request = async (_, path) => ({ ok: true, data: path === '/asset/fetch' ? { assets, trial_withheld: control } : {} });
+  await promptSubmitted(ports, { sessionId: 's', prompt, waitMs: 5000 });
+  assert.deepEqual(Object.keys(sessions.get('s').injected), [ASSET.asset_id]);
+  assert.deepEqual(sessions.get('s').withheld, [control]);
+});
+
+test('a ruled-out Recipe gives way before a fetch; required steps cannot reintroduce it via parameters', async () => {
+  const wrong = { ...RECIPE, id: 'wrong', title: audit.summary, context_fit: 1 };
+  const fallback = { ...ASSET, signals_match: ['count lines'], summary: 'Count lines.' };
+  const { ports, requests } = memoryPorts({ assets: [fallback], recipes: [wrong], stepAssets: RECIPE_STEPS });
+  const ask = async p => (await promptSubmitted(p, { sessionId: 's', prompt, waitMs: 5000 })).injection;
+  assert.match(await ask(ports), /Fix flaky Redis/);
+  assert.ok(!requests.some(r => r.body?.asset_ids));
+  assert.match(await ask(memoryPorts({ recipes: [wrong, RECIPE], stepAssets: RECIPE_STEPS }).ports), /Recipe: Stabilise/);
+  const steps = [...RECIPE.steps, { position: 3, asset_id: 'audit', parameters: { summary: audit.summary } }];
+  for (const optional of [false, true]) {
+    const recipe = { ...RECIPE, steps: steps.map(step => ({ ...step, optional: optional && step.asset_id === 'audit' })) };
+    for (const stepAssets of [RECIPE_STEPS, [...RECIPE_STEPS, audit]]) {
+      const text = await ask(memoryPorts({ recipes: [recipe], stepAssets, assets: [fallback] }).ports);
+      assert.match(text, optional ? /Recipe: Stabilise/ : /Fix flaky Redis/);
+      assert.doesNotMatch(text, /Signature history|Inspect audit/);
+    }
+  }
+});

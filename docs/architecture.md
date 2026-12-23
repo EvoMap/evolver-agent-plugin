@@ -336,6 +336,12 @@ scripts/               pack.mjs, publish-tag.sh
   (turn end, correction, retention) and the turn summary go step by step; the Recipe's id is never reported. A
   Recipe whose required steps the session has seen is passed over before its steps are fetched, so an optional
   step the Hub did not return never brings it back.
+- **Explicit exclusions.** For `turn_start`, the plugin keeps the cleaned prompt and context intact but extracts
+  signals from the requested clauses only. It recognises direct prohibitions in English, Vietnamese and Chinese.
+  A prohibited action phrase or two distinct signals supported only by the excluded work can rule out a Gene,
+  a Recipe or a step. A missing required step still invalidates the chain. This check uses the current prompt
+  and the returned evidence, so paraphrases, quotations and indirect exclusions can remain ambiguous.
+  Manual search, failed checks and trial control receipts keep their existing paths.
 - **Task context.** Every recall sends `context` beside `text`: an object the Hub defines and the Proxy forwards
   whole, here `{ task, trigger, language?, recent_turns?, title? }`. `task` is the session's first typed prompt (4000
   characters, cleaned as a prompt is), `trigger` is `turn_start` or `check_failed`, and `language` the touched files'
