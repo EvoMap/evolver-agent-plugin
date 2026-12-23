@@ -72,10 +72,12 @@ const retrieval = {
 };
 
 test('skip conflicting topics in either direction and keep the next eligible candidate and trace', async () => {
-  for (const [prompt, wrong, right] of [
-    [work, social, retrieval],
-    ['Plan a social media campaign with short videos', parser, social],
-    ['排查 CSV 解析器的空字段名', retrieval, parser],
+  const csv = { ...parser, short_title: 'Validate CSV records', signals_match: [...parser.signals_match, 'csv'] };
+  for (const [prompt, wrong, right, eligible] of [
+    [work, social, retrieval, 1],
+    ['Plan a social media campaign with short videos', parser, social, 2],
+    ['排查 CSV 解析器的空字段名', retrieval, csv, 2],
+    ['排查 CSV 解析器的空字段名 (CSV parser for blank field names)', failover, parser, 1],
   ]) {
     for (const similarity of [0.99, undefined]) {
       const high = { ...wrong, similarity };
@@ -85,13 +87,15 @@ test('skip conflicting topics in either direction and keep the next eligible can
       });
       assert.deepEqual(found, [right.asset_id], prompt);
       assert.equal(traces[0].recalled, 3);
-      assert.equal(traces[0].eligible, 1);
+      assert.equal(traces[0].eligible, eligible);
     }
   }
 });
 
 test('uncertain evidence preserves the Hub decision, including translations and methods spanning subjects', async () => {
   for (const [prompt, asset] of [
+    ['排查 CSV 解析器的空字段名', parser],
+    ['排查 CSV 解析器的空字段名', { ...parser, short_title: 'Validate CSV records' }],
     ['I recall the client failed on an empty name', parser],
     ['Review the product recall announcement', social],
     ['帮我规划一下新开的小红书账号，前三个月该怎么做内容', social],
@@ -167,4 +171,129 @@ test('a shared diagnostic can connect subjects, different codes or wrappers alon
   }
   const linked = { ...parser, preconditions: ['Use when: the loader raises MissingSettingError'] };
   assert.deepEqual(await choose('Plugin recall fails with MissingSettingError', [linked]), ['fields']);
+});
+
+const renewal = {
+  asset_id: 'certificate', summary: 'Rotate expiring client certificates before renewal.',
+  signals_match: ['client certificate expired', 'certificate renewal', 'client handshake'],
+  strategy: ['Inspect the chain.', 'Request a renewal.', 'Deploy the certificate.', 'Verify the handshake.'],
+};
+const failover = {
+  asset_id: 'failover', summary: 'Recover PostgreSQL after Patroni failover.',
+  signals_match: ['PostgreSQL replica', 'Patroni failover'],
+  strategy: ['Check the leader.', 'Read replica status.', 'Repair replication.', 'Verify the cluster.'],
+};
+
+test('unseen tasks work in both directions even without a better candidate or a score', async () => {
+  for (const [prompt, wrong, right] of [
+    ['Recover PostgreSQL after Patroni failover', renewal, failover],
+    ['Renew the client certificate before expiry', failover, renewal],
+  ]) {
+    for (const similarity of [0.97, undefined]) {
+      const bad = { ...wrong, similarity };
+      assert.deepEqual(await choose(prompt, [bad]), []);
+      assert.deepEqual(await choose(prompt, [bad, right]), [right.asset_id]);
+      assert.deepEqual(await choose(prompt, [right]), [right.asset_id]);
+    }
+  }
+});
+
+test('shared evidence, translations and sparse or ambiguous declarations keep the method', async () => {
+  for (const [prompt, candidate] of [
+    ['Debug recall when importing parser results', retrieval],
+    ['Khôi phục cơ sở dữ liệu sau khi đổi máy chủ', failover],
+    ['修复客户端凭据轮换失败的问题', renewal],
+    ['Reissue credentials before they lapse', renewal],
+    ['Rotate the PostgreSQL client credentials', renewal],
+    ['Investigate PostgreSQL replica corruption', { ...renewal, strategy: ['Check the PostgreSQL driver.', ...renewal.strategy] }],
+    ['Investigate PostgreSQL replica corruption', { ...renewal, signals_match: ['certificate', 'certificate'] }],
+    ['Recover PostgreSQL replicas after failover', {
+      ...failover, summary: 'Восстановить репликацию после сбоя',
+      signals_match: ['восстановить репликацию', 'после сбоя'],
+      strategy: ['Проверить лидера', 'Сравнить позиции', 'Возобновить репликацию', 'Проверить статус'],
+    }],
+  ]) assert.deepEqual(await choose(prompt, [candidate]), [candidate.asset_id], prompt);
+});
+
+test('completed user messages support a reference but do not override a new task', async () => {
+  const sessionId = 'previous';
+  const { ports } = memoryPorts();
+  const contexts = [];
+  const request = ports.proxy.request;
+  ports.proxy.request = async (verb, path, body, ...rest) => {
+    if (path !== '/asset/fetch') return request(verb, path, body, ...rest);
+    contexts.push(body.context);
+    return { ok: true, data: { assets: contexts.length === 1 ? [] : [parser] } };
+  };
+  await promptSubmitted(ports, { sessionId, prompt: 'Fix the empty header field', waitMs: 5000 });
+  await turnEnded(ports, { sessionId, reason: 'answer', answer: 'Ready.' });
+  const res = await promptSubmitted(ports, { sessionId, prompt: 'Check the plugin for that same case', waitMs: 5000 });
+  assert.deepEqual(contexts[1].recent_turns[0], { role: 'user', text: 'Fix the empty header field' });
+  assert.match(res.injection, /Split at the first separator/);
+
+  const prior = { ...context, recent_turns: [{ role: 'user', text: 'I recall a product announcement' }] };
+  const method = { ...retrieval, signals_match: ['recall precision', 'ranking candidates', 'memory retrieval'] };
+  assert.deepEqual(await choose('Fix the CSV parser for empty header fields', [method], prior), []);
+  for (const prompt of ['Switch back to plugin recall and ranking', 'Switching to plugin recall and ranking']) {
+    const recent_turns = [{ role: 'user', text: 'Fix the CSV parser' }];
+    assert.deepEqual(await choose(prompt, [parser, retrieval], { ...context, recent_turns }), ['retrieval']);
+  }
+});
+
+test('casing, incidental names and unrenderable alternatives cannot veto a valid translation', async () => {
+  const short = { asset_id: 'short', signals_match: ['repair'], strategy: ['One step'] };
+  for (const prompt of [
+    'Sửa lỗi recall của plugin khi tên cột bị rỗng trên Windows',
+    'Repair null column labels in CSV',
+    'Repair null column labels in csv',
+  ]) assert.deepEqual(await choose(prompt, [parser, short]), ['fields'], prompt);
+
+  const signal = 'PipelineError on CSV records';
+  const diagnostic = { ...parser, signals_match: [...parser.signals_match, signal] };
+  assert.deepEqual(await choose('Investigate PipelineError on Windows', [diagnostic]), ['fields']);
+  assert.deepEqual(await choose('Check CSV records in PostgreSQL', [diagnostic]), ['fields']);
+  const repeated = { ...parser, signals_match: ['blank field name', 'Blank field name.'] };
+  assert.deepEqual(await choose('Diagnose DNS resolution on Windows', [repeated]), ['fields']);
+});
+
+test('a verbose previous request and generic test steps do not override the current prompt', async () => {
+  const recent_turns = [{ role: 'user', text: 'Fix the CSV parser for empty header fields' }];
+  assert.deepEqual(await choose('Switch back to plugin recall and ranking', [parser], { ...context, recent_turns }), []);
+  assert.deepEqual(await choose('Investigate PostgreSQL failover, run the tests', [parser]), []);
+});
+
+test('one ambiguous word preserves a fallback without outranking corroborated evidence', async () => {
+  const plans = {
+    ...failover, summary: 'Inspect PostgreSQL execution plans for slow queries',
+    signals_match: ['PostgreSQL execution', 'query plans'],
+  };
+  const water = {
+    asset_id: 'water', summary: 'Schedule irrigation for tomato seedlings',
+    signals_match: ['irrigation schedule', 'tomato seedlings'],
+    strategy: ['Check moisture.', 'Measure the flow.', 'Water the plants.', 'Check drainage.'],
+  };
+  const prompt = 'Plan irrigation for tomato seedlings';
+  for (const similarity of [0.96, undefined]) {
+    const first = { ...plans, similarity };
+    assert.deepEqual(await choose(prompt, [first]), [plans.asset_id]);
+    assert.deepEqual(await choose(prompt, [first, water]), [water.asset_id]);
+    assert.deepEqual(await choose(prompt, [first, { ...water, strategy: ['One step.'] }]), [plans.asset_id]);
+  }
+});
+
+test('a paraphrase need not share a keyword, even when a competing strategy cannot be displayed', async () => {
+  const method = {
+    ...parser, asset_id: 'starter', summary: 'Feed a sourdough starter with whole wheat flour.',
+    signals_match: ['wheat flour', 'sourdough starter'], preconditions: [],
+    strategy: ['Weigh flour.', 'Add water.', 'Feed the starter.', 'Check its rise.'],
+  };
+  const text = 'Keep my bread culture alive using unrefined grain';
+  const short = { ...method, asset_id: 'thin', summary: text, signals_match: ['bread culture', 'unrefined grain'], strategy: ['One step'] };
+  assert.deepEqual(await choose(text, [method, short]), ['starter']);
+  assert.deepEqual(await choose(text, [method, { ...short, strategy: method.strategy }]), ['thin']);
+  for (const [prompt, summary, signals_match] of [
+    ['Measure precipitation using the backyard gauge', 'Estimate rainfall at a weather station', ['weather station', 'rainfall calibration']],
+    ['Debug K8s workloads stuck in Pending', 'Investigate Kubernetes scheduling on tainted nodes', ['tainted nodes', 'Kubernetes scheduling']],
+    ['Notify the team about slow requests from Grafana', 'Configure Prometheus latency alerts', ['Prometheus alerts', 'latency threshold']],
+  ]) assert.deepEqual(await choose(prompt, [{ ...method, asset_id: 'method', summary, signals_match }]), ['method']);
 });

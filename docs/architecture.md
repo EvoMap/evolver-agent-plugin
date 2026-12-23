@@ -318,13 +318,16 @@ scripts/               pack.mjs, publish-tag.sh
   lines and as many others as fit, giving up a compiled Gene's `Exact …` contract lines first and its `Do not use
   when` line next, then names how many lines of which asset it left out. A Recipe, likewise, is
   taken only from an answer the Hub judged (below).
-- **Conflicting subjects.** A high score or a missing score can accompany a strategy for an unrelated task.
-  For automatic single remote results the plugin compares the prompt with both `signals_match` and the
-  strategy's name, summary or positive preconditions. It recognises memory retrieval, field parsing and
-  social media content. A shared diagnostic, a relevant step or the latest user
-  message in the supplied context can connect the subjects. Explicit topic switches disregard the older subject.
-  Unknown subjects and sparse evidence keep the Hub's decision. The plugin tries the next eligible strategy
-  on conflict. This check leaves local results, trials, explicit search, failure recall and Recipes alone.
+- **Conflicting subjects.** A high score or a missing score can accompany an unrelated strategy.
+  For automatic single remote results the plugin derives the subject from distinct `signals_match`
+  entries corroborated by the title, summary or positive preconditions. A named task, two named
+  targets or an explicit task switch can indicate a conflict. Shared diagnostics, a relevant step or
+  the most recent user request can connect the two. This lexical estimate relies on Latin identifiers
+  for exclusion. It can miss translations, aliases or an implicit change of subject.
+  When evidence is uncertain, the first usable strategy remains available. An alternative with
+  corroborated terms or an acronym from the request can displace that fallback only if it renders.
+  With no distinguishing evidence, the original order wins. Local and trial strategies, explicit
+  search, failure recall and Recipes do not undergo this comparison.
 - **Recipes.** A Recipe is an ordered chain of strategies. Each prompt is searched for Recipes
   (`POST /recipe/search`, with the same `context` as the text recall) alongside the text recall, both at once, and a
   fitting Recipe comes before a single strategy. Recipe search alone has no relevance floor, and a few shared words
