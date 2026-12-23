@@ -285,6 +285,20 @@ test('a repeated named task phrase can carry an explicit request across a short 
   }
 });
 
+test('a second shared phrase can anchor a further follow-up without adjacent English words', async () => {
+  const sent = { ...context, recent_turns: [
+    { role: 'user', text: 'Làm tổng quát hơn để không chặn nhầm Gene phù hợp.' },
+  ] };
+  const next = 'Kiểm tra lại các trường hợp còn lọt, tìm giải pháp tổng quát để không chặn nhầm Gene phù hợp.';
+  for (const similarity of [0.93, undefined]) {
+    const first = { ...parser, similarity };
+    assert.deepEqual(await choose(next, [first], sent), []);
+    assert.deepEqual(await choose(next, [first, retrieval], sent), ['retrieval']);
+    assert.deepEqual(await choose(next + ' Check header fields.', [first], sent), ['fields']);
+    assert.deepEqual(await choose('Kiểm tra tên cột để không chặn nhầm Gene phù hợp.', [first], sent), ['fields']);
+  }
+});
+
 test('an action colliding with a plural noun alone does not support a different task', async () => {
   const plans = {
     ...failover, summary: 'Inspect PostgreSQL execution plans for slow queries',

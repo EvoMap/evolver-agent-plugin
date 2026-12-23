@@ -327,6 +327,8 @@ scripts/               pack.mjs, publish-tag.sh
   incidental. Shared diagnostics, an explicit trigger, a relevant step or
   the most recent user request can connect the two. A follow-up can carry a named task forward by
   repeating a phrase with that name and two other distinct terms from the last user request.
+  If the previous prompt lacks a Latin identifier phrase, a second shared phrase with
+  independent terms must corroborate the follow-up.
   This lexical estimate relies on Latin terms for exclusion. It can miss translations, aliases
   or an implicit change of subject. A paraphrase with no shared terms may be misclassified.
   When evidence is uncertain, the first usable strategy remains available. An alternative with
