@@ -3,7 +3,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 
+import { recallStrategy as withLexicon } from '../lib/recall.js';
 import { pack, packedHosts, packSpecOf } from '../scripts/pack.mjs';
 
 // Folder checks used by installers (evolver-cli pluginBundle.ts/pluginInspection.ts for its hosts,
@@ -47,6 +49,26 @@ test('the packed ZCode Desktop marketplace installs the plugin at the bundle roo
   assert.equal(manifest.name, plugin.name);
   assert.equal(plugin.version, '9.8.7');
   assert.equal(manifest.version, plugin.version);
+});
+
+test('packed recall still delivers the fallback on repeated lookups with a missing lexicon', async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'evolver-recall-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  pack('codex', folder, { version: '9.8.7' });
+  rmSync(join(folder, 'lib/recall-lexicon.js'));
+  const { recallStrategy } = await import(pathToFileURL(join(folder, 'lib/recall.js')));
+  const asset = {
+    asset_id: 'drawer', short_title: 'Prevent wooden drawer friction',
+    summary: 'Correct drawer alignment and reduce friction on wooden runners.',
+    signals_match: ['drawer alignment', 'wooden runners', 'drawer friction'],
+    strategy: ['Remove the drawer.', 'Inspect runner alignment.', 'Realign loose runners.', 'Wax wooden contact points.'],
+  };
+  const proxy = async (_, path) => ({ ok: true, data: path === '/asset/fetch' ? { assets: [asset] } : {} });
+  const task = 'The lines shown below a movie lag further behind the dialogue as playback continues.';
+  const pick = async (run) => (await run(proxy, task, { context: { trigger: 'turn_start', task } })).ids;
+  assert.deepEqual(await pick(withLexicon), []);
+  assert.deepEqual(await pick(recallStrategy), [asset.asset_id]);
+  assert.deepEqual(await pick(recallStrategy), [asset.asset_id]);
 });
 
 for (const [host, contract] of Object.entries(CONTRACT)) {

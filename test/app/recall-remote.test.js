@@ -524,6 +524,7 @@ test('a plausible translation keeps its place ahead of an unrelated method in th
       '用清水反复冲洗并擦干外部，按照说明书烧一壶清水倒掉，再检查壶底和滤网是否干净。',
     ],
   };
+  assert.deepEqual(await choose('CSV quoted multiline fields', [kettle]), []);
   assert.deepEqual(await choose('Remove hard water deposits from my electric kettle.', [coffee, kettle]), [kettle.asset_id]);
   const text = '最近给室内盆栽施肥太勤，盆土表面结了一层白色盐霜，叶尖也焦了，怎么把多余的肥冲掉？';
   assert.deepEqual(await choose(text, [soil, kettle]), ['soil']);
