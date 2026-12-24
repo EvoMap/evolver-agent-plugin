@@ -425,7 +425,53 @@ test('repeated unknown terms count once and short paraphrases can still match', 
     assert.deepEqual(await choose('Fit menus on phones', [other, menu]), [menu.asset_id]);
   }
   assert.deepEqual(await choose('Refresh cached domain lookups', [dns]), [dns.asset_id]);
+  for (const text of ['The new machine is up but the name points at the old one', '把旧服务器关了，现在有人打不开网站']) {
+    assert.deepEqual(await choose(text, [dns]), [dns.asset_id], text);
+  }
   assert.deepEqual(await choose('Fix overflowing mobile menus', [coffee, menu]), [menu.asset_id]);
+});
+
+test('a product name does not outweigh a translated trigger corroborated by the steps', async () => {
+  const pages = {
+    asset_id: 'pages', short_title: 'Restart page numbering after the title page',
+    summary: 'Leave the cover unnumbered and start the following document section at page one.',
+    signals_match: ['page numbering', 'document sections', 'cover page', 'footer links'],
+    strategy: ['Insert a section break after the cover.', 'Unlink the new footer from the previous section.',
+      'Set the new section to start at one.', 'Check the first three pages in print preview.'],
+  };
+  const text = 'Cho mình bỏ số trang ở bìa và đánh số từ 1 ở tờ ngay sau bìa trong Word nhé.';
+  for (const similarity of [0.97, undefined]) {
+    const candidate = { ...pages, similarity };
+    assert.deepEqual(await choose(text, [candidate]), ['pages']);
+    assert.deepEqual(await choose(text.normalize('NFD'), [candidate]), ['pages']);
+    for (const suffix of ['LibreOffice', 'V2']) {
+      const variant = { ...candidate, signals_match: pages.signals_match.map((s) => s + ' ' + suffix) };
+      assert.deepEqual(await choose(text, [variant]), []);
+    }
+    assert.deepEqual(await choose('Fix mobile navigation overflow in React', [candidate]), []);
+  }
+});
+
+test('an unaccented request can recover a complete trigger corroborated by the description', async () => {
+  const item = {
+    asset_id: 'export', short_title: 'Đóng gói thư mục dự án',
+    summary: 'Đóng gói thư mục để chuyển dữ liệu sang máy khác.',
+    signals_match: ['đóng gói thư mục', 'chuyển dự án'],
+    strategy: ['Chọn thư mục.', 'Kiểm tra dung lượng.', 'Tạo tệp nén.', 'Mở thử tệp.'],
+  };
+  const prompt = 'Huong dan dong goi thu muc de chuyen sang may khac.';
+  for (const similarity of [0.97, undefined]) {
+    const other = { ...coffee, similarity };
+    assert.deepEqual(await choose(prompt, [other, item]), ['export']);
+    assert.deepEqual(await choose(prompt, [item, other]), ['export']);
+    assert.deepEqual(await choose('Anh ơi, ' + prompt + '…', [other, item]), ['export']);
+    assert.deepEqual(await choose(prompt.replace('.', '。'), [other, item]), ['export']);
+    const broad = { ...item, short_title: 'Hướng dẫn sử dụng phần mềm nén thư mục',
+      signals_match: ['Hướng dẫn sử dụng', 'chuyển dự án'] };
+    assert.deepEqual(await choose('Huong dan su dung may pha ca phe bi chua', [other, broad]), ['espresso']);
+    const repeated = { ...broad, summary: 'Hướng dẫn sử dụng phần mềm nén tệp để chuyển dữ liệu sang máy khác.' };
+    assert.deepEqual(await choose('Huong dan su dung may pha ca phe bi chua', [other, repeated]), ['espresso']);
+  }
 });
 
 test('a translated request can name multiple concepts of a lower-ranked method', async () => {
@@ -478,6 +524,12 @@ test('a symptom can name the right method in another language without sharing it
     signals_match: ['subtitle timing', 'frame rate', 'subtitle drift'],
     strategy: ['Inspect video rate.', 'Measure drift at two timestamps.', 'Scale cue intervals.', 'Verify timing at both ends.'],
   };
+  // The resemblance to "Correct" in the title does not extend to a trigger or step.
+  for (const query of ['Fix mobile navigation overflow', '帮我合并通讯录里号码相同的重复人员。', 'Sửa ngăn kéo gỗ bị kẹt khi mở ra.']) {
+    for (const similarity of [0.97, undefined]) {
+      assert.deepEqual(await choose(query, [{ ...video, similarity }]), [], query);
+    }
+  }
   for (const text of [
     'Please tell me what to do next.',
     'Synchronize delayed movie captions', '说话和屏幕上的文字不一致', '接下来该怎么做？', 'Can you do it now?',
@@ -496,6 +548,11 @@ test('a symptom can name the right method in another language without sharing it
     signals_match: ['drawer alignment', 'wooden runners', 'drawer friction'],
     strategy: ['Remove the drawer.', 'Inspect runner alignment.', 'Realign loose runners.', 'Wax wooden contact points.'],
   };
+  for (const similarity of [0.30, 0.97, undefined]) {
+    for (const query of ['Fix my sticking kitchen cabinet slides', 'Fix stuck cabinet pullout']) {
+      assert.deepEqual(await choose(query, [{ ...drawer, similarity }]), [drawer.asset_id], query);
+    }
+  }
   assert.deepEqual(await choose('I cannot pull it open', [drawer]), [drawer.asset_id]);
   const symptom = 'My morning coffee pours too quickly and tastes acidic. How can I get a fuller cup?';
   assert.deepEqual(await choose(symptom, [video]), []);

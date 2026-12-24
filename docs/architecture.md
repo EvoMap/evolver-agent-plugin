@@ -329,8 +329,12 @@ scripts/               pack.mjs, publish-tag.sh
   repeating a phrase with that name and two other distinct terms from the last user request.
   If the previous prompt lacks a Latin identifier phrase, a second shared phrase with
   independent terms must corroborate the follow-up.
-  This lexical estimate relies on Latin terms for exclusion. It can miss translations, aliases
-  or an implicit change of subject. A paraphrase with no shared terms may be misclassified.
+  For ambiguous results a bundled offline word table compares the prompt with the subject,
+  individual triggers and procedure. A similar action in a title alone can be misleading.
+  A translated trigger backed by the steps can keep a method available even when the user
+  names a different product. An unaccented phrase can support a match when it covers a full
+  trigger in the title and the summary corroborates the accented terms and another request word.
+  Unseen words, implicit tasks and similar tasks in the same domain can still be misclassified.
   When evidence is uncertain, the first usable strategy remains available. An alternative with
   corroborated terms or an acronym from the request can displace that fallback only if it renders.
   With no distinguishing evidence, the original order wins. Local and trial strategies, explicit
