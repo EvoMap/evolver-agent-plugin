@@ -80,6 +80,26 @@ test('evidence belongs to the instruction, including non-English boundaries and 
   assert.deepEqual(await choose('Avoid data loss when you inspect audit history and signature records.', [audit]), ['audit']);
 });
 
+test('extra object details cannot rescue a prohibited operation ahead of the requested method', async () => {
+  const wrong = { ...audit, signals_match: ['audit records', 'invoice date'], summary: 'Delete audit records by invoice date.' };
+  const right = { ...wrong, asset_id: 'list', summary: 'List audit records by invoice date.' };
+  for (const [text, summary, request] of [
+    ['Do not delete records.', wrong.summary, right.summary],
+    ['Avoid deleting records.', wrong.summary, right.summary],
+    ['Do not delete audit records.', wrong.summary, right.summary],
+    ['Tránh việc xóa hồ sơ.', 'Xóa các hồ sơ kiểm toán.', 'Liệt kê các hồ sơ kiểm toán.'],
+    ['避免删除记录。', '按日期删除审计记录。', '按日期列出审计记录。'],
+  ]) {
+    assert.deepEqual(await choose(text + ' ' + request, [{ ...wrong, summary }, { ...right, summary: request }]), ['list']);
+  }
+  assert.deepEqual(await choose('Do not delete invoices. Delete audit records by invoice date.', [wrong]), ['audit']);
+  const label = { ...right, summary: 'Delete button visibility for audit records by invoice date.' };
+  assert.deepEqual(await choose('Do not delete records. Check button visibility for audit records by invoice date.', [label]), ['list']);
+  assert.deepEqual(await choose('Do not delete records. List audit records by invoice date.', [
+    { ...right, summary: 'List audit records and check that operators do not delete any records.' },
+  ]), ['list']);
+});
+
 test('indirect restrictions keep the alternative, including a goal with a restricted means', async () => {
   const other = { ...ASSET, summary: 'Compute delivery times.', signals_match: ['delivery times'] };
   for (const clause of ['Please avoid trying to inspect', 'Tránh việc kiểm tra', '请避免检查']) {
