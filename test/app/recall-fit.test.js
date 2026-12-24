@@ -77,6 +77,20 @@ test('compound identifiers remain evidence, including when only the title names 
   }
 });
 
+test('positive applicability can disambiguate a hook, but an exclusion cannot', async () => {
+  const related = { ...plugin, strategy: ['Inspect configuration.', 'Run the hook.', 'Capture stdout.', 'Verify the reply.'],
+    preconditions: ['Use when: The Evolver plugin is enabled.'] };
+  const unrelated = { ...social, strategy: [...social.strategy, 'Do not use when: Running an Evolver plugin.'],
+    preconditions: ['Do not use when: Evolver is enabled.'] };
+  for (const text of ['Use that hook, please.', '请重新运行这个hook吧']) {
+    for (const assets of [[related], [unrelated, related], [unrelated]]) {
+      const proxy = async () => ({ ok: true, data: { assets } });
+      const result = await recallStrategy(proxy, text, { context });
+      assert.deepEqual(result.ids, assets.includes(related) ? ['plugin'] : [], text);
+    }
+  }
+});
+
 test('an ambiguous single match does not veto a judged recipe', async () => {
   const { ports } = memoryPorts({ assets: [social], recipes: [RECIPE], stepAssets: RECIPE_STEPS });
   const match = await recallStrategy(ports.proxy.request, prompt, { context });

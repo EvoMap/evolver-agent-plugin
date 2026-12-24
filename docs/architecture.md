@@ -310,7 +310,8 @@ scripts/               pack.mjs, publish-tag.sh
 
 - **Ambiguous follow-ups.** A short turn-start reference such as “use that hook” can match a different domain
   on that word alone. If the latest user message provides other clues, the plugin skips single strategies that
-  repeat the sole topic word without any of those clues. It tries the next candidate and may show none. This
+  repeat the sole topic word without any of those clues. A positive precondition can supply a clue, while
+  a “Do not use when” exclusion cannot. The plugin tries the next candidate and may show none. This
   leaves translations with no literal match, local strategies, assigned trials and judged Recipes alone.
 - **Task fit.** Every recall carries the session's task as `context` for the Hub to judge fit. The plugin avoids
   a general word-overlap threshold. Counting shared words dropped relevant Chinese results and strategies
@@ -359,7 +360,9 @@ scripts/               pack.mjs, publish-tag.sh
   with this context. For text recall the plugin takes up to eight `signals` from Unicode words and identifiers
   in the prompt, normalised to NFC, with error names first. Unsegmented CJK runs stay in the query text.
   A short prompt that points back to an earlier turn and names at most one topic can add one signal from the most
-  recent user prompt left in the cleaned context. The Proxy also uses these signals for local matching. The original
+  recent user prompt left in the cleaned context. An unsegmented phrase or a short identifier after a reference
+  can name a new subject even when it yields no signal. In that case the plugin keeps the current prompt’s own
+  signals. The Proxy also uses these signals for local matching. The original
   query and Recipe search stay unchanged. The text recall also carries `project_dir`, the session's project directory,
   for the Proxy to recognise the project by, so its local project notes and project-bound Genes can be recalled. A
   prompt's opening is often its boilerplate, and an error line alone names no
