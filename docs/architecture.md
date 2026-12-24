@@ -351,9 +351,19 @@ scripts/               pack.mjs, publish-tag.sh
   A compact, fully covered request can share an initial operation with a method but name
   a different object. Check the remaining terms against descriptions, triggers and steps.
   Preserve a possible noun at the beginning of a label and leave unsegmented labels intact.
-  When comparing fallbacks, require stronger agreement on all three measures (object,
-  procedure and the two best triggers, each by more than 0.1). Skip this tie-break for
-  different scripts or similar objects. An earlier operation on the same object may be finished.
+  For fully covered commands, compare the title, summary, combined subject and steps.
+  When these agree with each other more than twice as strongly as any agrees with the
+  command, check for individual words that may still support a match before excluding it.
+  For a short plain Latin phrase with an unknown first word, keep a match on that word
+  anywhere in the method. Also keep possible product names with internal capitals.
+  Only assess the remaining words when all have exact dictionary entries, the subject
+  and steps agree, and at least two triggers can be compared.
+  When comparing fallbacks, a candidate can win by more than 0.1 on all three measures
+  (object, procedure and the two best triggers) with sufficient absolute evidence.
+  For clearly distinct subjects a smaller lead (over 0.05 on each measure) requires a
+  request term supported by the subject, object and steps and no comparable term for
+  the earlier candidate. Skip both tie-breaks for candidates in different scripts or
+  with similar objects. An earlier operation on the same object may be finished.
   For a fresh turn with only remote candidates, a complete request matching both a title
   and one of its triggers moves that candidate to the front after score and ID filtering.
   This comparison normalizes case, whitespace, NFC and supported courtesy markers.

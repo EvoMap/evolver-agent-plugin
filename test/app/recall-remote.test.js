@@ -537,6 +537,32 @@ test('a leading action does not cancel a symptom or a translation', async () => 
   assert.deepEqual(await choose('Fix Both spouts should pour together', [coffee]), [coffee.asset_id]);
 });
 
+test('an unfamiliar lead can still leave a comparable object in a short request', async () => {
+  for (const similarity of [0.30, 0.97, undefined]) {
+    const unrelated = { ...dye, similarity };
+    assert.deepEqual(await choose('Synchronize captions', [unrelated]), []);
+    assert.deepEqual(await choose('Synchronize captions', [unrelated, video]), ['timing']);
+    assert.deepEqual(await choose('Synchronize captions', [video]), ['timing']);
+    assert.deepEqual(await choose('Recolor garments', [unrelated]), ['textile']);
+  }
+});
+
+test('a product name outside the word table can carry the request', async () => {
+  const recorder = {
+    asset_id: 'recorder', short_title: 'LibreOffice reusable command recording',
+    summary: 'Record a series of actions in a document and replay them.',
+    signals_match: ['record actions', 'command sequence', 'repeat document tasks'],
+    strategy: ['Start the recorder.', 'Run the commands.', 'Save the recorded sequence.', 'Test on a document copy.'],
+  };
+  for (const prompt of ['LibreOffice macros', 'libreoffice macros', 'LibreOffice writer macros']) {
+    assert.deepEqual(await choose(prompt, [recorder]), ['recorder']);
+    for (const similarity of [0.30, 0.97, undefined]) {
+      const generic = { ...recorder, similarity, short_title: 'Document command recording' };
+      assert.deepEqual(await choose(prompt, [generic]), ['recorder']);
+    }
+  }
+});
+
 test('a specific action and object distinguish related methods in any order', async () => {
   for (const [query, other, target, shared] of [
     ['Export invoice history', 'Import invoice history', 'Export invoice history', 'invoice history'],
@@ -574,6 +600,25 @@ test('a completed operation on the same object cannot displace the requested one
   };
   for (const prompt of ['视频裁剪好了，帮我转正。', '帮我转正已经裁剪好的视频。']) {
     assert.deepEqual(await choose(prompt, [rotate, crop]), ['rotate']);
+  }
+});
+
+test('an operation already completed cannot win on a single repeated term', async () => {
+  const remove = {
+    asset_id: 'clear', short_title: 'Gỡ hình mờ trong tài liệu',
+    summary: 'Bỏ lớp dấu bản nháp nằm sau chữ trong mẫu báo cáo có thể chỉnh sửa.',
+    signals_match: ['xóa watermark', 'bỏ dấu bản nháp', 'gỡ hình mờ'],
+    strategy: ['Mở tài liệu nguồn.', 'Chọn lớp dấu mờ.', 'Xóa dấu nháp trong mẫu.', 'Xem trước nền các trang.'],
+  };
+  const number = {
+    asset_id: 'number', short_title: 'Đánh số trang báo cáo',
+    summary: 'Chèn số trang tự tăng vào chân mỗi trang của tài liệu.',
+    signals_match: ['thêm số trang', 'đánh số trang', 'chèn số ở chân trang'],
+    strategy: ['Mở mẫu báo cáo.', 'Bật chế độ sửa chân trang.', 'Chèn trường số trang tự động.', 'Kiểm tra trang đầu và trang cuối trước khi in.'],
+  };
+  for (const separator of [', ', ' ']) {
+    const text = 'Anh vừa thêm số trang' + separator + 'em bỏ dấu chìm và giữ nguyên phần footer nhé.';
+    assert.deepEqual(await choose(text, [remove, number]), ['clear']);
   }
 });
 
@@ -627,7 +672,16 @@ test('a match in a step alone cannot establish the subject of a detailed request
     assert.deepEqual(await choose(shirt, [other, dye]), [dye.asset_id]);
     assert.deepEqual(await choose(shirt, [dye, other]), [dye.asset_id]);
     assert.deepEqual(await choose('Cách uốn cành hồng leo dọc giàn để cây ra thêm hoa.', [other]), [roses.asset_id]);
-    assert.deepEqual(await choose('Bảng tính đang đảo ngày với tháng sau khi nhập dữ liệu.', [dateCandidate]), [dates.asset_id]);
+    const query = 'Bảng tính đang đảo ngày với tháng sau khi nhập dữ liệu.';
+    assert.deepEqual(await choose(query, [dateCandidate]), [dates.asset_id]);
+    const piano = {
+      asset_id: 'piano', similarity, short_title: 'Quantize piano performance',
+      summary: 'Align MIDI notes with a rhythmic grid while preserving dynamics.',
+      signals_match: ['MIDI notes', 'rhythmic grid', 'piano performance'],
+      strategy: ['Choose the grid interval.', 'Select offbeat notes.', 'Quantize starts gently.', 'Compare original velocities.'],
+    };
+    assert.deepEqual(await choose(query, [piano, dates]), [dates.asset_id]);
+    assert.deepEqual(await choose(query, [dateCandidate, piano]), [dates.asset_id]);
   }
 });
 
@@ -684,6 +738,8 @@ test('a symptom can name the right method in another language without sharing it
   }
   assert.deepEqual(await choose('Anh xem giùm mình chuyện này. Ray tủ bị cạ', [drawer]), [drawer.asset_id]);
   assert.deepEqual(await choose('I cannot pull it open', [drawer]), [drawer.asset_id]);
+  assert.deepEqual(await choose('Fix reversed months', [drawer]), []);
+  assert.deepEqual(await choose('Feedback received why is my morning cup so sour?', [coffee]), [coffee.asset_id]);
   assert.deepEqual(await choose('Chinh lai giup toi: cai khay keo ra bi lech han sang trai', [drawer]), [drawer.asset_id]);
   for (const intro of ['My customer reported this. ', 'My customer reported this earlier this morning ']) {
     assert.deepEqual(await choose(intro + 'The pullout is crooked and keeps catching', [drawer]), [drawer.asset_id]);
