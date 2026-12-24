@@ -477,3 +477,46 @@ test('a plausible translation keeps its place ahead of an unrelated method in th
   const text = '最近给室内盆栽施肥太勤，盆土表面结了一层白色盐霜，叶尖也焦了，怎么把多余的肥冲掉？';
   assert.deepEqual(await choose(text, [soil, kettle]), ['soil']);
 });
+
+test('a missing representation is not evidence against technical terms in a translation', async () => {
+  const canvas = {
+    asset_id: 'canvas', short_title: 'Keep a high-DPI drawing canvas sharp after resize',
+    summary: 'Scale the backing bitmap with devicePixelRatio while preserving CSS coordinates.',
+    signals_match: ['canvas blur', 'devicePixelRatio', 'backing bitmap'],
+    strategy: [
+      'Measure the element in CSS pixels.',
+      'Multiply both bitmap dimensions by the screen ratio.',
+      'Reset the drawing transform.',
+      'Redraw from the source paths after each resize.',
+    ],
+  };
+  const panorama = {
+    asset_id: 'panorama', short_title: '消除照片拼接处的亮度断层',
+    summary: '对齐全景照片的曝光并柔化相邻画面的明暗接缝。',
+    signals_match: ['全景拼接', '曝光补偿', '接缝亮度'],
+    strategy: [
+      '找出相邻图像重叠的区域。',
+      '避开运动物体比较亮度。',
+      '校正各张照片的曝光。',
+      '沿接缝混合并检查天空渐变。',
+    ],
+  };
+  const text = '浏览器画板在高分屏上调整窗口大小后线条很模糊，怎样按设备像素比重绘？';
+  assert.deepEqual(await choose(text, [canvas, panorama]), ['canvas']);
+});
+
+test('a named day or place in a symptom need not exclude the underlying method', async () => {
+  const calendar = {
+    asset_id: 'calendar', short_title: 'Correct daylight saving shifts in recurring calendar events',
+    summary: 'Preserve the local wall time of weekly meetings when the clocks change.',
+    signals_match: ['daylight saving', 'weekly recurrence', 'calendar timezone'],
+    strategy: [
+      "Identify the organizer's timezone.",
+      'Store the recurrence in local time.',
+      'Expand dates before converting to UTC.',
+      'Check the two weeks spanning the clock change.',
+    ],
+  };
+  const text = 'My Tuesday appointment moves an hour forward every March. Keep it at nine in the morning all year for the office in Paris, even if the server is in London.';
+  assert.deepEqual(await choose(text, [calendar]), ['calendar']);
+});
