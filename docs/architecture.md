@@ -67,9 +67,9 @@ Claude Code's options, editable from the `/config` menu, set the same things for
 State lives in `~/.evolver/state/` (WorkBuddy and MiniMax: their plugin data folders), every file named `<host>-<kind>`. The Hub sign-in is one for every host, as Evolver's identity home is: `~/.evolver/login/`.
 
 - **Recall injects nothing.** Hub text recall usually takes 3–11 s and sometimes fails with a Hub 504, which the
-  Proxy relays as HTTP 400. The Hub judges fit against the session's task. At turn start a remote strategy whose
-  stated scope conflicts with the request can also be skipped (see **Conflicting subjects**). The plugin removes
-  engine reminders, markup and links before recall and shortens long strategies to fit the budget.
+  Proxy relays as HTTP 400. The Hub judges fit against the session's task. The plugin may skip a strategy whose
+  name suggests a different action or service (see **Current request**). It removes engine reminders, markup and
+  links from the prompt before recall and shortens long strategies to fit the budget.
 - **Every reuse is reported twice.** A host's earlier Evolver plugin is enabled too: `evolver-mods` or
   `evolver-agent-plugin` on Claude Code, `evolver@evomap` on Codex, `evolver@evomap-workbuddy` on WorkBuddy,
   `evolver-antigravity-plugin`, `evolver-opencode-plugin`, or the npm `@evomap/dsh-evolver` in a dsh profile. The earlier `evolver-agent-plugin` 0.1.0 on Claude Code
@@ -335,6 +335,13 @@ scripts/               pack.mjs, publish-tag.sh
   corroborated terms or an acronym from the request can displace that fallback only if it renders.
   With no distinguishing evidence, the original order wins. Local and trial strategies, explicit
   search, failure recall and Recipes do not undergo this comparison.
+- **Current request.** Before showing a remote single strategy at turn start, the plugin checks for three
+  specific conflicts in its displayed name. Continuing work need not involve reading handoff notes. A host
+  restart report need not request a feature change. A proxy restart can refer to a different service.
+  The current prompt and the last user message sent with it can identify the intended action or service.
+  Other mismatches can also be detected from the candidate’s scope (see **Conflicting subjects**).
+  The plugin tries the next eligible candidate on a conflict. This check leaves explicit searches, failure
+  recall, local results, trials and Recipes alone. It runs after retrieval and saves no Hub calls.
 - **Recipes.** A Recipe is an ordered chain of strategies. Each prompt is searched for Recipes
   (`POST /recipe/search`, with the same `context` as the text recall) alongside the text recall, both at once, and a
   fitting Recipe comes before a single strategy. Recipe search alone has no relevance floor, and a few shared words
@@ -362,8 +369,12 @@ scripts/               pack.mjs, publish-tag.sh
   to. `title` is the host's newest name for the session (120 characters), where it gives one: Claude Code's
   `custom-title` from the end of its transcript. The Hub records both for evaluation and does not rank by them yet.
   The context stays within the Proxy's 16 KiB (2.0.50; 4096 bytes up to 2.0.48): the oldest recent turns go first,
-  a prompt with its answer, and only then is the task cut. The Hub
-  judges each recalled asset's fit to the task with it, never recalls by it. The text recall also carries `project_dir`, the session's project directory,
+  a prompt with its answer, and only then is the task cut. The Hub judges each recalled asset's fit to the task
+  with this context. For text recall the plugin takes up to eight `signals` from Unicode words and identifiers
+  in the prompt, normalised to NFC, with error names first. Unsegmented CJK runs stay in the query text.
+  A short prompt that points back to an earlier turn and names at most one topic can add one signal from the most
+  recent user prompt left in the cleaned context. The Proxy also uses these signals for local matching. The original
+  query and Recipe search stay unchanged. The text recall also carries `project_dir`, the session's project directory,
   for the Proxy to recognise the project by, so its local project notes and project-bound Genes can be recalled. A
   prompt's opening is often its boilerplate, and an error line alone names no
   task: an offline replay of 53 SWE runs fired on 15 failed
