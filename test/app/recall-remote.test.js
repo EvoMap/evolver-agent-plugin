@@ -401,18 +401,19 @@ test('avoid vetoing an exact trigger, related word forms or an ambiguous paraphr
   }
 });
 
+const dns = {
+  asset_id: 'resolver', short_title: 'Repair stale DNS records',
+  summary: 'Diagnose resolver cache entries after a hostname migration.',
+  signals_match: ['DNS records', 'resolver cache', 'hostname migration'],
+  strategy: ['Query authoritative nameservers.', 'Compare public resolvers.', 'Inspect stale record lifetimes.', 'Expire affected cache entries.'],
+};
+
 test('repeated unknown terms count once and short paraphrases can still match', async () => {
   const menu = {
     asset_id: 'menu', short_title: 'Reflow narrow viewport navigation',
     summary: 'Prevent navigation overflow at mobile viewport widths.',
     signals_match: ['mobile navigation', 'viewport overflow', 'narrow breakpoint'],
     strategy: ['Measure the viewport.', 'Find the widest navigation item.', 'Wrap links below the breakpoint.', 'Check horizontal scrolling.'],
-  };
-  const dns = {
-    asset_id: 'resolver', short_title: 'Repair stale DNS records',
-    summary: 'Diagnose resolver cache entries after a hostname migration.',
-    signals_match: ['DNS records', 'resolver cache', 'hostname migration'],
-    strategy: ['Query authoritative nameservers.', 'Compare public resolvers.', 'Inspect stale record lifetimes.', 'Expire affected cache entries.'],
   };
   for (const query of ['Refresh domain lookups', '域名换了服务器，但是访问还会跳到旧地址。']) {
     assert.deepEqual(await choose(query, [menu]), [], query);
@@ -429,6 +430,10 @@ test('repeated unknown terms count once and short paraphrases can still match', 
     assert.deepEqual(await choose(text, [dns]), [dns.asset_id], text);
   }
   assert.deepEqual(await choose('Fix overflowing mobile menus', [coffee, menu]), [menu.asset_id]);
+  const shirt = 'Áo thun đen bị bạc màu thì làm thế nào cho đậm trở lại?';
+  for (const similarity of [0.97, undefined]) {
+    assert.deepEqual(await choose(shirt, [{ ...menu, similarity }, dye]), [dye.asset_id]);
+  }
 });
 
 test('a product name does not outweigh a translated trigger corroborated by the steps', async () => {
@@ -485,6 +490,10 @@ test('a translated request can name multiple concepts of a lower-ranked method',
   for (const request of ['Fix mobile navigation overflow', 'Fix  mobile  navigation  overflow']) {
     assert.deepEqual(await choose(request, [contacts]), []);
   }
+  const mobile = 'Make the React menu fit in portrait mode on an iPhone.';
+  for (const similarity of [0.97, undefined]) {
+    assert.deepEqual(await choose(mobile, [{ ...contacts, similarity }]), []);
+  }
   const preferred = {
     ...contacts, asset_id: 'directory', short_title: 'Clean business directory',
     summary: 'Merge address book entries.', signals_match: ['client list', 'business directory'],
@@ -532,6 +541,24 @@ const dye = {
   signals_match: ['cotton fabric', 'textile color', 'faded cotton'],
   strategy: ['Check fiber composition.', 'Clean fabric thoroughly.', 'Apply compatible dye.', 'Rinse until water is clear.'],
 };
+
+test('partly represented triggers can distinguish unrelated methods but preserve related procedures', async () => {
+  const question = 'My morning coffee pours too quickly and tastes acidic. How can I get a fuller cup?';
+  const speed = {
+    asset_id: 'speed', short_title: 'Improve website performance',
+    summary: 'Reduce how long people wait for a site to open.',
+    signals_match: ['slow website', 'website performance', 'page response'],
+    strategy: ['Measure page speed.', 'Identify slow requests on the server.', 'Reduce image sizes.', 'Check site speed again.'],
+  };
+  const moved = 'Please help. I switched hosts yesterday, but some visitors still see the old page';
+  for (const similarity of [0.97, undefined]) {
+    const first = { ...dns, similarity };
+    assert.deepEqual(await choose(question, [first, coffee]), [coffee.asset_id]);
+    assert.deepEqual(await choose(question, [coffee, first]), [coffee.asset_id]);
+    assert.deepEqual(await choose(moved, [first, speed]), [dns.asset_id]);
+    assert.deepEqual(await choose(moved, [{ ...first, summary: 'Records DNS.' }, speed]), [dns.asset_id]);
+  }
+});
 
 test('a leading action does not cancel a symptom or a translation', async () => {
   for (const prompt of ['Correct this: The words run ahead of the actors', 'Correct Phụ đề cứ trôi dần', 'Correct Stop captions creeping ahead', 'Correct 屏幕下方的字幕延迟了']) {
@@ -729,6 +756,7 @@ test('a match in a step alone cannot establish the subject of a detailed request
     assert.deepEqual(await choose(query, [dateCandidate, piano]), [dates.asset_id]);
     const rhythm = '请在不改变力度的情况下，把演奏节奏对齐到拍子。';
     assert.deepEqual(await choose(rhythm, [other, piano]), [piano.asset_id]);
+    assert.deepEqual(await choose('域名换了服务器，但是访问还会跳到旧地址。', [{ ...dns, similarity }, piano]), [dns.asset_id]);
     assert.deepEqual(await choose(rhythm, [piano, other]), [piano.asset_id]);
     const flowers = 'Cách uốn cành hồng leo dọc giàn để cây ra thêm hoa.';
     assert.deepEqual(await choose(flowers, [piano, other]), [roses.asset_id]);
@@ -793,6 +821,8 @@ test('a symptom can name the right method in another language without sharing it
   }
   assert.deepEqual(await choose('Anh xem giùm mình chuyện này. Ray tủ bị cạ', [drawer]), [drawer.asset_id]);
   assert.deepEqual(await choose('I cannot pull it open', [drawer]), [drawer.asset_id]);
+  assert.deepEqual(await choose('木柜子拉起来很吃力', [drawer]), [drawer.asset_id]);
+  assert.deepEqual(await choose('Our website moved yesterday, yet some visitors are still being sent to the old IP address.', [drawer]), []);
   assert.deepEqual(await choose('Fix reversed months', [drawer]), []);
   assert.deepEqual(await choose('Feedback received why is my morning cup so sour?', [coffee]), [coffee.asset_id]);
   assert.deepEqual(await choose('Chinh lai giup toi: cai khay keo ra bi lech han sang trai', [drawer]), [drawer.asset_id]);

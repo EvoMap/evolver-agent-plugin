@@ -360,6 +360,10 @@ scripts/               pack.mjs, publish-tag.sh
   For fully covered commands, compare the title, summary, combined subject and steps.
   When these agree with each other more than twice as strongly as any agrees with the
   command, check for individual words that may still support a match before excluding it.
+  The same check can cover longer descriptions in the same script when the prompt
+  has dense coverage and little support from the subject. Preserve weaker individual
+  word matches here and also check each trigger and step. One matching line or one
+  that cannot be compared keeps this check from rejecting the method.
   For a short plain Latin phrase with an unknown first word, keep a match on that word
   anywhere in the method. Also keep possible product names with internal capitals.
   Only assess the remaining words when all have exact dictionary entries, the subject
@@ -368,6 +372,10 @@ scripts/               pack.mjs, publish-tag.sh
   Keep a method if any individual description, trigger or step supports that reading.
   In longer compounds a qualifier can refer to the environment. Check the rest of the
   object separately while protecting strong matches to the full object.
+  The word table may only cover one trigger even when the description corroborates
+  two distinct multiword triggers. In that case, compare the measured trigger only
+  for ranking, and only if the candidates differ in subject, object and procedure.
+  This exception cannot exclude a method on its own.
   When comparing fallbacks, a candidate can win by more than 0.1 on all three measures
   (object, procedure and the two best triggers) with sufficient absolute evidence.
   For clearly distinct subjects a smaller lead (over 0.05 on each measure) requires a
