@@ -530,6 +530,36 @@ const dye = {
   strategy: ['Check fiber composition.', 'Clean fabric thoroughly.', 'Apply compatible dye.', 'Rinse until water is clear.'],
 };
 
+test('a match in a step alone cannot establish the subject of a detailed request', async () => {
+  const dates = {
+    asset_id: 'dates', short_title: 'Repair spreadsheet date parsing',
+    summary: 'Convert imported date strings according to regional settings.',
+    signals_match: ['date strings', 'spreadsheet parsing', 'regional settings'],
+    strategy: ['Identify source region.', 'Inspect ambiguous dates.', 'Parse with an explicit locale.', 'Validate calendar order.'],
+  };
+  const roses = {
+    asset_id: 'roses', short_title: 'Train climbing roses',
+    summary: 'Guide rose canes horizontally across a trellis to increase flowering.',
+    signals_match: ['rose canes', 'climbing roses', 'trellis flowering'],
+    strategy: ['Choose flexible canes.', 'Bend toward the trellis.', 'Secure loose ties.', 'Check new flowering shoots.'],
+  };
+  const shirt = 'My once black shirt now looks grey from repeated washing. How do I get its original shade back?';
+  for (const similarity of [0.97, undefined]) {
+    const other = { ...roses, similarity };
+    const dateCandidate = { ...dates, similarity };
+    assert.deepEqual(await choose('Chia gói nén thành nhiều phần nhỏ để gửi qua thư.', [dateCandidate]), []);
+    const contacts = '帮我合并通讯录里号码相同的重复人员。';
+    assert.deepEqual(await choose(contacts, [other]), []);
+    const extended = [...roses.strategy, 'Look for additional details in the original document and write clear instructions.'];
+    assert.deepEqual(await choose(contacts, [{ ...other, strategy: extended }]), []);
+    assert.deepEqual(await choose(shirt, [other]), []);
+    assert.deepEqual(await choose(shirt, [other, dye]), [dye.asset_id]);
+    assert.deepEqual(await choose(shirt, [dye, other]), [dye.asset_id]);
+    assert.deepEqual(await choose('Cách uốn cành hồng leo dọc giàn để cây ra thêm hoa.', [other]), [roses.asset_id]);
+    assert.deepEqual(await choose('Bảng tính đang đảo ngày với tháng sau khi nhập dữ liệu.', [dateCandidate]), [dates.asset_id]);
+  }
+});
+
 test('one incidental word cannot outweigh unrelated triggers and steps', async () => {
   const late = 'Phụ đề càng về cuối phim càng lệch tiếng, em chỉnh giúp anh.';
   for (const similarity of [0.97, undefined]) {
@@ -577,6 +607,11 @@ test('a symptom can name the right method in another language without sharing it
       assert.deepEqual(await choose(query, [{ ...drawer, similarity }]), [drawer.asset_id], query);
     }
   }
+  assert.deepEqual(await choose('My customer reported this issue. The top one is smooth but this one jams', [drawer]), [drawer.asset_id]);
+  for (const query of ['刚收到下面的反馈：抽屉推不到底了', '刚收到反馈：抽屉推到一半就卡住了']) {
+    assert.deepEqual(await choose(query, [drawer]), [drawer.asset_id]);
+  }
+  assert.deepEqual(await choose('Anh xem giùm mình chuyện này. Ray tủ bị cạ', [drawer]), [drawer.asset_id]);
   assert.deepEqual(await choose('I cannot pull it open', [drawer]), [drawer.asset_id]);
   assert.deepEqual(await choose('Chinh lai giup toi: cai khay keo ra bi lech han sang trai', [drawer]), [drawer.asset_id]);
   for (const intro of ['My customer reported this. ', 'My customer reported this earlier this morning ']) {

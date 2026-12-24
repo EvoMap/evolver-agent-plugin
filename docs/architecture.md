@@ -332,13 +332,19 @@ scripts/               pack.mjs, publish-tag.sh
   For ambiguous results a bundled offline word table compares the prompt with the subject,
   individual triggers and procedure. A similar action in a title alone can be misleading.
   For a longer request, one marginal word pair can coincide by chance. The additional check
-  requires at least two distinct measured triggers, all of which disagree. A single matching
-  word also requires both overall scores to fall below the stricter translation cutoff before
-  the method can be excluded. Check for support in both directions, comparing request words
+  requires at least two distinct measured triggers, all of which disagree. To dismiss an isolated
+  pair based on low overall similarity, both scores must fall below the stricter translation
+  cutoff. Check for support in both directions, comparing request words
   with the subject and procedure and the matched candidate word with the entire request.
   This preserves evidence even when a preamble changes the sentence boundaries. The check
   needs at least five comparable terms, at most one missing word and no truncation. For plain
   Latin text, require two distinct longer words because short syllables can have lost accents.
+  An incidental step can also match while the subject and distinct triggers disagree with
+  the request. This rule skips truncated comparisons. All lookup words in the request must
+  be known and at least three quarters must be usable as independent terms. For this check
+  the subject and steps can each have up to 32 distinct lookup words. Multiple matches,
+  a close match or evidence connecting the matching request word to the subject can
+  protect the method. This matters when a short translated task follows an introduction.
   A translated trigger backed by the steps can keep a method available even when the user
   names a different product. An unaccented phrase can support a match when it covers a full
   trigger in the title and the summary corroborates the accented terms and another request word.
