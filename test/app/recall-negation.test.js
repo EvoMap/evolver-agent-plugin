@@ -103,6 +103,48 @@ test('reducing the frequency of one operation preserves another on the same obje
   }
 });
 
+test('a colon or dash can introduce the task that follows an exclusion', async () => {
+  for (const text of [
+    'Do not inspect audit history and signature records: only count lines.',
+    'Minimize inspecting audit history and signature records — only count lines.',
+    '不要检查审计记录：只需统计行数。',
+  ]) {
+    const bad = text.startsWith('不要') ? { ...audit, summary: '检查审计记录。' } : audit;
+    assert.deepEqual(await choose(text, [bad, ASSET]), [ASSET.asset_id]);
+  }
+});
+
+test('a Capsule is checked against what the Recipe will actually display', async () => {
+  const step = { type: 'Capsule', asset_id: RECIPE_STEPS[1].asset_id, summary: 'Verified line count' };
+  for (const evidence of [
+    { execution_trace: [{ command: audit.summary, exit: 0 }] },
+    { trigger: [audit.summary] },
+    { outcome: { status: audit.summary } },
+    { execution_trace: [{ command: audit.summary, exit: 1 }] },
+  ]) {
+    const fallback = { ...ASSET, short_title: 'Count lines safely', signals_match: ['count lines'] };
+    const { ports } = memoryPorts({ recipes: [RECIPE], stepAssets: [RECIPE_STEPS[0], { ...step, ...evidence }], assets: [fallback] });
+    const { injection } = await promptSubmitted(ports, { sessionId: 's', prompt, waitMs: 5000 });
+    assert.doesNotMatch(injection, /Inspect audit history/);
+    assert.match(injection, evidence.execution_trace?.[0].exit === 1 ? /Recipe: Stabilise/ : /Count lines safely/);
+  }
+});
+
+test('passive and coordinated descriptions keep the requested method eligible', async () => {
+  for (const [text, bad, good] of [
+    ['Do not publish the audit report. Compare audit totals by region and quarter.', ['The audit report is automatically published by region and quarter.'],
+      ['Compare audit totals.', 'Check whether the audit report is published.', 'The audit report is not published.']],
+    ['尽量减少发布审计报告。只需按地区和季度比较审计总额。', ['审计报告按地区和季度被自动发布。'], ['按地区和季度比较审计总额。', '审计报告不会被发布。']],
+    ['Do not delete, alter, or remove audit records. Only list audit records.', ['Delete', 'Alter', 'Remove'].map(op => op + ' audit records.'), ['List audit records.']],
+    ['不要删除、修改或移除审计记录。只需列出审计记录。', ['删除', '修改', '移除'].map(op => op + '审计记录。'), ['列出审计记录。']],
+  ]) {
+    for (const summary of good) {
+      const assets = [...bad, summary].map(value => ({ ...ASSET, asset_id: value, summary: value }));
+      assert.deepEqual(await choose(text, assets), [summary]);
+    }
+  }
+});
+
 test('extra object details cannot rescue a prohibited operation ahead of the requested method', async () => {
   const wrong = { ...audit, signals_match: ['audit records', 'invoice date'], summary: 'Delete audit records by invoice date.' };
   const right = { ...wrong, asset_id: 'list', summary: 'List audit records by invoice date.' };
