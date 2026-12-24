@@ -69,6 +69,11 @@ for (const [host, contract] of Object.entries(CONTRACT)) {
         assert.ok(hook.command.endsWith(` gemini ${event}`));
       }
     }
+    const lexicon = 'lib/recall-lexicon.js';
+    if (existsSync(join(folder, 'lib/recall-related.js'))) {
+      assert.ok(existsSync(join(folder, lexicon)));
+      if (contract.npm) assert.ok(isShipped(manifest.files, lexicon));
+    }
     if (!contract.npm) return;
     for (const path of [...contract.entries, '.evolver-packed']) assert.ok(isShipped(manifest.files, path), `${path} is in files, so a package manager installs it`);
     assert.ok(Object.values(manifest.exports ?? {}).every((target) => !target.startsWith('./hosts/')), 'exports name the root entries');

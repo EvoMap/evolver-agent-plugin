@@ -366,16 +366,17 @@ test('a specific task need not name a product to exclude a well-described unrela
   }
 });
 
+const coffee = {
+  asset_id: 'espresso', short_title: 'Fix uneven espresso extraction',
+  summary: 'Adjust grind size for uneven espresso flow.',
+  signals_match: ['espresso extraction', 'grind size', 'uneven flow'],
+  strategy: ['Weigh beans.', 'Time extraction.', 'Adjust grinder finer for fast flow.', 'Retest the same dose.'],
+};
+
 test('describing a symptom inside a named product need not name the method', async () => {
-  const method = {
-    asset_id: 'espresso', short_title: 'Fix uneven espresso extraction',
-    summary: 'Adjust grind size for uneven espresso flow.',
-    signals_match: ['espresso extraction', 'grind size', 'uneven flow'],
-    strategy: ['Weigh beans.', 'Time extraction.', 'Adjust grinder finer for fast flow.', 'Retest the same dose.'],
-  };
   for (const prompt of ['Help me slow down the sour shots on a Breville Barista.',
     'Make the bitter drinks taste better on a Barista Pro', 'My morning coffee pours too quickly and tastes acidic.']) {
-    assert.deepEqual(await choose(prompt, [method]), ['espresso'], prompt);
+    assert.deepEqual(await choose(prompt, [coffee]), ['espresso'], prompt);
   }
 });
 
@@ -398,4 +399,81 @@ test('avoid vetoing an exact trigger, related word forms or an ambiguous paraphr
     const asset = { asset_id: 'method', summary, signals_match, strategy };
     assert.deepEqual(await choose(prompt, [asset]), ['method'], prompt);
   }
+});
+
+test('a symptom can name the right method in another language without sharing its vocabulary', async () => {
+  const video = {
+    asset_id: 'timing', short_title: 'Correct subtitle drift', summary: 'Align subtitle timing with the video frame rate.',
+    signals_match: ['subtitle timing', 'frame rate', 'subtitle drift'],
+    strategy: ['Inspect video rate.', 'Measure drift at two timestamps.', 'Scale cue intervals.', 'Verify timing at both ends.'],
+  };
+  for (const text of [
+    'Please tell me what to do next.',
+    'The lines on screen are way behind what people are saying.',
+    'The actors speak first and I only see the words a few seconds later.',
+    'The words show up after people have finished talking.',
+    'Chỉnh lại phụ đề cho khớp với lời thoại.', 'Sửa phụ đề bị lệch tiếng.', 'Căn thời gian phụ đề theo lời thoại.',
+  ]) assert.deepEqual(await choose(text, [video]), [video.asset_id], text);
+  const recent_turns = [{ role: 'user', text: '电影播放到后面，屏幕上的字幕和演员说话的声音越来越不同步。' }];
+  for (const text of ['怎么解决这个问题？', 'Please tell me what to do next.']) {
+    assert.deepEqual(await choose(text, [video], { ...context, recent_turns }), [video.asset_id], text);
+  }
+  const dye = {
+    asset_id: 'textile', short_title: 'Restore faded textile color', summary: 'Refresh faded cotton fabric using a compatible dye.',
+    signals_match: ['cotton fabric', 'textile color', 'faded cotton'],
+    strategy: ['Check fiber composition.', 'Clean fabric thoroughly.', 'Apply compatible dye.', 'Rinse until water is clear.'],
+  };
+  for (const text of ['The lines shown below a movie lag further behind the dialogue as playback continues.',
+    '电影播放到后面，屏幕上的字幕和演员说话的声音越来越不同步。']) {
+    for (const similarity of [0.97, undefined]) {
+      const wrong = { ...dye, similarity };
+      assert.deepEqual(await choose(text, [wrong]), [], text);
+      assert.deepEqual(await choose(text, [video]), [video.asset_id], text);
+      assert.deepEqual(await choose(text, [wrong, video]), [video.asset_id], text);
+      assert.deepEqual(await choose(text, [video, dye]), [video.asset_id], text);
+      for (const partial of [
+        { signals_match: ['cotton fabric', 'Cotton fabric.'] },
+        { summary: null },
+        { strategy: video.strategy },
+        { preconditions: ['Use when: the movie subtitles lag behind the dialogue.'] },
+        { recall: { source: 'local' } }, { recall: { trial: true } },
+      ]) assert.deepEqual(await choose(text, [{ ...wrong, ...partial }]), [dye.asset_id], text);
+    }
+  }
+});
+
+test('a semantic hint cannot outrank a corroborated direct request', async () => {
+  const menu = {
+    asset_id: 'menu', summary: 'Prevent navigation overflow at mobile viewport widths.',
+    signals_match: ['mobile navigation', 'viewport overflow'],
+    strategy: ['Measure widths.', 'Wrap links.', 'Test the menu.', 'Inspect overflow.'],
+  };
+  assert.deepEqual(await choose('Fix mobile navigation overflow', [coffee, menu]), ['menu']);
+});
+
+test('a plausible translation keeps its place ahead of an unrelated method in the prompt language', async () => {
+  const soil = {
+    asset_id: 'soil', short_title: 'Flush fertilizer salts from potted houseplants',
+    summary: 'Remove excess soluble fertilizer from free-draining potting soil when a white mineral crust appears and leaf tips turn brown after frequent feeding.',
+    signals_match: ['white fertilizer crust on potting soil', 'brown leaf tips after overfeeding houseplants', 'flush excess salts through a plant pot'],
+    strategy: [
+      'Confirm the deposits are grainy, appeared after repeated feeding, and are concentrated on the soil surface or pot rim.',
+      'Pause fertilizer and check that the drainage holes are open before moving the pot to a sink.',
+      'Lift off the crusted top layer, then gently pour plain water through the soil in several passes and let it run out freely.',
+      'Empty the saucer and wait for the usual watering interval before reassessing new growth and resuming a lighter feeding schedule.',
+    ],
+  };
+  const kettle = {
+    asset_id: 'kettle', short_title: '清除电热水壶内壁的硬水水垢',
+    summary: '硬水反复烧开后，电热水壶底部和内壁出现白色石灰状沉积物，可按产品说明用食品级柠檬酸除垢并冲洗。',
+    signals_match: ['电热水壶底部结了一层白色水垢', '烧水后漂出白色硬水碎屑', '用柠檬酸给水壶除垢'],
+    strategy: [
+      '拔掉电源，等壶体冷却后倒空余水，检查说明书是否允许使用柠檬酸以及适用的浓度。',
+      '将壶身移离底座，按说明书调配除垢液，让结垢处浸在液面下并保持在最高水位线以内。',
+      '按规定时间浸泡，倒出溶液后用软布擦掉松动的沉积物，避免刮伤内壁或弄湿电气接口。',
+      '用清水反复冲洗并擦干外部，按照说明书烧一壶清水倒掉，再检查壶底和滤网是否干净。',
+    ],
+  };
+  const text = '最近给室内盆栽施肥太勤，盆土表面结了一层白色盐霜，叶尖也焦了，怎么把多余的肥冲掉？';
+  assert.deepEqual(await choose(text, [soil, kettle]), ['soil']);
 });
