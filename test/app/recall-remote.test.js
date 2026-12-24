@@ -482,6 +482,9 @@ test('a translated request can name multiple concepts of a lower-ranked method',
     strategy: ['Canonicalize phone numbers.', 'Group matching contacts.', 'Compare conflicting names.', 'Merge confirmed duplicates.'],
   };
   const text = '帮我合并通讯录里号码相同的重复人员。';
+  for (const request of ['Fix mobile navigation overflow', 'Fix  mobile  navigation  overflow']) {
+    assert.deepEqual(await choose(request, [contacts]), []);
+  }
   const preferred = {
     ...contacts, asset_id: 'directory', short_title: 'Clean business directory',
     summary: 'Merge address book entries.', signals_match: ['client list', 'business directory'],
@@ -561,6 +564,48 @@ test('a product name outside the word table can carry the request', async () => 
       assert.deepEqual(await choose(prompt, [generic]), ['recorder']);
     }
   }
+});
+
+test('an explicit exclusion of the whole request outweighs a shared topic', async () => {
+  for (const text of ['Keep photo metadata', '保留照片中的位置信息', 'Giữ thông tin vị trí của ảnh']) {
+    const other = { asset_id: 'strip', short_title: text, signals_match: [text, 'photo metadata'],
+      summary: 'Strip location tags.', strategy: ['Read image.', 'Inspect tags.', 'Remove location.', 'Save a copy.'],
+      preconditions: ['Do not use when: ' + text] };
+    const match = { ...other, asset_id: 'keep', summary: 'Preserve location tags.',
+      strategy: ['Read image.', 'Inspect tags.', 'Copy location.', 'Verify the tags.'], preconditions: ['Use when: ' + text] };
+    for (const similarity of [0.97, undefined]) {
+      const first = { ...other, similarity };
+      assert.deepEqual(await choose(text, [first]), []);
+      assert.deepEqual(await choose(text, [first, match]), ['keep']);
+      assert.deepEqual(await choose(text, [match, first]), ['keep']);
+      assert.deepEqual(await choose(text, [{ ...first, recall: { source: 'local' } }]), ['strip']);
+      assert.deepEqual(await choose(text, [first], { trigger: 'search' }), ['strip']);
+    }
+    assert.deepEqual(await choose(text, [{ ...other, preconditions: ['Do not use when: ' + text + ' in previews'] }]), ['strip']);
+  }
+});
+
+test('a stated use case or requested outcome can distinguish methods for the same subject', async () => {
+  const text = 'Export invoice history';
+  const first = { asset_id: 'unknown', short_title: 'Manage invoice history', summary: 'Work with invoice history.',
+    signals_match: ['invoice history', 'invoices'], strategy: ['Select account.', 'Select items.', 'Import.', 'Check totals.'] };
+  for (const fields of [
+    { preconditions: ['Use when: Export invoice history'] },
+    { claims: [{ kind: 'behavioral', predicate: text }] },
+  ]) {
+    const exact = { ...first, asset_id: 'out', strategy: ['List invoices.', 'Select dates.', 'Export.', 'Check totals.'], ...fields };
+    assert.deepEqual(await choose(text, [first, exact]), ['out']);
+    assert.deepEqual(await choose(text, [first, { ...exact, strategy: [] }]), ['unknown']);
+  }
+  const other = { ...first, asset_id: 'other', claims: [{ kind: 'behavioral', predicate: 'Do not export invoice history.' }] };
+  assert.deepEqual(await choose(text, [first, other]), ['unknown']);
+  const conflicting = { ...first, asset_id: 'in', preconditions: ['Use when: ' + text, 'Do not use when: ' + text] };
+  assert.deepEqual(await choose(text, [first, conflicting]), ['unknown']);
+  const unrelated = { ...parser, signals_match: [], preconditions: ['Use when: ' + text] };
+  assert.deepEqual(await choose(text, [first, unrelated]), ['unknown']);
+  const column = 'Extract column Name';
+  const sensitive = { ...first, preconditions: ['Use when: ' + column, 'Do not use when: Extract column name'] };
+  assert.deepEqual(await choose(column, [sensitive]), ['unknown']);
 });
 
 test('a specific action and object distinguish related methods in any order', async () => {
@@ -682,6 +727,16 @@ test('a match in a step alone cannot establish the subject of a detailed request
     };
     assert.deepEqual(await choose(query, [piano, dates]), [dates.asset_id]);
     assert.deepEqual(await choose(query, [dateCandidate, piano]), [dates.asset_id]);
+    const rhythm = '请在不改变力度的情况下，把演奏节奏对齐到拍子。';
+    assert.deepEqual(await choose(rhythm, [other, piano]), [piano.asset_id]);
+    assert.deepEqual(await choose(rhythm, [piano, other]), [piano.asset_id]);
+    const flowers = 'Cách uốn cành hồng leo dọc giàn để cây ra thêm hoa.';
+    assert.deepEqual(await choose(flowers, [piano, other]), [roses.asset_id]);
+    assert.deepEqual(await choose(flowers, [other, piano]), [roses.asset_id]);
+    const short = 'Shape rambling stems';
+    assert.deepEqual(await choose(short, [{ ...dye, similarity }]), []);
+    assert.deepEqual(await choose(short, [dye, other]), [roses.asset_id]);
+    assert.deepEqual(await choose('Improve morning foaming shots', [coffee]), [coffee.asset_id]);
   }
 });
 
@@ -756,6 +811,19 @@ test('a symptom can name the right method in another language without sharing it
   const translated = '电影播放到后面，屏幕上的字幕和演员说话的声音越来越不同步。';
   assert.deepEqual(await choose(translated, [drawer, video]), [video.asset_id]);
   const movie = 'The lines shown below a movie lag further behind the dialogue as playback continues.';
+  const fadedCotton = { ...dye, preconditions: ['Use when: The cotton fabric has faded.'] };
+  const delayed = 'Please help me fix the words that lag behind the voices.';
+  assert.deepEqual(await choose(delayed, [{ ...video, preconditions: ['Use when: ' + video.summary] }]), [video.asset_id]);
+  const extraction = { ...coffee, preconditions: ['Use when: ' + coffee.summary] };
+  for (const prefix of ['Use when: ', '1. Use when: ']) {
+    const declared = { ...extraction, preconditions: [prefix + coffee.summary] };
+    assert.deepEqual(await choose(symptom, [fadedCotton, declared]), [coffee.asset_id]);
+  }
+  assert.deepEqual(await choose(symptom, [extraction, fadedCotton]), [coffee.asset_id]);
+  assert.deepEqual(await choose(symptom, [fadedCotton, { ...extraction, strategy: [] }]), [dye.asset_id]);
+  assert.deepEqual(await choose('Refresh faded cotton fabric color', [fadedCotton]), [dye.asset_id]);
+  const question = 'Please diagnose the following. The words lag behind';
+  assert.deepEqual(await choose(question, [{ ...video, preconditions: ['Use when: ' + video.summary] }]), [video.asset_id]);
   for (const similarity of [0.97, undefined]) {
     const wrong = { ...drawer, similarity };
     assert.deepEqual(await choose(movie, [wrong]), []);

@@ -329,6 +329,12 @@ scripts/               pack.mjs, publish-tag.sh
   repeating a phrase with that name and two other distinct terms from the last user request.
   If the previous prompt lacks a Latin identifier phrase, a second shared phrase with
   independent terms must corroborate the follow-up.
+  An authored `Do not use when:` that equals the entire task excludes a method unless
+  a positive use case also names that task. This comparison trims surrounding whitespace
+  and normalizes NFC. It preserves case, punctuation and internal spaces in identifiers.
+  If the usual scope checks are inconclusive and a method declares a positive use case,
+  keep it available. Compare it with alternatives only when each such condition agrees
+  with both the stated subject and the steps. A different use case could explain an apparent mismatch.
   For ambiguous results a bundled offline word table compares the prompt with the subject,
   individual triggers and procedure. A similar action in a title alone can be misleading.
   For a longer request, one marginal word pair can coincide by chance. The additional check
@@ -358,15 +364,23 @@ scripts/               pack.mjs, publish-tag.sh
   anywhere in the method. Also keep possible product names with internal capitals.
   Only assess the remaining words when all have exact dictionary entries, the subject
   and steps agree, and at least two triggers can be compared.
+  An unknown English participle inside a short command can leave a known operation and object.
+  Keep a method if any individual description, trigger or step supports that reading.
+  In longer compounds a qualifier can refer to the environment. Check the rest of the
+  object separately while protecting strong matches to the full object.
   When comparing fallbacks, a candidate can win by more than 0.1 on all three measures
   (object, procedure and the two best triggers) with sufficient absolute evidence.
   For clearly distinct subjects a smaller lead (over 0.05 on each measure) requires a
   request term supported by the subject, object and steps and no comparable term for
-  the earlier candidate. Skip both tie-breaks for candidates in different scripts or
+  the earlier candidate. A lead on all three measures can also decide between distinct
+  subjects when a request word and the whole request both support the later subject
+  and no request word similarly supports the first. Skip these comparisons for different scripts or
   with similar objects. An earlier operation on the same object may be finished.
   For a fresh turn with only remote candidates, a complete request matching both a title
   and one of its triggers moves that candidate to the front after score and ID filtering.
   This comparison normalizes case, whitespace, NFC and supported courtesy markers.
+  Without a direct match, an exact `Use when:` or behavioral claim can distinguish methods
+  with the same title if a trigger phrase occurs in both the title and the request.
   The candidate still has to pass the scope and rendering checks.
   Unseen words, implicit tasks and similar tasks in the same domain can still be misclassified.
   When evidence is uncertain, the first usable strategy remains available. An alternative with
