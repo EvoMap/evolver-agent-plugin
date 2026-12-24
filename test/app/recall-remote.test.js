@@ -123,13 +123,13 @@ test('uncertain evidence preserves the Hub decision, including translations and 
   ]) assert.deepEqual(await choose(prompt, [asset]), [asset.asset_id], prompt);
 });
 
-async function assertNoDelivery(prompt) {
+async function assertNoDelivery(prompt, asset = parser, followUp = 'Fix the CSV parser') {
   const { ports, queued } = memoryPorts({ assets: [] });
   const request = ports.proxy.request;
   const calls = [];
   ports.proxy.request = async (verb, path, ...args) => {
     calls.push(path);
-    if (path === '/asset/fetch') return { ok: true, data: { payload: { results: [parser] } } };
+    if (path === '/asset/fetch') return { ok: true, data: { payload: { results: [asset] } } };
     return request(verb, path, ...args);
   };
   const sessionId = 'scope';
@@ -143,8 +143,8 @@ async function assertNoDelivery(prompt) {
   assert.deepEqual(session.injected, {});
   await turnEnded(ports, { sessionId, reason: 'answer', answer: 'Done.' });
   assert.equal(queued.length, 0);
-  const next = await promptSubmitted(ports, { sessionId, prompt: 'Fix the CSV parser', waitMs: 5000 });
-  assert.match(next.injection, /Split at the first separator/);
+  const next = await promptSubmitted(ports, { sessionId, prompt: followUp, waitMs: 5000 });
+  assert.ok(next.injection.includes(asset.strategy[1]), next.injection);
 }
 
 test('irrelevant remote results leave no delivery or feedback, including after a background retry', async () => {
@@ -492,7 +492,9 @@ test('a translated request can name multiple concepts of a lower-ranked method',
   }
   const mobile = 'Make the React menu fit in portrait mode on an iPhone.';
   for (const similarity of [0.97, undefined]) {
-    assert.deepEqual(await choose(mobile, [{ ...contacts, similarity }]), []);
+    const unrelated = { ...contacts, similarity };
+    await assertNoDelivery(mobile, unrelated, 'Merge duplicate customer contacts');
+    assert.deepEqual(await choose(mobile, [unrelated]), []);
   }
   const preferred = {
     ...contacts, asset_id: 'directory', short_title: 'Clean business directory',
