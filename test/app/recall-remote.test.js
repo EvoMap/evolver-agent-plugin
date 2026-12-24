@@ -36,6 +36,17 @@ test('a high, borderline or absent score does not make parser instructions fit r
   }
 });
 
+test('a named constraint cannot veto a translation of a separate request', async () => {
+  const method = {
+    asset_id: 'cert', short_title: 'Renew server certificate', summary: 'Rotate the certificate for the current server.',
+    signals_match: ['server', 'certificate', 'renewal'],
+    strategy: ['Inspect expiry.', 'Confirm ownership.', 'Renew credentials.', 'Verify the endpoint.'],
+  };
+  for (const text of ['请勿修改 Kubernetes manifests。更新证书。', '更新证书，不要修改 Kubernetes manifests。']) {
+    assert.deepEqual(await choose(text, [method]), ['cert'], text);
+  }
+});
+
 test('positive applicability and the latest user context can connect two subjects', async () => {
   const user = (text) => ({ role: 'user', text });
   const request = 'Check recall in the plugin for that same case';

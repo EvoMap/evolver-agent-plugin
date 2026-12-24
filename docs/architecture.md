@@ -339,7 +339,9 @@ scripts/               pack.mjs, publish-tag.sh
   specific conflicts in its displayed name. Continuing work need not involve reading handoff notes. A host
   restart report need not request a feature change. A proxy restart can refer to a different service.
   The current prompt and the last user message sent with it can identify the intended action or service.
-  Other mismatches can also be detected from the candidate’s scope (see **Conflicting subjects**).
+  English and Chinese courtesy markers are removed for this comparison only. Two explicitly requested
+  services are both eligible. A named constraint cannot veto a translation of a separate Chinese clause.
+  See also **Conflicting subjects**.
   The plugin tries the next eligible candidate on a conflict. This check leaves explicit searches, failure
   recall, local results, trials and Recipes alone. It runs after retrieval and saves no Hub calls.
 - **Recipes.** A Recipe is an ordered chain of strategies. Each prompt is searched for Recipes
