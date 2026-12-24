@@ -80,6 +80,29 @@ test('evidence belongs to the instruction, including non-English boundaries and 
   assert.deepEqual(await choose('Avoid data loss when you inspect audit history and signature records.', [audit]), ['audit']);
 });
 
+test('current-turn targeting follows the requested action when two targets are named', async () => {
+  for (const text of [
+    'Minimize requests to restart north-star Proxy. Only restart Evolver Proxy.',
+    '尽量减少 重启 north-star Proxy。只需重启 Evolver Proxy。',
+  ]) {
+    const target = (name) => ({ ...ASSET, asset_id: name, short_title: 'Restart ' + name + ' Proxy and verify health' });
+    assert.deepEqual(await choose(text, [target('north-star'), target('Evolver')]), ['Evolver'], text);
+  }
+});
+
+test('reducing the frequency of one operation preserves another on the same object', async () => {
+  for (const [text, action, request, question] of [
+    ['Minimize exports of customer receipts. Only review customer receipts.', 'Export customer receipts.', 'Review customer receipts.', 'Check whether workers export customer receipts.'],
+    ['尽量减少审计报告的发布次数，只需比较审计报告。', '发布审计报告。', '比较审计报告。', '检查是否发布审计报告。'],
+    ['Do not publish the audit report. Compare audit totals.', 'Automatically publish the audit report.', 'Compare audit totals.', 'Check whether workers publish the audit report.'],
+  ]) {
+    const method = (summary) => ({ ...ASSET, asset_id: summary, summary });
+    for (const good of [request, question]) {
+      assert.deepEqual(await choose(text, [method(action), method(good)]), [good], text);
+    }
+  }
+});
+
 test('extra object details cannot rescue a prohibited operation ahead of the requested method', async () => {
   const wrong = { ...audit, signals_match: ['audit records', 'invoice date'], summary: 'Delete audit records by invoice date.' };
   const right = { ...wrong, asset_id: 'list', summary: 'List audit records by invoice date.' };
