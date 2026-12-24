@@ -374,7 +374,7 @@ const coffee = {
 };
 
 test('describing a symptom inside a named product need not name the method', async () => {
-  for (const prompt of ['Help me slow down the sour shots on a Breville Barista.',
+  for (const prompt of ['Why is my brew so sour?', 'Help me slow down the sour shots on a Breville Barista.',
     'Make the bitter drinks taste better on a Barista Pro', 'My morning coffee pours too quickly and tastes acidic.']) {
     assert.deepEqual(await choose(prompt, [coffee]), ['espresso'], prompt);
   }
@@ -419,8 +419,36 @@ test('repeated unknown terms count once and short paraphrases can still match', 
     assert.deepEqual(await choose(query, [menu, dns]), [dns.asset_id], query);
   }
   assert.deepEqual(await choose('Make the React menu fit in portrait mode on an iPhone.', [menu]), [menu.asset_id]);
+  for (const similarity of [0.97, undefined]) {
+    const other = { ...dns, similarity };
+    assert.deepEqual(await choose('Fit menus on phones', [other]), []);
+    assert.deepEqual(await choose('Fit menus on phones', [other, menu]), [menu.asset_id]);
+  }
   assert.deepEqual(await choose('Refresh cached domain lookups', [dns]), [dns.asset_id]);
   assert.deepEqual(await choose('Fix overflowing mobile menus', [coffee, menu]), [menu.asset_id]);
+});
+
+test('a translated request can name multiple concepts of a lower-ranked method', async () => {
+  const contacts = {
+    asset_id: 'contacts', short_title: 'Deduplicate customer contacts',
+    summary: 'Merge duplicate address book entries by normalized phone number.',
+    signals_match: ['customer contacts', 'duplicate entries', 'phone number'],
+    strategy: ['Canonicalize phone numbers.', 'Group matching contacts.', 'Compare conflicting names.', 'Merge confirmed duplicates.'],
+  };
+  const text = '帮我合并通讯录里号码相同的重复人员。';
+  const preferred = {
+    ...contacts, asset_id: 'directory', short_title: 'Clean business directory',
+    summary: 'Merge address book entries.', signals_match: ['client list', 'business directory'],
+  };
+  for (const repeat of ['number phone', 'phone number.']) {
+    const repeated = { ...contacts, signals_match: ['phone number', 'duplicate entries', repeat] };
+    assert.deepEqual(await choose(text, [preferred, repeated]), [preferred.asset_id]);
+  }
+  for (const similarity of [0.97, undefined]) {
+    const unrelated = { ...coffee, similarity };
+    assert.deepEqual(await choose(text, [unrelated, contacts]), [contacts.asset_id]);
+    assert.deepEqual(await choose(text, [contacts, unrelated]), [contacts.asset_id]);
+  }
 });
 
 test('title case does not turn a stopword into a product name', async () => {
@@ -437,7 +465,7 @@ test('a symptom can name the right method in another language without sharing it
   };
   for (const text of [
     'Please tell me what to do next.',
-    'Synchronize delayed movie captions',
+    'Synchronize delayed movie captions', '说话和屏幕上的文字不一致', '接下来该怎么做？', 'Can you do it now?',
     'The lines on screen are way behind what people are saying.',
     'The actors speak first and I only see the words a few seconds later.',
     'The words show up after people have finished talking.',
@@ -453,9 +481,13 @@ test('a symptom can name the right method in another language without sharing it
     signals_match: ['drawer alignment', 'wooden runners', 'drawer friction'],
     strategy: ['Remove the drawer.', 'Inspect runner alignment.', 'Realign loose runners.', 'Wax wooden contact points.'],
   };
+  assert.deepEqual(await choose('I cannot pull it open', [drawer]), [drawer.asset_id]);
   const symptom = 'My morning coffee pours too quickly and tastes acidic. How can I get a fuller cup?';
   assert.deepEqual(await choose(symptom, [video]), []);
+  assert.deepEqual(await choose(symptom, [drawer]), []);
+  assert.deepEqual(await choose(symptom, [drawer, coffee]), [coffee.asset_id]);
   assert.deepEqual(await choose(symptom, [video, coffee]), [coffee.asset_id]);
+  assert.deepEqual(await choose('域名换了服务器，但是访问还会跳到旧地址。', [video]), []);
   const translated = '电影播放到后面，屏幕上的字幕和演员说话的声音越来越不同步。';
   assert.deepEqual(await choose(translated, [drawer, video]), [video.asset_id]);
   const movie = 'The lines shown below a movie lag further behind the dialogue as playback continues.';
@@ -474,6 +506,12 @@ test('a symptom can name the right method in another language without sharing it
     signals_match: ['cotton fabric', 'textile color', 'faded cotton'],
     strategy: ['Check fiber composition.', 'Clean fabric thoroughly.', 'Apply compatible dye.', 'Rinse until water is clear.'],
   };
+  const faded = 'Áo thun đen bị bạc màu thì làm thế nào cho đậm trở lại?';
+  assert.deepEqual(await choose(faded, [drawer]), []);
+  assert.deepEqual(await choose(faded, [drawer, dye]), [dye.asset_id]);
+  const screen = 'Make the React menu fit in portrait mode on an iPhone.';
+  assert.deepEqual(await choose(screen, [dye]), []);
+  assert.deepEqual(await choose(screen, [{ ...dye, short_title: undefined }]), []);
   for (const text of [movie, translated]) {
     for (const similarity of [0.97, undefined]) {
       const wrong = { ...dye, similarity };
