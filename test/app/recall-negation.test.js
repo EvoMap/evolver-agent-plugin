@@ -126,6 +126,39 @@ test('quoted restrictions do not select a method or override a current instructi
   assert.deepEqual(await choose(note + ' Now review audit history only.', [audit]), []);
 });
 
+test('a preference narrows recall only with a separate exclusive task', async () => {
+  const other = { ...ASSET, summary: 'Compare delivery times.', signals_match: ['delivery times'] };
+  for (const text of [
+    'Minimize inspecting audit history and signature records. I only need to compare delivery times.',
+    'Please try to minimise checks of audit history and signature records and only compare delivery times.',
+    'Just compare delivery times. Keep checks of audit history and signature records to a minimum.',
+    '请尽量少检查 audit history 和 signature records，只需比较 delivery times。',
+    '请尽量避免检查 audit history 和 signature records，任务只需要比较 delivery times。',
+    'Hạn chế tối đa việc xem audit history và signature records. Em chỉ cần so sánh delivery times.',
+  ]) {
+    assert.deepEqual(await choose(text, [{ ...audit, similarity: 0.99 }, other]), [other.asset_id], text);
+    assert.deepEqual(await choose(text, [audit]), [], text);
+    assert.deepEqual(await choose(text, [audit], 'search'), ['audit'], text);
+  }
+  for (const text of [
+    'Minimize checks of audit history and signature records. Just explain how.',
+    'Only minimize checks of audit history and signature records.',
+    '尽量减少 audit history 和 signature records 的检查次数。只给我步骤。',
+    '尽量减少开销，只需检查 audit history 和 signature records。',
+  ]) assert.deepEqual(await choose(text, [audit]), ['audit'], text);
+});
+
+test('a step that limits an operation is not an instruction to perform it', async () => {
+  for (const [constraint, focus, goal, signals] of [
+    ['Minimize exports of customer receipts by billing month.', ' Only ', 'Review customer receipts by billing month.', ['customer receipts', 'billing month']],
+    ['尽量减少按账单月份导出客户收据。', '只需', '按账单月份检查客户收据。', ['账单月份', '客户收据']],
+  ]) {
+    const text = constraint + focus + goal;
+    const candidate = { ...audit, signals_match: signals, summary: goal, strategy: ['Read the input.', goal, constraint, 'Verify the result.'] };
+    assert.deepEqual(await choose(text, [candidate]), ['audit']);
+  }
+});
+
 test('a quoted diagnostic, delegated instruction or prevention goal stays available', async () => {
   for (const text of [
     'Fix the alert “Không đọc audit history và signature records”.',

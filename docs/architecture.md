@@ -338,7 +338,10 @@ scripts/               pack.mjs, publish-tag.sh
   step the Hub did not return never brings it back.
 - **Explicit exclusions.** For `turn_start`, the plugin keeps the cleaned prompt and context intact but extracts
   signals from the requested clauses only. It recognises English, Vietnamese and Chinese prohibitions. An
-  indirect restriction needs another task, since avoiding a problem can itself be the goal. Quoted restrictions
+  indirect restriction needs another task, since avoiding a problem can itself be the goal.
+  A preference to minimize an activity narrows recall only when a separate clause explicitly selects another
+  task. A request to explain how to reduce the activity keeps it in scope. A step advising restraint does
+  not by itself disqualify the requested method. Quoted restrictions
   are text unless the person asks to follow them. Two distinct signals outside a quotation can support a
   renewed request, even if its wording differs.
   A prohibited action phrase or two distinct signals supported only by the excluded work can rule out a Gene,
