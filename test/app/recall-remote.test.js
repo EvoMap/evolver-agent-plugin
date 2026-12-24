@@ -530,6 +530,77 @@ const dye = {
   strategy: ['Check fiber composition.', 'Clean fabric thoroughly.', 'Apply compatible dye.', 'Rinse until water is clear.'],
 };
 
+test('a leading action does not cancel a symptom or a translation', async () => {
+  for (const prompt of ['Correct this: The words run ahead of the actors', 'Correct Phụ đề cứ trôi dần', 'Correct Stop captions creeping ahead', 'Correct 屏幕下方的字幕延迟了']) {
+    assert.deepEqual(await choose(prompt, [video]), [video.asset_id]);
+  }
+  assert.deepEqual(await choose('Fix Both spouts should pour together', [coffee]), [coffee.asset_id]);
+});
+
+test('a specific action and object distinguish related methods in any order', async () => {
+  for (const [query, other, target, shared] of [
+    ['Export invoice history', 'Import invoice history', 'Export invoice history', 'invoice history'],
+    ['请导出月度账单记录', '导入月度账单记录', '导出月度账单记录', '月度账单记录'],
+    ['Xuất lịch sử hóa đơn', 'Nhập lịch sử hóa đơn', 'Xuất lịch sử hóa đơn', 'lịch sử hóa đơn'],
+  ]) {
+    const method = (id, title) => ({
+      asset_id: id, short_title: title, summary: title, signals_match: [title, shared],
+      strategy: ['Verify the account.', 'Select dates.', 'Run the operation.', 'Check totals.'],
+    });
+    const correct = method('out', target);
+    const wrong = method('in', other);
+    assert.deepEqual(await choose(query, [wrong, correct]), ['out']);
+    assert.deepEqual(await choose(query, [correct, wrong]), ['out']);
+    assert.deepEqual(await choose(other, [correct, wrong]), ['in']);
+    assert.deepEqual(await choose(query, [wrong, { ...correct, similarity: 0.29 }]), ['in']);
+    assert.deepEqual(await choose(query, [wrong, { ...correct, strategy: [] }]), ['in']);
+    assert.deepEqual(await choose(query, [wrong, correct], { trigger: 'search' }), ['in']);
+    for (const recall of [{ source: 'local' }, { trial: true }]) {
+      assert.deepEqual(await choose(query, [{ ...wrong, recall }, correct]), ['in']);
+    }
+  }
+});
+
+test('a completed operation on the same object cannot displace the requested one', async () => {
+  const rotate = {
+    asset_id: 'rotate', short_title: '旋转视频方向', summary: '校正视频播放方向，让倒置或侧着拍的影片直立播放。',
+    signals_match: ['视频旋转', '视频方向', '影片倒置'],
+    strategy: ['读取视频轨的旋转信息。', '对整段视频应用合适的旋转滤镜。', '导出后检查播放方向。', '确认声音同步。'],
+  };
+  const crop = {
+    asset_id: 'crop', short_title: '裁剪视频画面', summary: '调整整段视频每一帧的画面范围，保留片长与声音。',
+    signals_match: ['视频裁剪', '调整视频画幅', '去掉影片黑边'],
+    strategy: ['查看视频分辨率。', '选择有代表性的帧。', '设置视频裁剪滤镜的宽高与偏移。', '重新编码并检查片长和音轨。'],
+  };
+  for (const prompt of ['视频裁剪好了，帮我转正。', '帮我转正已经裁剪好的视频。']) {
+    assert.deepEqual(await choose(prompt, [rotate, crop]), ['rotate']);
+  }
+});
+
+test('a shared operation does not make unrelated objects interchangeable', async () => {
+  const cache = {
+    asset_id: 'cache', short_title: 'Refresh domain records', summary: 'Update stale name server records.',
+    signals_match: ['domain records', 'domain lookups', 'stale cache'],
+    strategy: ['Check the domain.', 'Query the server.', 'Expire cached records.', 'Verify the lookup.'],
+  };
+  for (const similarity of [0.97, undefined]) {
+    const first = { ...dye, similarity };
+    assert.deepEqual(await choose('Refresh domain lookups', [first]), []);
+    assert.deepEqual(await choose('Refresh domain lookups', [first, cache]), ['cache']);
+    assert.deepEqual(await choose('Refresh the color of my shirt', [first]), [dye.asset_id]);
+  }
+});
+
+test('independent object, trigger and procedure evidence can break a tie between fallbacks', async () => {
+  const prompt = 'My once black shirt now looks grey from repeated washing. How do I get its original shade back?';
+  for (const similarity of [0.97, undefined]) {
+    const first = { ...coffee, similarity };
+    assert.deepEqual(await choose(prompt, [first, dye]), [dye.asset_id]);
+    assert.deepEqual(await choose(prompt, [dye, first]), [dye.asset_id]);
+    assert.deepEqual(await choose(prompt, [first, { ...dye, strategy: ['Too short'] }]), [coffee.asset_id]);
+  }
+});
+
 test('a match in a step alone cannot establish the subject of a detailed request', async () => {
   const dates = {
     asset_id: 'dates', short_title: 'Repair spreadsheet date parsing',

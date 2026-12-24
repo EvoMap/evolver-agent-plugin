@@ -348,6 +348,16 @@ scripts/               pack.mjs, publish-tag.sh
   A translated trigger backed by the steps can keep a method available even when the user
   names a different product. An unaccented phrase can support a match when it covers a full
   trigger in the title and the summary corroborates the accented terms and another request word.
+  A compact, fully covered request can share an initial operation with a method but name
+  a different object. Check the remaining terms against descriptions, triggers and steps.
+  Preserve a possible noun at the beginning of a label and leave unsegmented labels intact.
+  When comparing fallbacks, require stronger agreement on all three measures (object,
+  procedure and the two best triggers, each by more than 0.1). Skip this tie-break for
+  different scripts or similar objects. An earlier operation on the same object may be finished.
+  For a fresh turn with only remote candidates, a complete request matching both a title
+  and one of its triggers moves that candidate to the front after score and ID filtering.
+  This comparison normalizes case, whitespace, NFC and supported courtesy markers.
+  The candidate still has to pass the scope and rendering checks.
   Unseen words, implicit tasks and similar tasks in the same domain can still be misclassified.
   When evidence is uncertain, the first usable strategy remains available. An alternative with
   corroborated terms or an acronym from the request can displace that fallback only if it renders.
