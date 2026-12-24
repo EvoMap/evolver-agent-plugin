@@ -401,6 +401,34 @@ test('avoid vetoing an exact trigger, related word forms or an ambiguous paraphr
   }
 });
 
+test('repeated unknown terms count once and short paraphrases can still match', async () => {
+  const menu = {
+    asset_id: 'menu', short_title: 'Reflow narrow viewport navigation',
+    summary: 'Prevent navigation overflow at mobile viewport widths.',
+    signals_match: ['mobile navigation', 'viewport overflow', 'narrow breakpoint'],
+    strategy: ['Measure the viewport.', 'Find the widest navigation item.', 'Wrap links below the breakpoint.', 'Check horizontal scrolling.'],
+  };
+  const dns = {
+    asset_id: 'resolver', short_title: 'Repair stale DNS records',
+    summary: 'Diagnose resolver cache entries after a hostname migration.',
+    signals_match: ['DNS records', 'resolver cache', 'hostname migration'],
+    strategy: ['Query authoritative nameservers.', 'Compare public resolvers.', 'Inspect stale record lifetimes.', 'Expire affected cache entries.'],
+  };
+  for (const query of ['Refresh domain lookups', '域名换了服务器，但是访问还会跳到旧地址。']) {
+    assert.deepEqual(await choose(query, [menu]), [], query);
+    assert.deepEqual(await choose(query, [menu, dns]), [dns.asset_id], query);
+  }
+  assert.deepEqual(await choose('Make the React menu fit in portrait mode on an iPhone.', [menu]), [menu.asset_id]);
+  assert.deepEqual(await choose('Refresh cached domain lookups', [dns]), [dns.asset_id]);
+  assert.deepEqual(await choose('Fix overflowing mobile menus', [coffee, menu]), [menu.asset_id]);
+});
+
+test('title case does not turn a stopword into a product name', async () => {
+  for (const query of ['Fix this sour coffee', 'Fix This sour coffee']) {
+    assert.deepEqual(await choose(query, [coffee]), [coffee.asset_id]);
+  }
+});
+
 test('a symptom can name the right method in another language without sharing its vocabulary', async () => {
   const video = {
     asset_id: 'timing', short_title: 'Correct subtitle drift', summary: 'Align subtitle timing with the video frame rate.',
@@ -409,6 +437,7 @@ test('a symptom can name the right method in another language without sharing it
   };
   for (const text of [
     'Please tell me what to do next.',
+    'Synchronize delayed movie captions',
     'The lines on screen are way behind what people are saying.',
     'The actors speak first and I only see the words a few seconds later.',
     'The words show up after people have finished talking.',
@@ -418,13 +447,34 @@ test('a symptom can name the right method in another language without sharing it
   for (const text of ['怎么解决这个问题？', 'Please tell me what to do next.']) {
     assert.deepEqual(await choose(text, [video], { ...context, recent_turns }), [video.asset_id], text);
   }
+  const drawer = {
+    asset_id: 'drawer', short_title: 'Prevent wooden drawer friction',
+    summary: 'Correct drawer alignment and reduce friction on wooden runners.',
+    signals_match: ['drawer alignment', 'wooden runners', 'drawer friction'],
+    strategy: ['Remove the drawer.', 'Inspect runner alignment.', 'Realign loose runners.', 'Wax wooden contact points.'],
+  };
+  const symptom = 'My morning coffee pours too quickly and tastes acidic. How can I get a fuller cup?';
+  assert.deepEqual(await choose(symptom, [video]), []);
+  assert.deepEqual(await choose(symptom, [video, coffee]), [coffee.asset_id]);
+  const translated = '电影播放到后面，屏幕上的字幕和演员说话的声音越来越不同步。';
+  assert.deepEqual(await choose(translated, [drawer, video]), [video.asset_id]);
+  const movie = 'The lines shown below a movie lag further behind the dialogue as playback continues.';
+  for (const similarity of [0.97, undefined]) {
+    const wrong = { ...drawer, similarity };
+    assert.deepEqual(await choose(movie, [wrong]), []);
+    assert.deepEqual(await choose(movie, [wrong, video]), [video.asset_id]);
+    assert.deepEqual(await choose(movie, [{ ...wrong, short_title: undefined }]), []);
+    assert.deepEqual(await choose(movie, [{ ...video, short_title: undefined }]), [video.asset_id]);
+    assert.deepEqual(await choose(movie, [wrong], { ...context, recent_turns: [
+      { role: 'user', text: 'Adjust the wooden runners inside the drawer.' },
+    ] }), [drawer.asset_id]);
+  }
   const dye = {
     asset_id: 'textile', short_title: 'Restore faded textile color', summary: 'Refresh faded cotton fabric using a compatible dye.',
     signals_match: ['cotton fabric', 'textile color', 'faded cotton'],
     strategy: ['Check fiber composition.', 'Clean fabric thoroughly.', 'Apply compatible dye.', 'Rinse until water is clear.'],
   };
-  for (const text of ['The lines shown below a movie lag further behind the dialogue as playback continues.',
-    '电影播放到后面，屏幕上的字幕和演员说话的声音越来越不同步。']) {
+  for (const text of [movie, translated]) {
     for (const similarity of [0.97, undefined]) {
       const wrong = { ...dye, similarity };
       assert.deepEqual(await choose(text, [wrong]), [], text);
@@ -474,6 +524,7 @@ test('a plausible translation keeps its place ahead of an unrelated method in th
       '用清水反复冲洗并擦干外部，按照说明书烧一壶清水倒掉，再检查壶底和滤网是否干净。',
     ],
   };
+  assert.deepEqual(await choose('Remove hard water deposits from my electric kettle.', [coffee, kettle]), [kettle.asset_id]);
   const text = '最近给室内盆栽施肥太勤，盆土表面结了一层白色盐霜，叶尖也焦了，怎么把多余的肥冲掉？';
   assert.deepEqual(await choose(text, [soil, kettle]), ['soil']);
 });
