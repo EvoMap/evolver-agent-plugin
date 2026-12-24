@@ -518,12 +518,32 @@ test('title case does not turn a stopword into a product name', async () => {
   }
 });
 
+const video = {
+  asset_id: 'timing', short_title: 'Correct subtitle drift', summary: 'Align subtitle timing with the video frame rate.',
+  signals_match: ['subtitle timing', 'frame rate', 'subtitle drift'],
+  strategy: ['Inspect video rate.', 'Measure drift at two timestamps.', 'Scale cue intervals.', 'Verify timing at both ends.'],
+};
+
+const dye = {
+  asset_id: 'textile', short_title: 'Restore faded textile color', summary: 'Refresh faded cotton fabric using a compatible dye.',
+  signals_match: ['cotton fabric', 'textile color', 'faded cotton'],
+  strategy: ['Check fiber composition.', 'Clean fabric thoroughly.', 'Apply compatible dye.', 'Rinse until water is clear.'],
+};
+
+test('one incidental word cannot outweigh unrelated triggers and steps', async () => {
+  const late = 'Phụ đề càng về cuối phim càng lệch tiếng, em chỉnh giúp anh.';
+  for (const similarity of [0.97, undefined]) {
+    const unrelated = { ...dye, similarity };
+    assert.deepEqual(await choose(late, [unrelated]), []);
+    assert.deepEqual(await choose(late, [{ ...unrelated, signals_match: ['cotton fabric', 'fabric cotton.'] }]), [dye.asset_id]);
+    assert.deepEqual(await choose(late, [unrelated, video]), [video.asset_id]);
+    assert.deepEqual(await choose(late, [video, unrelated]), [video.asset_id]);
+    assert.deepEqual(await choose('域名换了服务器，但是访问还会跳到旧地址。', [unrelated]), []);
+    assert.deepEqual(await choose('Excel displays the wrong month for British timestamps.', [{ ...coffee, similarity }]), []);
+  }
+});
+
 test('a symptom can name the right method in another language without sharing its vocabulary', async () => {
-  const video = {
-    asset_id: 'timing', short_title: 'Correct subtitle drift', summary: 'Align subtitle timing with the video frame rate.',
-    signals_match: ['subtitle timing', 'frame rate', 'subtitle drift'],
-    strategy: ['Inspect video rate.', 'Measure drift at two timestamps.', 'Scale cue intervals.', 'Verify timing at both ends.'],
-  };
   // The resemblance to "Correct" in the title does not extend to a trigger or step.
   for (const query of ['Fix mobile navigation overflow', '帮我合并通讯录里号码相同的重复人员。', 'Sửa ngăn kéo gỗ bị kẹt khi mở ra.']) {
     for (const similarity of [0.97, undefined]) {
@@ -536,6 +556,10 @@ test('a symptom can name the right method in another language without sharing it
     'The lines on screen are way behind what people are saying.',
     'The actors speak first and I only see the words a few seconds later.',
     'The words show up after people have finished talking.',
+    'Chuyện là thế này, Cách chỉnh phụ đề bị lệch',
+    'Chuyện là thế này anh muốn hỏi cách chỉnh phụ đề bị lệch',
+    'Càng về cuối chữ trên màn hình đi trước tiếng nói',
+    'Em gặp tình trạng này. Cách chỉnh khi chữ chạy trước lời',
     'Chỉnh lại phụ đề cho khớp với lời thoại.', 'Sửa phụ đề bị lệch tiếng.', 'Căn thời gian phụ đề theo lời thoại.',
   ]) assert.deepEqual(await choose(text, [video]), [video.asset_id], text);
   const recent_turns = [{ role: 'user', text: '电影播放到后面，屏幕上的字幕和演员说话的声音越来越不同步。' }];
@@ -554,6 +578,13 @@ test('a symptom can name the right method in another language without sharing it
     }
   }
   assert.deepEqual(await choose('I cannot pull it open', [drawer]), [drawer.asset_id]);
+  assert.deepEqual(await choose('Chinh lai giup toi: cai khay keo ra bi lech han sang trai', [drawer]), [drawer.asset_id]);
+  for (const intro of ['My customer reported this. ', 'My customer reported this earlier this morning ']) {
+    assert.deepEqual(await choose(intro + 'The pullout is crooked and keeps catching', [drawer]), [drawer.asset_id]);
+  }
+  assert.deepEqual(await choose('请帮忙处理下面这种情况：机器做出来的浓缩又酸又稀', [coffee]), [coffee.asset_id]);
+  assert.deepEqual(await choose("My customer reported that the sliding box in the cabinet won't budge", [drawer]), [drawer.asset_id]);
+  assert.deepEqual(await choose('请帮忙处理下面这种情况… 机器做出来的浓缩又酸又稀', [coffee]), [coffee.asset_id]);
   const symptom = 'My morning coffee pours too quickly and tastes acidic. How can I get a fuller cup?';
   assert.deepEqual(await choose(symptom, [video]), []);
   assert.deepEqual(await choose(symptom, [drawer]), []);
@@ -573,11 +604,6 @@ test('a symptom can name the right method in another language without sharing it
       { role: 'user', text: 'Adjust the wooden runners inside the drawer.' },
     ] }), [drawer.asset_id]);
   }
-  const dye = {
-    asset_id: 'textile', short_title: 'Restore faded textile color', summary: 'Refresh faded cotton fabric using a compatible dye.',
-    signals_match: ['cotton fabric', 'textile color', 'faded cotton'],
-    strategy: ['Check fiber composition.', 'Clean fabric thoroughly.', 'Apply compatible dye.', 'Rinse until water is clear.'],
-  };
   const faded = 'Áo thun đen bị bạc màu thì làm thế nào cho đậm trở lại?';
   assert.deepEqual(await choose(faded, [drawer]), []);
   assert.deepEqual(await choose(faded, [drawer, dye]), [dye.asset_id]);

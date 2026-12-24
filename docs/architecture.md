@@ -331,6 +331,14 @@ scripts/               pack.mjs, publish-tag.sh
   independent terms must corroborate the follow-up.
   For ambiguous results a bundled offline word table compares the prompt with the subject,
   individual triggers and procedure. A similar action in a title alone can be misleading.
+  For a longer request, one marginal word pair can coincide by chance. The additional check
+  requires at least two distinct measured triggers, all of which disagree. A single matching
+  word also requires both overall scores to fall below the stricter translation cutoff before
+  the method can be excluded. Check for support in both directions, comparing request words
+  with the subject and procedure and the matched candidate word with the entire request.
+  This preserves evidence even when a preamble changes the sentence boundaries. The check
+  needs at least five comparable terms, at most one missing word and no truncation. For plain
+  Latin text, require two distinct longer words because short syllables can have lost accents.
   A translated trigger backed by the steps can keep a method available even when the user
   names a different product. An unaccented phrase can support a match when it covers a full
   trigger in the title and the summary corroborates the accented terms and another request word.
