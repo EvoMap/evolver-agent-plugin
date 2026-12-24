@@ -112,6 +112,8 @@ test('a reference inside a more specific request does not borrow an unrelated to
     ['检查这个函数出现的编译器内存错误', []],
     ['请继续检查这个编译器错误', []],
     ['Review this API', ['review']],
+    ['Check this hook for SQL', ['check', 'hook']],
+    ['Review this api', ['review']],
     ['请检查这个函数的 LLVM 编译错误', ['llvm']],
     ['检查这个LLVM编译错误', ['llvm']],
     ['检查LLVM的这个编译错误', ['llvm']],

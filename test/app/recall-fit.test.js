@@ -115,3 +115,29 @@ test('avoid a general word-overlap requirement and preserve local or assigned tr
     assert.deepEqual((await recallStrategy(proxy, prompt, { context })).ids, [asset.asset_id]);
   }
 });
+
+test('short function words do not turn a follow-up into a different subject', async () => {
+  for (const text of ['Use that hook for me', 'Run this hook as is', 'Use that hook on it', 'Can you use that hook too?']) {
+    const proxy = async () => ({ ok: true, data: { assets: [{ ...social, similarity: 0.98 }, plugin] } });
+    assert.deepEqual((await recallStrategy(proxy, text, { context })).ids, ['plugin'], text);
+  }
+});
+
+test('inline exclusions give no support, while adjacent positive instructions still do', async () => {
+  for (const text of ['Use that hook', '请重新运行这个hook']) {
+    for (const field of ['preconditions', 'strategy']) {
+      for (const [line, expected] of [
+        ['Use when: Filming. Do not use when: Running an Evolver plugin.', []],
+        ['Check the topic.\n2. Do not use when: Running an Evolver plugin.', []],
+        ['For filming, but do not use when building an Evolver plugin.', []],
+        ['适用场景：拍摄短视频。不适用于 Evolver 插件。', []],
+        ['Use when: Running an Evolver plugin. Do not use when: Filming.', ['social']],
+        ['Do not use when: Filming. Use when: Running an Evolver plugin.', ['social']],
+      ]) {
+        const asset = { ...social, [field]: field === 'strategy' ? [...social.strategy, line] : [line] };
+        const proxy = async () => ({ ok: true, data: { assets: [asset] } });
+        assert.deepEqual((await recallStrategy(proxy, text, { context })).ids, expected, line);
+      }
+    }
+  }
+});
