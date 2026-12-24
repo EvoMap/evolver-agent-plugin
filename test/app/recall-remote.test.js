@@ -451,6 +451,21 @@ test('a translated request can name multiple concepts of a lower-ranked method',
   }
 });
 
+test('a long translation keeps its meaning when equally weighted words compete for the last slot', async () => {
+  const standby = {
+    asset_id: 'tickets', short_title: 'Release unclaimed theatre tickets to the standby queue',
+    summary: 'Handle uncollected theatre reservations at the check-in cutoff and assign released tickets to waiting patrons in queue order.',
+    signals_match: ['theatre standby queue', 'unclaimed reservations after check-in cutoff', 'release no-show tickets to waiting patrons'],
+    strategy: [
+      'Publish a clear check-in cutoff and explain the standby queue rules.',
+      'Compare the reservation list with recorded arrivals when the cutoff passes.',
+      'Offer each confirmed vacancy to the next eligible person in the waiting line.',
+      'Record acceptance before issuing the ticket and reconcile the final attendance list.',
+    ],
+  };
+  assert.deepEqual(await choose('面包顶部刚上色底部就焦黑，怎么调整烤架和烤盘减少底部受热？', [standby]), []);
+});
+
 test('title case does not turn a stopword into a product name', async () => {
   for (const query of ['Fix this sour coffee', 'Fix This sour coffee']) {
     assert.deepEqual(await choose(query, [coffee]), [coffee.asset_id]);
