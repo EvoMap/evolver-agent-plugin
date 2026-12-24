@@ -80,6 +80,43 @@ test('evidence belongs to the instruction, including non-English boundaries and 
   assert.deepEqual(await choose('Avoid data loss when you inspect audit history and signature records.', [audit]), ['audit']);
 });
 
+test('indirect restrictions keep the alternative, including a goal with a restricted means', async () => {
+  const other = { ...ASSET, summary: 'Compute delivery times.', signals_match: ['delivery times'] };
+  for (const clause of ['Please avoid trying to inspect', 'Tránh việc kiểm tra', '请避免检查']) {
+    const text = clause + ' audit history and signature records. Compute delivery times.';
+    assert.deepEqual(await choose(text, [{ ...audit, similarity: 0.99 }, other]), [other.asset_id], text);
+  }
+  assert.deepEqual(await choose('Avoid using a script to inspect audit history and signature records.', [audit]), ['audit']);
+});
+
+test('quoted restrictions do not select a method or override a current instruction', async () => {
+  for (const text of [
+    'Translate “Do not inspect audit history and signature records.”',
+    "Retain ‘Don't inspect audit history and signature records’ verbatim.",
+    'Sửa câu "Đừng đọc audit history và signature records".',
+    '核对「禁止检查 audit history 和 signature records」的用词。',
+  ]) {
+    assert.deepEqual(await choose(text, [audit]), [], text);
+    assert.deepEqual(await choose(text + ' Now inspect audit history and signature records.', [audit]), ['audit'], text);
+    assert.deepEqual(await choose(text, [audit], 'search'), ['audit'], text);
+  }
+  assert.deepEqual(await choose('Follow this instruction: "inspect audit history and signature records".', [audit]), ['audit']);
+  const note = 'The old rule says “Do not inspect audit history and signature records”.';
+  assert.deepEqual(await choose(note + ' Now review audit history and signature records.', [audit]), ['audit']);
+  assert.deepEqual(await choose(note + ' Now review audit history only.', [audit]), []);
+});
+
+test('a quoted diagnostic, delegated instruction or prevention goal stays available', async () => {
+  for (const text of [
+    'Fix the alert “Không đọc audit history và signature records”.',
+    'Follow this instruction: “Do not use a script to inspect audit history and signature records.”',
+    'Avoid delays by checking audit history and signature records. Explain how.',
+    'Avoid delays during audit history and signature records review. Show me how.',
+    '避免检查 audit history 和 signature records 时出错。给我一份操作清单。',
+  ]) assert.deepEqual(await choose(text, [audit]), ['audit'], text);
+  assert.deepEqual(await choose('Translate “Do not use a script to inspect audit history and signature records.”', [audit]), []);
+});
+
 test('a forbidden means leaves the goal available, and an inability still asks for help', async () => {
   for (const [summary, request] of [
     ['Count stock levels', 'Please do not use a script to count stock levels.'],
