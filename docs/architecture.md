@@ -362,7 +362,9 @@ scripts/               pack.mjs, publish-tag.sh
   A short prompt that points back to an earlier turn and names at most one topic can add one signal from the most
   recent user prompt left in the cleaned context. An unsegmented phrase or a short identifier after a reference
   can name a new subject even when it yields no signal. In that case the plugin keeps the current prompt’s own
-  signals. The Proxy also uses these signals for local matching. The original
+  signals. An object can be as short as one ideograph or digit. In a short English imperative, a leading
+  action and a final time modifier do not by themselves supply a second topic. The Proxy also uses these
+  signals for local matching. The original
   query and Recipe search stay unchanged. The text recall also carries `project_dir`, the session's project directory,
   for the Proxy to recognise the project by, so its local project notes and project-bound Genes can be recalled. A
   prompt's opening is often its boilerplate, and an error line alone names no

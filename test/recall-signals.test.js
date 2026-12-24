@@ -111,6 +111,10 @@ test('a reference inside a more specific request does not borrow an unrelated to
   for (const [text, expected] of [
     ['检查这个函数出现的编译器内存错误', []],
     ['请继续检查这个编译器错误', []],
+    ['请帮忙检查这个表', []],
+    ['请重新测试那个库', []],
+    ['Check this X', ['check']],
+    ['Review this 7', ['review']],
     ['Review this API', ['review']],
     ['Check this hook for SQL', ['check', 'hook']],
     ['Review this api', ['review']],

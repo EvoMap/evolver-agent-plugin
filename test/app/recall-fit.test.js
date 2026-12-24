@@ -141,3 +141,13 @@ test('inline exclusions give no support, while adjacent positive instructions st
     }
   }
 });
+
+test('the object of a short request survives longer verbs and time modifiers', async () => {
+  const proxy = async () => ({ ok: true, data: { assets: [{ ...social, similarity: 0.98 }, plugin] } });
+  for (const text of ['Test that hook', 'Inspect this hook', 'Could you rerun this hook?', 'Use that hook later', 'Validate this hook today']) {
+    assert.deepEqual((await recallStrategy(proxy, text, { context })).ids, ['plugin'], text);
+  }
+  for (const text of ['Write that TikTok hook', 'Test this social media hook', 'Use this hook for TikTok']) {
+    assert.deepEqual((await recallStrategy(proxy, text, { context })).ids, ['social'], text);
+  }
+});
