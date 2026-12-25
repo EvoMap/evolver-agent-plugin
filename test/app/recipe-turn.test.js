@@ -7,7 +7,7 @@ import { toolFinished } from '../../lib/app/tool-result.js';
 import { turnEnded } from '../../lib/app/turn-end.js';
 import { listedIdsOf, sessionOf } from '../../lib/session/state.js';
 import { endedTurnSummaryOf } from '../../lib/turn-summary.js';
-import { PROMPT, RECIPE, RECIPE_STEPS, memoryPorts } from './memory-ports.js';
+import { ASSET, PROMPT, RECIPE, RECIPE_STEPS, memoryPorts } from './memory-ports.js';
 
 const STEP_IDS = ['sha256:step1', 'sha256:step2'];
 const WAIT = { waitMs: 5_000 };
@@ -38,6 +38,19 @@ test('each step of a Recipe is reported on its own under the turn\'s task id, an
   await promptSubmitted(ports, { sessionId: 's1', prompt: '还是报错', ...WAIT });
   const corrections = queued.filter(({ report }) => report.task_id.endsWith(':correction'));
   assert.deepEqual(corrections.map(({ report }) => [report.asset_id, report.outcome]), STEP_IDS.map((id) => [id, 'failed']));
+});
+
+test('a missing Gene cannot re-enter the prompt or ledger through Recipe parameters', async () => {
+  for (const step of [
+    { asset_type: 'Gene', parameters: { strategy: ['Retired workaround'] } },
+    { optional: true, parameters: { summary: 'Retired workaround' } },
+  ]) {
+    const recipe = { ...RECIPE, steps: [...RECIPE.steps, { ...step, asset_id: 'sha256:retired', position: 3 }] };
+    const { ports } = memoryPorts({ recipes: [recipe], stepAssets: RECIPE_STEPS });
+    const { injection } = await promptSubmitted(ports, { sessionId: 's1', prompt: PROMPT, ...WAIT });
+    assert.doesNotMatch(injection, /Retired workaround/);
+    assert.deepEqual(Object.keys((await sessionIn(ports)).injected), step.optional ? STEP_IDS : [ASSET.asset_id]);
+  }
 });
 
 test('a Recipe the session booked is not offered again, nor are its steps fetched again', async () => {
