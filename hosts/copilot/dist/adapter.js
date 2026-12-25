@@ -7,6 +7,7 @@ import { isAbsolute } from 'node:path';
 import { createPluginChannel } from '../../../lib/channels/plugin/adapter.js';
 import { isDistillPrompt } from '../../../lib/distill/method-prompt.js';
 import { withoutSecrets } from '../../../lib/redact.js';
+import { boundedAnswerOf } from '../../../lib/self-assessment.js';
 import { isVerificationCommand } from '../../../lib/verification.js';
 import profile from '../profile.js';
 
@@ -112,7 +113,7 @@ function noteEvent(turn, event) {
         || !turn.messageId || data.originatingMessageId !== turn.messageId) return;
       turn.step.messageEventId = event.id;
       recordRequests(turn, Array.isArray(data.toolRequests) ? data.toolRequests : []);
-      turn.step.answer = !data.toolRequests?.length ? withoutSecrets(data.content).trim().slice(0, 10_000) : '';
+      turn.step.answer = !data.toolRequests?.length ? boundedAnswerOf(withoutSecrets(data.content).trim(), 10_000) : '';
       break;
     case 'assistant.turn_end':
       if (turn.step?.id === data.turnId) turn.step.ended = true;

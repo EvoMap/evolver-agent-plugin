@@ -71,6 +71,33 @@ test('markdown emphasis on the marker, the verdict or the whole line is read thr
   }
 });
 
+test('a closing unused verdict reports a mismatch without taking credit or blame for a check', () => {
+  const answer = 'Done.\nEvolver reuse: unused | path: same | tokens: same | quality: same — unrelated private detail';
+  for (const source of ['observed', 'reported']) {
+    for (const checks of [[], PASSED, [{ command: 'npm test', exit: 1, failed: true }]]) {
+      const [{ report }] = turnReportsOf(IDENTITY, [ASSET], { reason: 'answer', checks, answer, source, turn: ASSET.turn });
+      assert.equal(report.evidence.applied, 'unused');
+      assert.equal(report.outcome, 'mismatched');
+      assert.equal(report.evidence.tier, 'none');
+      assert.equal(report.evidence.check, undefined);
+      assert.equal(report.evidence.source, source);
+      assert.equal(report.evidence.self_assessment.verdict, 'unused');
+      assert.match(report.reason, /applied: unused/);
+      assert.doesNotMatch(JSON.stringify(report), /private detail|last test|no check ran/);
+    }
+  }
+});
+
+test('only a closing verdict excludes this turn’s assets, including all steps of a recipe', () => {
+  const assets = [1, 2, 2].map((turn, index) => ({ ...ASSET, assetId: String(index), turn }));
+  const applied = (answer) => turnReportsOf(IDENTITY, assets, { turn: 2, reason: 'answer', answer, checks: PASSED })
+    .map(({ report }) => report.evidence.applied);
+  assert.deepEqual(applied('Done.\n**Evolver reuse:** 未使用\n'), ['used', 'unused', 'unused']);
+  for (const example of ['> Evolver reuse: unused', 'Evolver reuse: unused\nThis was an example.', 'Evolver reuse: positive']) {
+    assert.deepEqual(applied(example), ['used', 'used', 'used']);
+  }
+});
+
 test('a turn whose answer holds no assessment reports as before', () => {
   const [{ report }] = turnReportsOf(IDENTITY, [ASSET], { reason: 'answer', checks: PASSED, answer: 'Done.' });
   assert.equal(report.evidence.self_assessment, undefined);
