@@ -318,10 +318,90 @@ scripts/               pack.mjs, publish-tag.sh
   lines and as many others as fit, giving up a compiled Gene's `Exact …` contract lines first and its `Do not use
   when` line next, then names how many lines of which asset it left out. A Recipe, likewise, is
   taken only from an answer the Hub judged (below).
+- **Conflicting subjects.** A high score or a missing score can accompany an unrelated strategy.
+  For automatic single remote results the plugin derives the subject from distinct `signals_match`
+  entries corroborated by the title, summary or positive preconditions. A named task, two named
+  targets or an explicit task switch can indicate a conflict. A short English command can also
+  specify an object through a compound and a qualifier. A leading verb matching only a plural noun
+  in the description is weak evidence. A product mentioned in a longer symptom report can be
+  incidental. Shared diagnostics, an explicit trigger, a relevant step or
+  the most recent user request can connect the two. A follow-up can carry a named task forward by
+  repeating a phrase with that name and two other distinct terms from the last user request.
+  If the previous prompt lacks a Latin identifier phrase, a second shared phrase with
+  independent terms must corroborate the follow-up.
+  An authored `Do not use when:` that equals the entire task excludes a method unless
+  a positive use case also names that task. This comparison trims surrounding whitespace
+  and normalizes NFC. It preserves case, punctuation and internal spaces in identifiers.
+  If the usual scope checks are inconclusive and a method declares a positive use case,
+  keep it available. Compare it with alternatives only when each such condition agrees
+  with both the stated subject and the steps. A different use case could explain an apparent mismatch.
+  For ambiguous results a bundled offline word table compares the prompt with the subject,
+  individual triggers and procedure. A similar action in a title alone can be misleading.
+  For a longer request, one marginal word pair can coincide by chance. The additional check
+  requires at least two distinct measured triggers, all of which disagree. To dismiss an isolated
+  pair based on low overall similarity, both scores must fall below the stricter translation
+  cutoff. Check for support in both directions, comparing request words
+  with the subject and procedure and the matched candidate word with the entire request.
+  This preserves evidence even when a preamble changes the sentence boundaries. The check
+  needs at least five comparable terms, at most one missing word and no truncation. For plain
+  Latin text, require two distinct longer words because short syllables can have lost accents.
+  An incidental step can also match while the subject and distinct triggers disagree with
+  the request. This rule skips truncated comparisons. All lookup words in the request must
+  be known and at least three quarters must be usable as independent terms. For this check
+  the subject and steps can each have up to 32 distinct lookup words. Multiple matches,
+  a close match or evidence connecting the matching request word to the subject can
+  protect the method. This matters when a short translated task follows an introduction.
+  A translated trigger backed by the steps can keep a method available even when the user
+  names a different product. An unaccented phrase can support a match when it covers a full
+  trigger in the title and the summary corroborates the accented terms and another request word.
+  A compact, fully covered request can share an initial operation with a method but name
+  a different object. Check the remaining terms against descriptions, triggers and steps.
+  Preserve a possible noun at the beginning of a label and leave unsegmented labels intact.
+  For fully covered commands, compare the title, summary, combined subject and steps.
+  When these agree with each other more than twice as strongly as any agrees with the
+  command, check for individual words that may still support a match before excluding it.
+  The same check can cover longer descriptions in the same script when the prompt
+  has dense coverage and little support from the subject. Preserve weaker individual
+  word matches here and also check each trigger and step. One matching line or one
+  that cannot be compared keeps this check from rejecting the method.
+  For a short plain Latin phrase with an unknown first word, keep a match on that word
+  anywhere in the method. Also keep possible product names with internal capitals.
+  Only assess the remaining words when all have exact dictionary entries, the subject
+  and steps agree, and at least two triggers can be compared.
+  An unknown English participle inside a short command can leave a known operation and object.
+  Keep a method if any individual description, trigger or step supports that reading.
+  In longer compounds a qualifier can refer to the environment. Check the rest of the
+  object separately while protecting strong matches to the full object.
+  The word table may only cover one trigger even when the description corroborates
+  two distinct multiword triggers. In that case, compare the measured trigger only
+  for ranking, and only if the candidates differ in subject, object and procedure.
+  This exception cannot exclude a method on its own.
+  When comparing fallbacks, a candidate can win by more than 0.1 on all three measures
+  (object, procedure and the two best triggers) with sufficient absolute evidence.
+  For clearly distinct subjects a smaller lead (over 0.05 on each measure) requires a
+  request term supported by the subject, object and steps and no comparable term for
+  the earlier candidate. A lead on all three measures can also decide between distinct
+  subjects when a request word and the whole request both support the later subject
+  and no request word similarly supports the first. Skip these comparisons for different scripts or
+  with similar objects. An earlier operation on the same object may be finished.
+  For a fresh turn with only remote candidates, a complete request matching both a title
+  and one of its triggers moves that candidate to the front after score and ID filtering.
+  This comparison normalizes case, whitespace, NFC and supported courtesy markers.
+  Without a direct match, an exact `Use when:` or behavioral claim can distinguish methods
+  with the same title if a trigger phrase occurs in both the title and the request.
+  The candidate still has to pass the scope and rendering checks.
+  Unseen words, implicit tasks and similar tasks in the same domain can still be misclassified.
+  When evidence is uncertain, the first usable strategy remains available. An alternative with
+  corroborated terms or an acronym from the request can displace that fallback only if it renders.
+  With no distinguishing evidence, the original order wins. Local and trial strategies, explicit
+  search, failure recall and Recipes do not undergo this comparison.
 - **Current request.** Before showing a remote single strategy at turn start, the plugin checks for three
   specific conflicts in its displayed name. Continuing work need not involve reading handoff notes. A host
   restart report need not request a feature change. A proxy restart can refer to a different service.
   The current prompt and the last user message sent with it can identify the intended action or service.
+  English and Chinese courtesy markers are removed for this comparison only. Two explicitly requested
+  services are both eligible. A named constraint cannot veto a translation of a separate Chinese clause.
+  See also **Conflicting subjects**.
   The plugin tries the next eligible candidate on a conflict. This check leaves explicit searches, failure
   recall, local results, trials and Recipes alone. It runs after retrieval and saves no Hub calls.
 - **Recipes.** A Recipe is an ordered chain of strategies. Each prompt is searched for Recipes

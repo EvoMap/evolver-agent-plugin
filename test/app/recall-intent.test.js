@@ -111,6 +111,41 @@ test('continuation keeps a requested handoff, other senses of handoff and transl
   assert.deepEqual(await choose([handoff], 'Keep going', { ...context('Read the handoff'), task: 'x'.repeat(17000) }), []);
 });
 
+test('polite requests preserve the current action and service across scripts and scores', async () => {
+  for (const similarity of [0.93, undefined]) {
+    const wrong = { ...foreign, similarity };
+    const right = { ...current, similarity: similarity === undefined ? undefined : 0.3 };
+    for (const prompt of [
+      '可以帮我重启 Evolver Proxy 和 MCP 吗？', '能否重启 Evolver Proxy 和 MCP？',
+      '请重启 Evolver Proxy 和 MCP。', '麻烦您帮我重启Evolver Proxy和MCP。',
+      'Could you please restart Evolver Proxy and MCP?', 'Please, restart Evolver Proxy.',
+    ]) {
+      assert.deepEqual(await choose([wrong, right], prompt, previous), ['current'], prompt);
+      assert.deepEqual(await choose([wrong], prompt, previous), [], prompt);
+    }
+    const notes = { ...handoff, similarity };
+    for (const prompt of [
+      '请继续之前的工作吧。', '可以继续之前的工作吗？', '请继续之前的工作，谢谢。',
+      'Would you mind continuing with the previous task?', 'Please resume the previous work.',
+      '请继续之前的工作。', '麻烦你继续未完成的工作！', '能否请您继续之前的工作？',
+      'Please continue with the previous task.', 'Could you please keep going?', 'Continue with the previous task, please.',
+    ]) {
+      assert.deepEqual(await choose([notes], prompt, previous), [], prompt);
+      assert.deepEqual(await choose([notes], prompt, context('Review the handoff notes')), ['notes'], prompt);
+    }
+  }
+});
+
+test('a second requested service stays eligible without treating an exclusion as a target', async () => {
+  for (const text of ['请重启 Evolver Proxy 和 north-star Proxy。', 'Please restart Evolver Proxy and north-star Proxy.']) {
+    assert.deepEqual(await choose([foreign], text, previous), ['foreign']);
+    assert.deepEqual(await choose([current], text, previous), ['current']);
+  }
+  for (const text of ['请重启 Evolver Proxy，不是 north-star Proxy。', 'Please restart Evolver Proxy, not north-star Proxy.']) {
+    assert.deepEqual(await choose([foreign], text, previous), []);
+  }
+});
+
 test('keep generic proxy procedures and the requested service when context is limited', async () => {
   const fresh = { trigger: 'turn_start', task: restart };
   for (const title of ['Restart the HTTP proxy', 'Restart Local Proxy', current.short_title, '重启代理和模型上下文服务']) {
