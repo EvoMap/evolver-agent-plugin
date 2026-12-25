@@ -35,6 +35,32 @@ async function choose(text, assets, trigger = 'turn_start') {
   return (await recallStrategy(proxy, text, { context: { task: text, trigger } })).ids;
 }
 
+test('standalone prevention goals retain the matching strategy', async (t) => {
+  for (const [text, title, signals] of [
+    ['Do not let the worker crash', 'Keep a worker from crashing on bad input', ['worker', 'crash']],
+    ['Do not allow duplicate orders in checkout', 'Prevent duplicate orders in checkout', ['duplicate orders', 'checkout']],
+    ['Never leak database connections in the pool', 'Prevent leaked database connections in a pool', ['database connections', 'pool']],
+    ['Make sure you do not leak file descriptors', 'Prevent file descriptor leaks', ['file', 'descriptors']],
+    ['不要让支付队列出现内存泄漏', '排查支付队列内存泄漏', ['支付队列', '内存泄漏']],
+    ['不要让用户重复提交订单', '防止用户重复提交订单', ['用户', '提交订单']],
+    ['Đừng để người dùng gửi đơn hàng trùng lặp', 'Chặn đơn hàng trùng lặp của người dùng', ['người dùng', 'đơn hàng trùng lặp']],
+  ]) {
+    await t.test(text, async () => {
+      const candidate = { ...ASSET, short_title: title, summary: title, signals_match: signals };
+      assert.deepEqual(await choose(text, [candidate]), [candidate.asset_id]);
+    });
+  }
+});
+
+test('standalone restrictions still block the prohibited operation', async () => {
+  for (const [text, action] of [
+    ['Do not delete audit records', 'Delete audit records'],
+    ['Do not allow public access to staging', 'Allow public access to staging'],
+    ['不要删除审计记录', '删除审计记录'],
+    ['Đừng xóa hồ sơ kiểm toán', 'Xóa hồ sơ kiểm toán'],
+  ]) assert.deepEqual(await choose(text, [{ ...ASSET, summary: action }]), [], text);
+});
+
 test('later candidates remain eligible even with shared terms; quoted commands, symptoms and restrictions do not veto a task', async () => {
   for (const [command, action, alternative] of [
     ["Please don't", 'Publish the catalog', 'Review the catalog'],
