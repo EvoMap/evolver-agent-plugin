@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 EvoMap
 
-/** @typedef {Record<string, { turn: number, injectedAt: number, strategyText?: string, reportedAt?: number, pendingReport?: object }>} Ledger */
+/** @typedef {Record<string, { turn: number, injectedAt: number, strategyText?: string, unused?: boolean, reportedAt?: number, pendingReport?: object }>} Ledger */
 
 const ENTRY_PRUNE_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -23,7 +23,7 @@ export function withInjected(ledger, assetId, { turn, strategyText }, now) {
 export function unreportedAssets(ledger, turn) {
   return Object.entries(ledger ?? {})
     .filter(([, entry]) => !entry?.reportedAt && Number(entry?.turn) <= turn)
-    .map(([assetId, entry]) => ({ assetId, strategyText: entry.strategyText ?? '' }));
+    .map(([assetId, entry]) => ({ assetId, strategyText: entry.strategyText ?? '', ...(entry.unused && { unused: true }) }));
 }
 
 /** @returns {Ledger} */

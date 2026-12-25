@@ -6,6 +6,7 @@ import { isAbsolute, join } from 'node:path';
 import { EVENTS } from '../../lib/agent/events.js';
 import { defineProfile } from '../../lib/agent/profile.js';
 import { withoutSecrets } from '../../lib/redact.js';
+import { boundedAnswerOf } from '../../lib/self-assessment.js';
 import { databaseOf, headlessZCode, homeOf, modelOf, modelRecord } from './model.js';
 
 const id = (value) => typeof value === 'string' && value.trim() && value.length <= 256 ? value : null;
@@ -15,7 +16,7 @@ const turnId = (payload) => id(payload.turnId);
 function toolNote(payload, { hostEvent }) {
   if (hostEvent === 'Stop') {
     const answer = payload.responseText ?? payload.last_assistant_message;
-    return typeof answer === 'string' ? { kind: 'answer', text: withoutSecrets(answer).slice(0, 3_000) } : null;
+    return typeof answer === 'string' ? { kind: 'answer', text: boundedAnswerOf(withoutSecrets(answer), 3_000) } : null;
   }
   const callId = id(payload.toolCallId ?? payload.tool_use_id);
   const input = payload.toolInput ?? payload.tool_input;

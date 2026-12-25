@@ -66,7 +66,8 @@ const numbered = (lines) => lines.map((line, index) => `${index + 1}. ${line}`);
 
 function stepFallbackFromParameters(step) {
   const params = step.parameters;
-  if (!params) return null;
+  // A missing Gene may have been withheld by the Proxy's current review decision.
+  if (step.assetType !== 'Capsule' || !params) return null;
   const rawStrategy = Array.isArray(params.strategy)
     ? params.strategy
       .filter((line) => typeof line === 'string' && line.trim())
@@ -77,7 +78,7 @@ function stepFallbackFromParameters(step) {
     ? rawStrategy
     : (summary ? [headOf(`Verified case: ${summary}`, STEP_MAX_TOKENS)] : []);
   if (lines.length === 0) return null;
-  const name = summary ? summary.slice(0, TITLE_MAX_CHARS) : (step.assetType || 'Capsule');
+  const name = summary ? summary.slice(0, TITLE_MAX_CHARS) : 'Capsule';
   return {
     name,
     lines,

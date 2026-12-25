@@ -20,7 +20,7 @@ export function reusedAssetIdsOf({ injected = {}, sessionEpoch }, range) {
   const isSessionTurn = (turn) => sessionEpoch === undefined || epochOf(turn) === undefined || epochOf(turn) === sessionEpoch;
   const turns = new Set(range.turns.filter(isSessionTurn).map(({ turn }) => turn));
   return Object.entries(injected)
-    .filter(([assetId, entry]) => ASSET_ID.test(assetId) && turns.has(entry?.turn))
+    .filter(([assetId, entry]) => ASSET_ID.test(assetId) && !entry?.unused && turns.has(entry?.turn))
     .sort(([, left], [, right]) => left.turn - right.turn || (left.injectedAt ?? 0) - (right.injectedAt ?? 0))
     .slice(0, MAX_REUSED_ASSET_IDS)
     .map(([assetId]) => assetId);

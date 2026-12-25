@@ -13,7 +13,7 @@ them is in `hosts/README.md`):
 
 | Command | Purpose |
 |---|---|
-| `/evolver-status` | One JSON object: the plugin's, agent's, installed Evolver's and running Proxy's versions; Proxy state; engine setup, where a failure recorded before a new enough Proxy came up shows as `ready` with that failure as `previous`; Hub sign-in, the session's work turns waiting to be distilled, the last distillation's outcome (its status, the Proxy's reason and the terms it refused, how long ago) and waiting drafts; where the Proxy reports it, its background publishing: whether its verifier is available and why not, how many Genes await verification or were published, and the last attempt's result. |
+| `/evolver-status` | One JSON object: the plugin's, agent's, installed Evolver's and running Proxy's versions; Proxy state; engine setup, where a failure recorded before a new enough Proxy came up shows as `ready` with that failure as `previous`; Hub sign-in, the session's work turns waiting to be distilled, the last distillation's outcome (its status, the Proxy's reason and the terms it refused, how long ago) and waiting drafts; where the Proxy reports it, its background publishing: whether its verifier is available and why not, how many Genes await verification or were published, the last attempt's result, and why the last pass of the publish queue (`pass_error`) or the failed queue (`failed_queue_pass_error`) held its Genes or stopped short, until that queue's next pass finishes. |
 | `/evolver-login` | Sign in to the EvoMap Hub: set Evolver up when its Proxy does not answer, start `evolver login` in the background and answer its link and code; once approved, the node the Proxy registered. |
 | `/evolver-search <task or error text>` | Find the best matching strategy or Recipe. Where the host shows the answer to the model, it joins the injection ledger, so the turn's end reports its reuse. |
 | `/evolver-distill [focus]` | Distill the session's work since its last distillation into drafts now, optionally steered by the focus text. It waives the three-turn threshold, never the passing last check. |
@@ -67,9 +67,9 @@ Claude Code's options, editable from the `/config` menu, set the same things for
 State lives in `~/.evolver/state/` (WorkBuddy and MiniMax: their plugin data folders), every file named `<host>-<kind>`. The Hub sign-in is one for every host, as Evolver's identity home is: `~/.evolver/login/`.
 
 - **Recall injects nothing.** Hub text recall usually takes 3–11 s and sometimes fails with a Hub 504, which the
-  Proxy relays as HTTP 400. The Hub judges each recalled asset's fit to the session's task and returns only those
-  that fit, so an off-topic prompt usually recalls nothing; the plugin adds no word-matching gate of its own. Engine
-  reminders, markup and links are removed from the prompt first. A long strategy is shortened, not passed over.
+  Proxy relays as HTTP 400. The Hub judges fit against the session's task. The plugin may skip a strategy whose
+  name suggests a different action or service (see **Current request**). It removes engine reminders, markup and
+  links from the prompt before recall and shortens long strategies to fit the budget.
 - **Every reuse is reported twice.** A host's earlier Evolver plugin is enabled too: `evolver-mods` or
   `evolver-agent-plugin` on Claude Code, `evolver@evomap` on Codex, `evolver@evomap-workbuddy` on WorkBuddy,
   `evolver-antigravity-plugin`, `evolver-opencode-plugin`, or the npm `@evomap/dsh-evolver` in a dsh profile. The earlier `evolver-agent-plugin` 0.1.0 on Claude Code
@@ -147,7 +147,7 @@ left in it (adopted once, so a resumed session keeps counting turns and nothing 
 | Session start | `sessionStarted` | Queues retention reports for an earlier session's edits and aborted reports for a killed session's injections (its owner process is gone); schedules engine setup, delivery and leftover distillation; answers the one-off engine notice, the only text besides a strategy that reaches the model. |
 | Prompt | `promptSubmitted` | A correction stays with the last turn in the session's range of work, as its `correction` line, then the last turn's reuses are reported again under `:correction`. The commit the turn begins on is read alongside the recall, for a range that starts with it to take its diff from. The turn counter moves on and survives the session's end, so a resumed session never repeats a task id. One strategy, or a Recipe expanded into one, is recalled within what is left of the hook's budget and ends with a request for a one-line self-assessment (`Evolver reuse: <verdict> | path: … | tokens: … | quality: … — <reason>`) and `Apply them where they fit.` A prompt that reads as praise marks the last work turn `accepted`, which closes a correction episode. |
 | Tool result | `toolFinished`, `beforeEdit`, `takeWaitingStrategy`, `recallWhenStuck` | Notes each call: shell commands with their exit code (a run still going is settled by a later note, or counts as not run), edited paths, each file's hash before its first edit. Where the strategy waits for a tool result, the turn's first one takes it and books it, only while that turn is open; a turn with no tool call never gets it, and it is neither reported nor kept out of later recalls. A hook host with `reply.lateAtToolResult` (ZCode) waits for it the same way when the prompt's recall missed its wait: the prompt schedules `recall:{ sessionId, projectDir, turn, sessionEpoch }` for the background worker, which reads the turn's prompt from the session, recalls with no hook deadline (30 s per request), and leaves the strategy waiting only while that turn is still open; `lateAtToolResult(hostEvent)` names the tool results that may take it, so ZCode's `Stop`, whose added context it drops, never does. Its prompt requests outlive the wait, so the wait, not a request cut at it, decides a miss. Where a tool result's context reaches the model (`toolResultContext`, or a `tool-result` host), a failed test, build, lint or type-check recalls again, once per distinct failure and twice a turn at most, with a query built from its output and the turn's edits; a strategy that lands within the tool result's budget is added to that result and booked. |
-| Turn end | `turnEnded` | Ends as `answer`, `aborted`, `refusal` or `error`. Every injection of the turn is reported (`applied: used`, tier `L1` when the last check has a known result; tier `none` with `reported_by: agent` when the agent only reported its checks), with the `source` of its checks (`observed` by the host; any other is `reported`, the agent's). A report carries no command, prompt or code. A trial Gene the Proxy withheld from the turn is reported to `POST /asset/trial-control` under the `withheld_id` of that withholding, once per Gene, with whether the turn's last check passed (a withholding without an id is no control). A work turn (it edited files, ran a check, or ran three commands; reading and answering are none) joins the session's range of work turns since its last distillation, with its commands, checks (exit code where the host gives one, the end of a failed one's output) and edits in the order they ran and, in a git work tree, the tree's root, the commit the range began on and the diff from it to the work tree (untracked files included, up to 256 KiB, taken within 1 s), so work committed meanwhile is in it. The diff is replayed as it is, so one that holds a secret or touches a file keys are kept in (`.env`, a private key, a keystore, a credentials file) is left out whole, never redacted in place, with the root and HEAD, so nothing can replay the tree; `diff_omitted` then says why (`secret`, `too_large`, `not_utf8` for bytes that are not UTF-8, `submodule` for a change inside a submodule, which a fresh worktree does not check out, or `unavailable` when git could not give one). The snapshot is the whole work tree, not only the turn's edited files, since its checks ran on all of it and the Proxy reruns them on the same files; it goes only to the loopback Proxy (`proxySettingsFrom` ignores any other URL), which keeps it on this machine to rebuild that tree. It schedules distillation when a range is due, and arms it for when the next one comes due. |
+| Turn end | `turnEnded` | Ends as `answer`, `aborted`, `refusal` or `error`. Each injection has a report. An explicit `unused` verdict records exposure only. Other injections retain `applied: used` (tier `L1` when the last check has a known result; tier `none` with `reported_by: agent` when the agent only reported its checks), with the `source` of its checks (`observed` by the host; any other is `reported`, the agent's). A report carries no command, prompt or code. A trial Gene the Proxy withheld from the turn is reported to `POST /asset/trial-control` under the `withheld_id` of that withholding, once per Gene, with whether the turn's last check passed (a withholding without an id is no control). A work turn (it edited files, ran a check, or ran three commands; reading and answering are none) joins the session's range of work turns since its last distillation, with its commands, checks (exit code where the host gives one, the end of a failed one's output) and edits in the order they ran and, in a git work tree, the tree's root, the commit the range began on and the diff from it to the work tree (untracked files included, up to 256 KiB, taken within 1 s), so work committed meanwhile is in it. The diff is replayed as it is, so one that holds a secret or touches a file keys are kept in (`.env`, a private key, a keystore, a credentials file) is left out whole, never redacted in place, with the root and HEAD, so nothing can replay the tree; `diff_omitted` then says why (`secret`, `too_large`, `not_utf8` for bytes that are not UTF-8, `submodule` for a change inside a submodule, which a fresh worktree does not check out, or `unavailable` when git could not give one). The snapshot is the whole work tree, not only the turn's edited files, since its checks ran on all of it and the Proxy reruns them on the same files; it goes only to the loopback Proxy (`proxySettingsFrom` ignores any other URL), which keeps it on this machine to rebuild that tree. It schedules distillation when a range is due, and arms it for when the next one comes due. |
 | Session end | `sessionEnded` | Only writes: a turn still open ends, what is unreported goes out as aborted, the session's range is closed for background distillation. |
 
 **State** lives in one directory per host, every file named `<host>-<kind>`. Writes go through an exclusive lock with
@@ -197,7 +197,7 @@ check a verifier can run again: the last check of the line, after the last `cd` 
 redirects; `ok`, what its output said, in place of `exit` when the host gives no exit code, which is never made up),
 `project` (`{ root, head, diff }`
 with the range's starting commit as `head`, or only `{ diff_omitted }`), `project_dir`, the trigger and
-`reused_asset_ids`: the strategies the session's injection ledger booked into the range's turns (a turn of an
+`reused_asset_ids`: the strategies the session's injection ledger booked into the range's turns, excluding explicit opt-outs (a turn of an
 earlier session file with the same number is another turn), `sha256:` ids only, in the order they were injected, at
 most 20, left out when there are none or the session's file cannot be read. A Proxy that knows the field keeps it as
 the Gene's `generation_meta.reused_asset_ids`, so a Gene names the assets the work it was distilled from reused. The
@@ -308,10 +308,9 @@ scripts/               pack.mjs, publish-tag.sh
 
 ## Design decisions
 
-- **Fit is the Hub's call.** Every recall carries the session's task as `context`, and the Hub has a model judge
-  each recalled asset's fit to that task before it answers. The plugin keeps what the Hub answers and adds no
-  word-matching gate of its own: counting words a prompt shares with an asset dropped on-topic Chinese prompts, since
-  a Han bigram weighed half a Latin word, and every asset described in another language than the prompt. Before
+- **Task fit.** Every recall carries the session's task as `context` for the Hub to judge fit. The plugin avoids
+  a general word-overlap threshold. Counting shared words dropped relevant Chinese results and strategies
+  written in a different language from the prompt. Before
   recall, `<system-reminder>` blocks, markup and links are stripped from the prompt, so a session notification
   recalls nothing. Lengths are in estimated tokens, not characters (a Han character about one, Latin text about four
   characters to one), so a Chinese strategy is not cut four times shorter than an English one: each line keeps 100
@@ -319,6 +318,12 @@ scripts/               pack.mjs, publish-tag.sh
   lines and as many others as fit, giving up a compiled Gene's `Exact …` contract lines first and its `Do not use
   when` line next, then names how many lines of which asset it left out. A Recipe, likewise, is
   taken only from an answer the Hub judged (below).
+- **Current request.** Before showing a remote single strategy at turn start, the plugin checks for three
+  specific conflicts in its displayed name. Continuing work need not involve reading handoff notes. A host
+  restart report need not request a feature change. A proxy restart can refer to a different service.
+  The current prompt and the last user message sent with it can identify the intended action or service.
+  The plugin tries the next eligible candidate on a conflict. This check leaves explicit searches, failure
+  recall, local results, trials and Recipes alone. It runs after retrieval and saves no Hub calls.
 - **Recipes.** A Recipe is an ordered chain of strategies. Each prompt is searched for Recipes
   (`POST /recipe/search`, with the same `context` as the text recall) alongside the text recall, both at once, and a
   fitting Recipe comes before a single strategy. Recipe search alone has no relevance floor, and a few shared words
@@ -328,9 +333,10 @@ scripts/               pack.mjs, publish-tag.sh
   `/evolver-search` judges against the person's own words (`trigger: search`). The best Recipe's steps' assets are
   then fetched by id through `/asset/fetch`, billed per asset as any fetch is, and shown in
   order under one heading each, within 2000 tokens: a step that needs less than an even share keeps all its lines,
-  and a longer one is shortened as a single strategy is, rather than the chain being dropped whole. A Recipe missing a
-  required step, left with fewer than two, or with a step whose first line does not fit its share is passed over for
-  the next one, then for a single strategy; the recall's trace says which (`passed_over`) and how many steps were
+  and a longer one is shortened as a single strategy is. Gene steps require a readable strategy from this fetch.
+  Only Capsule steps may fall back to Recipe parameters. Missing optional steps are omitted. A Recipe missing a
+  required step, left with fewer than two, or with a step whose first line does not fit its share gives way to
+  a single strategy. The recall's trace says which (`passed_over`) and how many steps were
   shortened (`shortened`). Each step is booked in the injection
   ledger under its own asset id and its own text, read as a single strategy of the step's name, so every report
   (turn end, correction, retention) and the turn summary go step by step; the Recipe's id is never reported. A
@@ -346,8 +352,12 @@ scripts/               pack.mjs, publish-tag.sh
   to. `title` is the host's newest name for the session (120 characters), where it gives one: Claude Code's
   `custom-title` from the end of its transcript. The Hub records both for evaluation and does not rank by them yet.
   The context stays within the Proxy's 16 KiB (2.0.50; 4096 bytes up to 2.0.48): the oldest recent turns go first,
-  a prompt with its answer, and only then is the task cut. The Hub
-  judges each recalled asset's fit to the task with it, never recalls by it. The text recall also carries `project_dir`, the session's project directory,
+  a prompt with its answer, and only then is the task cut. The Hub judges each recalled asset's fit to the task
+  with this context. For text recall the plugin takes up to eight `signals` from Unicode words and identifiers
+  in the prompt, normalised to NFC, with error names first. Unsegmented CJK runs stay in the query text.
+  A short prompt that points back to an earlier turn and names at most one topic can add one signal from the most
+  recent user prompt left in the cleaned context. The Proxy also uses these signals for local matching. The original
+  query and Recipe search stay unchanged. The text recall also carries `project_dir`, the session's project directory,
   for the Proxy to recognise the project by, so its local project notes and project-bound Genes can be recalled. A
   prompt's opening is often its boilerplate, and an error line alone names no
   task: an offline replay of 53 SWE runs fired on 15 failed
@@ -374,12 +384,15 @@ scripts/               pack.mjs, publish-tag.sh
 
   | Report | `task_id` | `evidence` |
   |---|---|---|
-  | Turn end | `<host>:<session>:<turn>` | `tier` `L1` when the last check has a known result, else `none`; `applied: used`; `check` `{kind, passed, fail_then_pass}`; `source` (`observed` or `reported`); `aborted`; `stage: immediate`; `self_assessment` `{verdict, path, tokens, quality, reported_by: agent}` when the answer ends with an `Evolver reuse:` line (its free-text reason stays on the machine), a claim that never changes the outcome or tier |
+  | Turn end | `<host>:<session>:<turn>` | `tier` `L1` when the last check has a known result, else `none`. Explicit opt-outs use `applied: unused` and `tier: none`. Otherwise `applied: used`. `check` `{kind, passed, fail_then_pass}`; `source` (`observed` or `reported`); `aborted`; `stage: immediate`; `self_assessment` `{verdict, path, tokens, quality, reported_by: agent}` when the answer ends with an `Evolver reuse:` line (its free-text reason stays on the machine), a claim that cannot certify a successful reuse |
   | Next prompt corrects or approves | `…:correction` | `tier: L3`, `applied`, `stage: correction` |
   | Next session finds the edits kept or reverted | `…:retention` | `tier: L2`, `applied`, `stage: retention` |
 
-  An injected strategy counts as used (dsh #55): the plugin cannot tell from a turn's evidence whether the model
-  followed it, and a reused turn is distilled like any other, the engine's intake dropping a Gene it already has.
+  When the agent closes its answer with `Evolver reuse: unused`, the strategies injected into that turn get a
+  single immediate `mismatched` report with no check. This reports a task mismatch and lets the Proxy settle a
+  trial even if an older Hub refuses the optional self-assessment. The injection stays in the session for deduplication.
+  It earns no estimated savings, follow-up labels, retention evidence or distillation lineage. The work itself
+  keeps its checks. Without an explicit opt-out, the historical injection policy (dsh #55) still applies.
   `fail_then_pass` compares checks with output trimming (`| tail -9`, `2>&1`) removed, so the same check piped
   differently is still the same check. The outcome follows the last check; with none it follows how the turn ended.
   A finished check with no native exit code is unknown (`failed: null`) unless its output contains failure
