@@ -90,6 +90,16 @@ test('at most the Hub limit, each term once regardless of case', () => {
   assert.deepEqual(recallSignalsOf('é'.repeat(81) + ' ' + 'É'.repeat(80)), ['é'.repeat(80)]);
 });
 
+test('a follow-up anchor cannot restore the operation excluded by a different clause', async () => {
+  const context = { task: 'Audit', trigger: 'turn_start', recent_turns: recentTurnsOf([{ prompt: 'Publish receipts' }]) };
+  for (const text of ['Minimize publish attempts. Only check this.', '尽量减少 publish 操作，只需核对这个。']) {
+    const body = (await recallRequests(text, context))['/asset/fetch'];
+    assert.equal(body.text, text);
+    assert.equal(body.signals.at(-1), 'receipts');
+    assert.ok(!body.signals.includes('publish'));
+  }
+});
+
 test('a prior compound identifier cannot supply several otherwise absent local keywords', async () => {
   const recent_turns = recentTurnsOf([{ prompt: 'social-media-tiktok' }]);
   const requests = await recallRequests('Use that hook', { task: 'Code review', trigger: 'turn_start', recent_turns });
