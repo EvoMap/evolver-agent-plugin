@@ -112,12 +112,78 @@ test('a Recipe of optional steps that shows only seen ones is passed over', asyn
   assert.deepEqual(match.ids, ['sha256:gene']);
 });
 
-test('only the best Recipe is fetched; when it cannot be expanded the single strategy is used', async () => {
-  const hollow = { ...RECIPE, id: 'rcp_hollow', success_rate: 0.99, steps: [{ asset_id: 'sha256:gone', position: 1 }, { asset_id: 'sha256:also-gone', position: 2 }] };
-  const stub = proxy({ recipes: [hollow, RECIPE] });
+const HOLLOW = {
+  ...RECIPE,
+  id: 'rcp_hollow',
+  context_fit: 0.99,
+  steps: [
+    { asset_id: 'sha256:retry', position: 1 },
+    { asset_id: 'sha256:gone', position: 2, parameters: { strategy: ['Stale parameter strategy'] } },
+  ],
+};
+
+test('a missing Gene body gives way to the next Recipe, fetching only new step IDs', async () => {
+  const stub = proxy({ recipes: [HOLLOW, RECIPE] });
   const match = await recalled(stub.proxyFetch);
+  assert.deepEqual(match.ids, ['sha256:retry', 'sha256:alert']);
+  assert.equal(match.name, RECIPE.title);
+  assert.doesNotMatch(match.text, /Stale parameter strategy/);
+  assert.deepEqual(stub.stepFetches().map(({ body }) => body.asset_ids), [
+    ['sha256:retry', 'sha256:gone'], ['sha256:alert', 'sha256:docs'],
+  ]);
+});
+
+test('two incomplete Recipes give way to the single strategy without fetching a third', async () => {
+  const second = {
+    ...HOLLOW,
+    id: 'rcp_second',
+    context_fit: 0.95,
+    steps: [{ asset_id: 'sha256:gone', position: 1 }, { asset_id: 'sha256:also-gone', position: 2 }],
+  };
+  const stub = proxy({ recipes: [HOLLOW, second, RECIPE] });
+  assert.deepEqual((await recalled(stub.proxyFetch)).ids, ['sha256:gene']);
+  assert.deepEqual(stub.stepFetches().map(({ body }) => body.asset_ids), [
+    ['sha256:retry', 'sha256:gone'], ['sha256:also-gone'],
+  ]);
+});
+
+test('a failed step request does not trigger another Recipe fetch', async () => {
+  const stub = proxy({ recipes: [HOLLOW, RECIPE] });
+  const match = await recalled(async (method, path, body) => {
+    const result = await stub.proxyFetch(method, path, body);
+    return body?.asset_ids ? { ok: false, error: 'HTTP 503' } : result;
+  });
   assert.deepEqual(match.ids, ['sha256:gene']);
-  assert.equal(stub.stepFetches().length, 1, 'one step fetch per prompt, however many Recipes fit');
+  assert.equal(stub.stepFetches().length, 1);
+});
+
+test('an expired Recipe cutoff prevents a second step fetch', async () => {
+  const stub = proxy({ recipes: [HOLLOW, RECIPE] });
+  const started = Promise.withResolvers();
+  const firstFetch = Promise.withResolvers();
+  const cutoff = Promise.withResolvers();
+  const recall = recalled(async (method, path, body) => {
+    const result = await stub.proxyFetch(method, path, body);
+    if (body?.asset_ids && stub.stepFetches().length === 1) {
+      started.resolve();
+      await firstFetch.promise;
+    }
+    return result;
+  }, { recipeCutoff: cutoff.promise });
+  await started.promise;
+  cutoff.resolve();
+  assert.deepEqual((await recall).ids, ['sha256:gene']);
+  firstFetch.resolve();
+  await new Promise(setImmediate);
+  assert.equal(stub.stepFetches().length, 1);
+});
+
+test('only the best Recipe is fetched when it can be expanded', async () => {
+  const best = { ...RECIPE, context_fit: 1 };
+  const stub = proxy({ recipes: [HOLLOW, best] });
+  const match = await recalled(stub.proxyFetch);
+  assert.deepEqual(match.ids, ['sha256:retry', 'sha256:alert']);
+  assert.equal(stub.stepFetches().length, 1);
 });
 
 test('a Recipe still pending at the cutoff gives way to the single strategy that is ready', async () => {
