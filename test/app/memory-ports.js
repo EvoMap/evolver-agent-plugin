@@ -19,8 +19,8 @@ export const ASSET = {
 export const PROMPT = 'fix the flaky redis connection retries in our tests';
 
 /**
- * The assets a Hub would answer a text recall with: those whose signals the text names. The plugin keeps whatever the
- * Hub answers, so a fake that answered every recall with every asset would inject into any prompt.
+ * Simulate the Hub's first pass by returning assets whose signals the text names.
+ * The plugin still decides whether to show a strategy from that result.
  */
 export function recalledFor(assets, body) {
   const text = String(body?.text ?? '').toLowerCase();

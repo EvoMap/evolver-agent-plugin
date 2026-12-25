@@ -68,8 +68,8 @@ State lives in `~/.evolver/state/` (WorkBuddy and MiniMax: their plugin data fol
 
 - **Recall injects nothing.** Hub text recall usually takes 3–11 s and sometimes fails with a Hub 504, which the
   Proxy relays as HTTP 400. The Hub judges fit against the session's task. The plugin may skip a strategy whose
-  name suggests a different action or service (see **Current request**). It removes engine reminders, markup and
-  links from the prompt before recall and shortens long strategies to fit the budget.
+  name suggests a different action or service (see **Current request**) or only matches an ambiguous word (see
+  **Ambiguous follow-ups**). It strips engine reminders, markup and links and shortens long strategies to fit the budget.
 - **Every reuse is reported twice.** A host's earlier Evolver plugin is enabled too: `evolver-mods` or
   `evolver-agent-plugin` on Claude Code, `evolver@evomap` on Codex, `evolver@evomap-workbuddy` on WorkBuddy,
   `evolver-antigravity-plugin`, `evolver-opencode-plugin`, or the npm `@evomap/dsh-evolver` in a dsh profile. The earlier `evolver-agent-plugin` 0.1.0 on Claude Code
@@ -308,6 +308,12 @@ scripts/               pack.mjs, publish-tag.sh
 
 ## Design decisions
 
+- **Ambiguous follow-ups.** A short turn-start reference such as “use that hook” can match a different domain
+  on that word alone. If the latest user message provides other clues, the plugin skips single strategies that
+  repeat the sole topic word without any of those clues. A specific action in the current request can also support
+  a match when the strategy describes it. A positive precondition can supply a clue, while a “Do not use when”
+  exclusion cannot. The plugin tries the next candidate and may show none. This
+  leaves translations with no literal match, local strategies, assigned trials and judged Recipes alone.
 - **Task fit.** Every recall carries the session's task as `context` for the Hub to judge fit. The plugin avoids
   a general word-overlap threshold. Counting shared words dropped relevant Chinese results and strategies
   written in a different language from the prompt. Before
@@ -356,7 +362,11 @@ scripts/               pack.mjs, publish-tag.sh
   with this context. For text recall the plugin takes up to eight `signals` from Unicode words and identifiers
   in the prompt, normalised to NFC, with error names first. Unsegmented CJK runs stay in the query text.
   A short prompt that points back to an earlier turn and names at most one topic can add one signal from the most
-  recent user prompt left in the cleaned context. The Proxy also uses these signals for local matching. The original
+  recent user prompt left in the cleaned context. An unsegmented phrase or a short identifier after a reference
+  can name a new subject even when it yields no signal. In that case the plugin keeps the current prompt’s own
+  signals. An object can be as short as one ideograph or digit. In a short English imperative, a leading
+  action and a final time modifier do not by themselves supply a second topic. The Proxy also uses these
+  signals for local matching. The original
   query and Recipe search stay unchanged. The text recall also carries `project_dir`, the session's project directory,
   for the Proxy to recognise the project by, so its local project notes and project-bound Genes can be recalled. A
   prompt's opening is often its boilerplate, and an error line alone names no
