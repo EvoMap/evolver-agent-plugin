@@ -17,7 +17,7 @@ test('preferences survive a fresh hook with stripped environment and keep explic
     assert.equal(settingsOf({}, file).autoDistill, false);
     assert.equal(settingsOf({ EVOLVER_RECALL: 'on' }, file).recall, true);
     assert.equal(settingsOf({ EVOLVER_AUTO_DISTILL: 'off' }, file).autoDistill, false);
-    assert.deepEqual(settingsOf({ EVOLVER_RECALL: 'off' }), { recall: false, autoDistill: true });
+    assert.deepEqual(settingsOf({ EVOLVER_RECALL: 'off' }), { recall: false, autoDistill: true, autoPublish: false });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -44,5 +44,36 @@ test('a held preference lock refuses an update instead of writing without exclus
     mkdirSync(`${file}.lock`);
     await assert.rejects(settingsOf({}, file).configure({ recall: false }), /Another preference update/);
     assert.equal(readFileSync(file, 'utf8'), '{"autoDistill":false}');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('fallback models for a refused distillation model come from the settings file or the environment, and are absent by default', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'evolver-fallback-models-'));
+  try {
+    const file = join(dir, 'settings.json');
+    assert.equal('distillFallbackModels' in settingsOf({}, file), false, 'no list means the behaviour stays as it was');
+    assert.equal('distillFallbackModels' in settingsOf({ EVOLVER_DISTILL_FALLBACK_MODELS: ' , ' }, file), false);
+    await settingsOf({}, file).configure({ distillFallbackModels: ['model-a', 'model-b'] });
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { distillFallbackModels: ['model-a', 'model-b'] });
+    assert.deepEqual(settingsOf({}, file).distillFallbackModels, ['model-a', 'model-b']);
+    assert.deepEqual(settingsOf({ EVOLVER_DISTILL_FALLBACK_MODELS: ' env-a , env-b,env-a, bad id ' }, file).distillFallbackModels, ['env-a', 'env-b']);
+    assert.deepEqual(settingsOf({ EVOLVER_DISTILL_FALLBACK_MODELS: 'env-a' }).distillFallbackModels, ['env-a']);
+    const settings = settingsOf({}, file);
+    await settings.configure({ distillFallbackModels: [] });
+    assert.equal('distillFallbackModels' in settings, false, 'clearing the list takes effect at once');
+    assert.equal(settings.recall, true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a fallback list that is not a short list of model ids pauses the automatic activities like any invalid setting', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'evolver-bad-fallback-models-'));
+  try {
+    const file = join(dir, 'settings.json');
+    for (const value of ['model-a', [1], [''], ['two words'], ['a,b'], Array.from({ length: 9 }, (_, i) => `m${i}`), ['x'.repeat(129)], null]) {
+      writeFileSync(file, JSON.stringify({ distillFallbackModels: value }));
+      const settings = settingsOf({}, file);
+      assert.deepEqual([settings.recall, settings.autoDistill], [false, false], JSON.stringify(value));
+      assert.match(settings.error, /invalid or unreadable/);
+    }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

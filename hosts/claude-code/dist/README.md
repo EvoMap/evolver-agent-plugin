@@ -27,6 +27,6 @@ local build, run `npm run pack` in a checkout and add `dist/claude-code` as the 
 ## Options
 
 From the `/config` menu: `proxy_port` (fallback Proxy port), `recall_enabled`, `auto_distill` (one completion on your
-plan per distilled session) and `node_path` (the Node.js that runs the relay).
+plan per distilled session), `distill_fallback_models` (model ids to fall back to when the gateway refuses the session's model; blank by default) and `node_path` (the Node.js that runs the relay).
 
 How it works is in `docs/architecture.md` of [EvoMap/evolver-agent-plugin](https://github.com/EvoMap/evolver-agent-plugin).

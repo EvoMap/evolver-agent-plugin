@@ -1,28 +1,38 @@
 // Sessions of work for the distillation tests, driven through the use cases a host's events reach.
 
-import { readFileSync } from 'node:fs';
-
 import { promptSubmitted } from '../../lib/app/prompt.js';
 import { toolFinished } from '../../lib/app/tool-result.js';
 import { turnEnded } from '../../lib/app/turn-end.js';
+import { METHOD, METHOD_ANSWER, METHOD_TITLE, firstPromptLineOf, methodAnswerTo, methodFor } from '../fixtures/method-answer.mjs';
 
-/** A session Gene IR that passes the plugin's shape check, as the fake models answer it. */
-export const IR = JSON.parse(readFileSync(new URL('../fixtures/session-ir.json', import.meta.url), 'utf8'));
+export { METHOD, METHOD_ANSWER, METHOD_TITLE, firstPromptLineOf, methodAnswerTo, methodFor };
 
 export const DRAFTED = {
   ok: true, status: 'draft', publishable: false, distill_id: 'd'.repeat(16), quality: { ok: true }, signals: ['redis'],
-  gene: { type: 'Gene', asset_id: 'sha256:' + 'g'.repeat(64), summary: IR.capability_summary },
-  capsule: { type: 'Capsule', asset_id: 'sha256:' + 'c'.repeat(64), summary: IR.capability_summary },
+  gene: { type: 'Gene', asset_id: 'sha256:' + 'g'.repeat(64), summary: METHOD.gene.summary },
+  capsule: { type: 'Capsule', asset_id: 'sha256:' + 'c'.repeat(64), summary: METHOD.gene.summary },
 };
 
 export const FAILED_OUTPUT = 'ℹ tests 3\nℹ pass 2\nℹ fail 1\nMaxRetriesPerRequestError: Reached the max retries per request limit';
 
-export const modelAnswering = (answer, onCall = () => {}) => ({
-  complete: async () => {
-    await onCall();
-    return { answer: typeof answer === 'string' ? answer : JSON.stringify(answer), usage: { inputTokens: 10, outputTokens: 5 } };
+const answerTextOf = (answer, prompt) => {
+  const value = typeof answer === 'function' ? answer(prompt) : answer;
+  return typeof value === 'string' ? value : JSON.stringify(value);
+};
+
+/**
+ * A headless model that answers every prompt with `answer`: a text, a value as JSON, or `(prompt) => either`. By
+ * default it writes the method of the fixtures, citing the record it was given.
+ */
+export const modelAnswering = (answer = methodAnswerTo, onCall = () => {}) => ({
+  complete: async (model, prompt) => {
+    await onCall(prompt);
+    return { answer: answerTextOf(answer, prompt), usage: { inputTokens: 10, outputTokens: 5 } };
   },
 });
+
+/** An answer for `modelAnswering` that writes `methods(prompt)` for a distillation prompt. */
+export const methodsAnswer = (methods) => (prompt) => ({ methods: methods(prompt) });
 
 const STEP_NOTES = {
   edit: (path) => ({ kind: 'edit', paths: [path] }),

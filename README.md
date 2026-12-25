@@ -27,15 +27,13 @@ Everything runs from the host's hooks or plugin API:
   never distilled, and nothing reaches the network until you publish a draft. `/evolver-status` names the last
   distillation's outcome, including why the Proxy refused one.
 
-Publishing execution-backed drafts requires a trusted Proxy verifier and its publish receipt.
-When you publish a draft marked `publishable: false`, or a legacy draft without a receipt, the plugin first asks `POST /asset/reverify`
-to run trusted verification. If the verifier is unavailable or rejects the draft, it stays local
-with the reason shown. HTTP execution traces alone cannot authorize publication. A successful
-reverification saves the new bundle and receipt before submission, so a failed submission can
-be retried. The Proxy validates the exact receipt and Gene/Capsule/Event bundle when you publish.
-This plugin does not configure or enable a trusted verifier; the Proxy's platform and isolation
-requirements and validation-command policy still apply. Automatic distillation never calls
-reverification or publication.
+A draft the Proxy verified carries its publish receipt, and publishing it sends `POST /asset/submit`
+with that exact receipt and Gene/Capsule/Event bundle. A draft marked `publishable: false`, or a
+legacy draft without a receipt, goes to `POST /asset/submit-candidate` instead: the Proxy accepts only a
+pair it stored itself and publishes the Gene as a candidate whose Capsule claims no success and keeps
+no execution trace, and the Hub's trial decides whether it is promoted. The session trace stays
+in the local draft. If the Proxy or Hub refuses, the draft stays local with the reason shown and can be
+published again under the same request id. Automatic distillation never publishes.
 
 ## Hosts
 
@@ -47,8 +45,8 @@ The plugin is the access layer: shared logic lives in `lib/`, and each host is a
 | Claude Code 2.1.286+ | Supported | `hosts/claude-code`, a hooks module relaying to a Node process; installs `dist/claude-code` |
 | WorkBuddy / CodeBuddy | Supported | `hosts/workbuddy`, command hooks; installs `dist/workbuddy` |
 | Cursor | Supported | `hosts/cursor`, command hooks; installs the repo root |
-| Antigravity | Supported | `hosts/antigravity`, command hooks; installs `dist/antigravity` |
-| OpenCode 1.19.4+ | Supported | `hosts/opencode`, an in-process plugin; installs `dist/opencode` |
+| Antigravity | Supported | `hosts/antigravity`, command hooks; installs the repo root or `dist/antigravity` |
+| OpenCode 1.19.4+ | Supported | `hosts/opencode`, an in-process plugin; installs `@evomap/evolver-opencode` from npm |
 | Any MCP client without hooks (Kiro, openclaw, …) | Supported | `hosts/mcp-generic`, `node bin/mcp.mjs mcp-generic` over stdio |
 | Codex | Supported | `hosts/codex`, command hooks; installs `dist/codex` |
 | DeepSeek Harness (dsh) | Supported | `hosts/dsh`, an in-process cordis plugin; installs `dist/dsh` |
@@ -58,11 +56,6 @@ The plugin is the access layer: shared logic lives in `lib/`, and each host is a
 | Kimi Code CLI 2.4.1+ and Desktop 1.2.1 | Supported | `hosts/kimi`, native hooks and isolated ACP distillation; installs `dist/kimi` |
 | MiniMax Code CLI 0.7.4+ / Desktop 3.1.6 | Supported | `hosts/minimax`, native hooks; installs `dist/minimax` |
 | ZCode Desktop 3.18.2 / CLI 0.17.1 | Supported | `hosts/zcode`, native hooks; installs `dist/zcode` |
-| Step Code CLI 0.1.7 | Draft | `hosts/stepcode`, a native resident extension; installs `dist/stepcode`; paid-provider and real Hub acceptance pending |
-| GitHub Copilot CLI 1.0.112 | Experimental, Windows interactive | `hosts/copilot`, a native SDK extension; loads from the Copilot profile |
-| Cline CLI 3.0.73 on Windows | Draft | `hosts/cline`, native plugin for Recipe recall and evidence; installs `dist/cline` locally |
-| Muse Code | Not yet | No reviewed adapter yet |
-| OpenAI Dots, Claude Duet, Grok Bot, Meta Muse | Not yet | Cloud agents without hooks; need Evolver's remote MCP and routines |
 
 Every host runs on one stack (`lib/channels`, `lib/agent`, `lib/app`, `lib/runtime`), described in
 [`docs/architecture.md`](docs/architecture.md); `hosts/README.md` lists how each host differs.
@@ -98,8 +91,9 @@ add `<checkout>/dist/claude-code` as the marketplace.
 
 ## Install (other hosts)
 
-Every host installs the plugin as `evolver-plugin`. WorkBuddy, Codex, Grok, Qoder, Antigravity, OpenCode and DeepSeek Harness
-install a folder packed for them (`npm run pack`, into `dist/<host>`), from the `release` branch. Remove the host's standalone Evolver
+Every host installs the plugin as `evolver-plugin`. WorkBuddy, Codex, Grok, Qoder and Antigravity install a folder packed
+for them (`npm run pack`, into `dist/<host>`) from the `release` branch; OpenCode and DeepSeek Harness install that
+folder from npm, where each release publishes it. Remove the host's standalone Evolver
 plugin first, or every reuse is reported twice; the new one adopts what the old one left (turn counters, open
 injections, undelivered reports), so nothing is lost on the way over.
 
@@ -181,24 +175,19 @@ injections, undelivered reports), so nothing is lost on the way over.
   distillation with a standalone CLI bundle.
 - **ZCode Desktop on Windows and macOS:** add the same marketplace URL in Settings → Plugins, install and enable
   `evolver-plugin`, then start a new session.
-- **Step Code CLI 0.1.7 on Windows and macOS (draft):** build `dist/stepcode` with `npm run pack`, then run
-  `step install ./dist/stepcode` and start a new session. This uses Step's native extension interface.
-  Read the [Step Code adapter guide](hosts/stepcode/dist/README.md) for foreground verification requirements
-  and the native double Ctrl-C cleanup limitation before trying this draft.
-- **GitHub Copilot CLI 1.0.112 on Windows (experimental):** pack the adapter into the selected Copilot profile's
-  `extensions/evolver` directory, then start `copilot --experimental`. See the
-  [Copilot adapter guide](hosts/copilot/dist/README.md) for profile setup, verification and manual private drafts.
-- **Cline CLI 3.0.73 on Windows (draft):** pack `dist/cline`, then install the bundle with
-  `cline plugin install <absolute bundle path> --cwd <workspace>`. Follow the
-  [Cline adapter guide](hosts/cline/dist/README.md) for supported evidence, updates and removal.
-- **Antigravity:** `agy plugin uninstall evolver-antigravity-plugin`, then from the `release` branch,
+- **Antigravity:** `agy plugin uninstall evolver-antigravity-plugin` first, then install the repository itself:
+  `agy plugin install https://github.com/EvoMap/evolver-agent-plugin`. This installs the default branch, `main`,
+  not `release`: Antigravity reads `.antigravity-plugin/plugin.json` and `hooks.json` at the repo root, which no
+  other host reads. To pin the last release instead, clone it and install the clone,
   `git clone --depth 1 --branch release https://github.com/EvoMap/evolver-agent-plugin.git` and
-  `agy plugin install evolver-agent-plugin/dist/antigravity`.
+  `agy plugin install evolver-agent-plugin` (`dist/antigravity` in that clone installs the same hooks, with the release's version in its manifest; the root manifest names none). The hooks
+  run `node bin/hook.mjs antigravity <event>` from the plugin folder, so they need Node.js 22.13 or newer on `PATH`.
   Its commands run from a terminal: `node <installed plugin>/bin/command.mjs antigravity evolver-status` (or
   `evolver-search <text>`, `evolver-distill`, `evolver-drafts publish 1`, …).
-- **OpenCode:** `opencode plugin <release clone>/dist/opencode` (the folder is the `@evomap/evolver-opencode`
-  package, not published to npm yet); remove the old `evolver-opencode-plugin` first, or every reuse is reported
-  twice.
+- **OpenCode:** `opencode plugin @evomap/evolver-opencode -g` (drop `-g` for the current project only), then restart
+  OpenCode. Each release publishes `dist/opencode` to npm as `@evomap/evolver-opencode`, so OpenCode installs and
+  updates it by name. Remove the old `evolver-opencode-plugin` first, or every reuse is reported twice. To try an
+  unreleased build, `npm run pack` and `opencode plugin "$PWD/dist/opencode"`.
 - **DeepSeek Harness:** each dsh profile loads its own plugins; for every profile you use (`dsh-tui`, `web`,
   `headless`), remove the standalone `@evomap/dsh-evolver` first, then add the new one from npm, and
   restart dsh:

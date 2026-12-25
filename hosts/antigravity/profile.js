@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 EvoMap
 
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { defineProfile } from '../../lib/agent/profile.js';
@@ -93,6 +95,8 @@ export default defineProfile({
     answer: (payload, context) => turnActivityOf(latestTurn(context)?.steps ?? []).answer,
   },
   commands: { sessionOf: (env) => env.ANTIGRAVITY_CONVERSATION_ID || null },
+  // Hooks run with Antigravity's environment, so preferences (recall, autoDistill, autoPublish) live in a file.
+  settingsFile: (env) => join(env.HOME || env.USERPROFILE || homedir(), '.evolver', 'state', 'antigravity-settings.json'),
   budgets: { prompt: 10_000 },
   owner: { ancestor: /^(?:agy|language_server)/i },
   model: agyModel,

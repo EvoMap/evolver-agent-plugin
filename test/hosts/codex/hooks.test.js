@@ -162,11 +162,27 @@ test('a whole turn through the packed hooks: the strategy rides the prompt, the 
     task_id: 'codex:s-turn:1',
     reason: 'Injected by Evolver into turn 1; applied: used; last test passed after failing earlier.',
     evidence: { tier: 'L1', applied: 'used', check: { kind: 'test', passed: true, fail_then_pass: true }, source: 'observed', aborted: false, stage: 'immediate' },
+    platform: 'codex',
   });
   const range = pending()['s-turn'];
   assert.deepEqual(range.model, { model: 'gpt-5.5' });
   assert.deepEqual(range.turns[0].steps.map(({ kind, path, failed }) => (kind === 'edit' ? path : failed)), [true, 'lib/redis.js', false]);
   assert.ok(readdirSync(stateFile('')).every((name) => name.startsWith('codex-')), 'every state file carries the agent name');
+});
+
+test('Stop reports a declined strategy as exposure even after a passing check', posix, async () => {
+  const s = session('s-unused');
+  await s.prompt(PROMPT);
+  await s.bash('npm test', PASSED_RUN);
+  const reply = await s.stop('Done.\nEvolver reuse: unused | path: same | tokens: same | quality: same');
+  assert.match(reply.systemMessage, /unused/);
+  assert.doesNotMatch(reply.systemMessage, /check passed|tokens saved/);
+  const report = await waitFor(() => reportOf('codex:s-unused:1'));
+  assert.equal(report.asset_id, ASSET.asset_id);
+  assert.equal(report.outcome, 'mismatched');
+  assert.equal(report.evidence.applied, 'unused');
+  assert.equal(report.evidence.tier, 'none');
+  assert.equal(report.evidence.check, undefined);
 });
 
 test('evolver-evolve typed while a turn runs still hands that turn its checkpoint', posix, async () => {

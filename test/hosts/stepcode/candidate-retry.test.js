@@ -47,7 +47,7 @@ async function recoveredCandidate({ host, opened, file, answer, state }) {
   assert.equal(range.turns[0].answer, answer);
   assert.deepEqual(range.turns[0].steps, [
     { kind: 'edit', path: file }, { kind: 'edit', path: file },
-    { kind: 'check', command: 'node --test', exit: 0, failed: false },
+    { kind: 'check', command: 'node --test', exit: 0, failed: false, output: '# pass 1\n# fail 0' },
   ]);
   assert.deepEqual(range.model, opened.turnStart);
   assert.deepEqual(range.model.selection, { providerId: 'fixture', modelId: 'fixture-model', variant: 'off' });
@@ -213,7 +213,7 @@ test('a new prompt waits for the old settled turn retry without replacing its ac
   assert.equal(range.turns[0].prompt, PROMPT);
   assert.deepEqual(range.turns[0].steps, [
     { kind: 'edit', path: file }, { kind: 'edit', path: file },
-    { kind: 'check', command: 'node --test', exit: 0, failed: false },
+    { kind: 'check', command: 'node --test', exit: 0, failed: false, output: '# pass 1\n# fail 0' },
   ]);
   assert.deepEqual(range.model, opened.turnStart, 'the old proof keeps its captured account route');
   const current = await host.stores.sessions.read('native-step-session');

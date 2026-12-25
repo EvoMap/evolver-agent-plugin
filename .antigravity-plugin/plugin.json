@@ -1,0 +1,12 @@
+{
+  "name": "evolver-plugin",
+  "displayName": "Evolver — Self-Evolving Agent Memory",
+  "description": "Evolver for Antigravity: recalls one proven strategy before each prompt, reports how the turn reused it to the EvoMap network, and distills the session's verified work into a draft Gene, all from hooks, with no tools in the model's context.",
+  "logo": "assets/logo.png",
+  "author": {
+    "name": "EvoMap",
+    "url": "https://evomap.ai"
+  },
+  "homepage": "https://evomap.ai",
+  "repository": "https://github.com/EvoMap/evolver-agent-plugin"
+}

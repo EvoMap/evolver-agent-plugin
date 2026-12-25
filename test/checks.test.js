@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { checkEvidenceOf, checkIdentityOf, checkKindOf, coversCheck, staleSignalOf } from '../lib/checks.js';
+import { checkCommandOf, checkEvidenceOf, checkIdentityOf, checkKindOf, staleSignalOf } from '../lib/checks.js';
 
 test('every check command maps onto the four kinds the Hub accepts', () => {
   assert.equal(checkKindOf('npx -p typescript tsc -p .'), 'typecheck');
@@ -42,45 +42,20 @@ test('different checks stay different, and a logical or is not an output pipe', 
   assert.equal(checkEvidenceOf([{ command: 'npm run lint | tail -3', failed: true }, { command: 'npm test | tail -3', failed: false }]).fail_then_pass, false);
 });
 
-test('check identity preserves quoted argument contents and word boundaries', () => {
+test('check matching preserves whitespace and operators inside quoted arguments', () => {
   assert.equal(checkIdentityOf('node  --test "case  spacing.cjs" 2>&1 | tail -9'), 'node --test "case  spacing.cjs"');
-  assert.equal(checkIdentityOf('node --test "case | tail.cjs" > "test log.txt"'), 'node --test "case | tail.cjs"');
-  assert.equal(coversCheck('node --test "case spacing.cjs"', 'node --test "case  spacing.cjs"'), false);
-  assert.equal(coversCheck('pytest "case first.py"', 'pytest "case second.py"'), false);
-  assert.equal(coversCheck('pytest', 'pytest "case second.py"'), true);
-  assert.equal(coversCheck('python -m pytest "tests/case spacing.py" -q', 'python -m pytest "tests/case spacing.py::test_one"'), true);
-  assert.equal(coversCheck('pytest "tests/case spacing.py" -k "works once"', 'pytest "tests/case spacing.py"'), false);
-});
-
-test('a broader check covers a narrower check after the same successful command chain', () => {
-  const narrower = 'cd "/proj x" && python -m pytest "tests/case spacing.py::test_one"';
-  const broader = 'cd "/proj x"&&python -m pytest "tests/case spacing.py" -q 2>&1 | tail -3';
-  assert.equal(coversCheck(broader, narrower), true);
-  assert.equal(coversCheck(broader.replace('/proj x', '/other'), narrower), false);
-  assert.equal(coversCheck(broader.replace('case spacing.py', 'case  spacing.py'), narrower), false);
-  assert.equal(coversCheck(broader.replace('&&', ' || '), narrower.replace('&&', '||')), false);
-  assert.equal(checkIdentityOf('cd "/proj x"&&pytest "test&&name.py"'), 'cd "/proj x" && pytest "test&&name.py"');
-  assert.equal(coversCheck('npm run build && npm test', 'npm run build && npm test "tests/case spacing.js"'), true);
-});
-
-test('identical literal Windows directories allow a broader check in the same chain', () => {
-  for (const prefix of ['cd /d C:\\repo', 'cd "C:\\repo wt"', "cd 'C:\\repo wt'"]) {
-    const broader = prefix + ' && pytest tests/a.py';
-    assert.equal(coversCheck(broader, prefix + ' && pytest tests/a.py::test_b'), true, prefix);
-    assert.equal(coversCheck(broader, prefix.replace('repo', 'other') + ' && pytest tests/a.py::test_b'), false, prefix);
+  assert.equal(checkIdentityOf('pytest "case | tail.py" > "test log.txt"'), 'pytest "case | tail.py"');
+  for (const runner of ['node --test', 'pytest']) {
+    const checks = [
+      { command: runner + ' "case  spacing.js"', failed: true },
+      { command: runner + ' "case spacing.js"', failed: false },
+    ];
+    assert.equal(checkEvidenceOf(checks).fail_then_pass, false);
   }
-  assert.equal(coversCheck('cd "C:\\%repo%" && pytest tests/a.py', 'cd "C:\\%repo%" && pytest tests/a.py::test_b'), false);
-});
-
-test('Node test runner mode covers a file while runtime-specific selectors stay narrow', () => {
-  const whole = 'npm run build && node --test';
-  const file = whole + ' tests/a.cjs';
-  assert.equal(coversCheck(whole, file), true);
-  assert.equal(coversCheck(whole, 'npm run build && node tests/a.cjs'), false);
-  for (const selector of ['--test-name-pattern=one', '--test-skip-pattern=one', '--test-only']) {
-    assert.equal(coversCheck(whole + ' ' + selector, file), false, selector);
-  }
-  assert.equal(coversCheck('cargo test --test=alpha', 'cargo test'), false);
+  assert.equal(checkEvidenceOf([
+    { command: 'pytest "tests/case spacing.py::test_one"', failed: true },
+    { command: 'pytest "tests/case spacing.py"', failed: false },
+  ]).fail_then_pass, true);
 });
 
 test('a failed check whose output names a deprecated endpoint, unknown flag, missing export or missing path yields a sanitized stale signal', () => {
@@ -109,4 +84,24 @@ test('stale HTTP signals use the actual status of a failed HTTP assertion', () =
   assert.equal(signal('HTTP/1.1 410 Gone'), 'http_404_410');
   assert.equal(signal('expected status code 404 but received 500\nHTTP/1.1 410 Gone'), 'http_404_410');
   assert.equal(signal('expected status code 404 but received 500\nerror: unknown option --legacy'), 'unknown_flag');
+});
+
+test('a shell line reduces to the last check it ran, in the directory it last changed to, without output shaping', () => {
+  const rows = [
+    ['cd /a/b; npx vitest run x | tail -20', 'cd /a/b && npx vitest run x'],
+    ['git status && npm test -- --run && echo ok', 'npm test -- --run'],
+    ['cd app && npm i && npx vitest run 2>&1 | grep -E "FAIL"', 'cd app && npx vitest run'],
+    ['cd a; cd b\nnpm test', 'cd b && npm test'],
+    ['python3 - <<EOF\nprint("npm test")\nEOF\nnpm run lint', 'npm run lint'],
+    ['echo hi', 'echo hi'],
+    ['node --test test/redact.test.js 2>&1 | grep -E "^(ok|not ok);|fail)" ; echo done', 'node --test test/redact.test.js'],
+    ['npm test || echo "failed; see log"', 'npm test'],
+    ['cd web && ./node_modules/.bin/vitest run src/a.test.ts 2>&1 | tail -30', 'cd web && npx vitest run src/a.test.ts'],
+    ['/Users/me/app/.venv/bin/python -m pytest tests/test_api.py -q', 'python -m pytest tests/test_api.py -q'],
+    ['.venv/bin/python3 -m pytest -x', 'python -m pytest -x'],
+    ['(cd deploy/api && .venv/bin/python -m pytest tests -q 2>&1 | tail -1) && git push -q', 'cd deploy/api && python -m pytest tests -q'],
+    ['npm run -s lint | tail -4; (npm test > /tmp/test.log 2>&1; echo "exit $?" >> /tmp/test.log)', 'npm test'],
+    ['npm test -- $(git diff --name-only)', 'npm test -- $(git diff --name-only)'],
+  ];
+  for (const [command, check] of rows) assert.equal(checkCommandOf(command), check, command);
 });
