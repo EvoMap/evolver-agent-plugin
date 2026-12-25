@@ -80,6 +80,44 @@ test('a delayed tool result schedules only the generation that recorded its note
   assert.deepEqual(made.scheduled.filter(task => task.startsWith('turn:')), tasks);
 });
 
+test('a delayed failed tool result cannot touch recall in a replacement session with the same turn id', async () => {
+  const made = memoryPorts();
+  const { ports, requests } = made;
+  const { driver } = driverOf(hookProfile({
+    reply: { strategyAt: 'tool-result' },
+    payload: { turnId: (payload) => payload.turn },
+    evidence: { ...evidence, toolNote: (payload) => ({ ...evidence.toolNote(payload), output: 'AssertionError: redis retries exhausted' }) },
+  }), made);
+  const payload = { ...base, turn: 'same-turn', prompt: PROMPT };
+  await driver.handle('UserPromptSubmit', payload);
+  const old = await ports.sessions.read('s1');
+  const held = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const append = ports.notes.append;
+  ports.notes.append = async (...args) => {
+    await append(...args);
+    held.resolve();
+    await resume.promise;
+  };
+  const result = driver.handle('PostToolUse', { ...payload, tool_name: 'Bash', tool_input: { command: 'npm test' }, tool_response: { exit_code: 1 } });
+  let replacement;
+  try {
+    await held.promise;
+    made.advance(10_000);
+    await ports.sessions.update('s1', () => ({}));
+    await driver.handle('UserPromptSubmit', payload);
+    replacement = await ports.sessions.read('s1');
+    assert.equal(replacement.turnId, old.turnId);
+    assert.notEqual(replacement.sessionEpoch, old.sessionEpoch);
+    assert.ok(replacement.waiting);
+  } finally {
+    resume.resolve();
+  }
+  assert.deepEqual(await result, {});
+  assert.deepEqual(await ports.sessions.read('s1'), replacement);
+  assert.equal(requests.filter(({ body }) => body.context?.trigger === 'check_failed').length, 0);
+});
+
 test('a whole turn through the driver reports its injection with the check the tool hook saw', async () => {
   const { driver, queued } = driverOf(hookProfile());
   await driver.handle('UserPromptSubmit', { ...base, prompt: PROMPT });
