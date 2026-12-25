@@ -220,6 +220,75 @@ test('the best-scoring asset wins, whatever order the Hub listed them in', async
   assert.match(text, /^1\. Take the closest match\.$/m);
 });
 
+test('recall skips a remote strategy only for a whole-request exclusion', async () => {
+  const request = 'Run ls -A on the café cache';
+  const negative = `1. Do not use when： ${request.normalize('NFD')}`;
+  const turn = { trigger: 'turn_start' };
+  const matches = async (text, context, asset = {}) => {
+    const { proxyFetch, calls } = stubProxy({ assets: [
+      { ...ASSET, preconditions: [negative], similarity: 0.9, ...asset },
+      { ...ASSET, asset_id: 'sha256:fallback', similarity: 0.7 },
+    ] });
+    const result = await recallStrategy(proxyFetch, text, { context });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].body.text, text);
+    return result.ids;
+  };
+
+  assert.deepEqual(await matches(request, turn), ['sha256:fallback']);
+  for (const [name, text, context, asset] of [
+    ['partial request', `${request}, then check the logs`, turn],
+    ['case-sensitive flags', request.replace('-A', '-a'), turn],
+    ['same request in discussion', `Explain the command: ${request}`, turn],
+    ['contradictory declarations', request, turn, { preconditions: [negative, `Use when: ${request}`] }],
+    ['invalid preconditions', request, turn, { preconditions: negative }],
+    ['manual search', request, { trigger: 'search' }],
+    ['failed-check recall', request, { trigger: 'check_failed' }],
+    ['local strategy', request, turn, { recall: { source: 'local' } }],
+    ['trial strategy', request, turn, { recall: { trial: true } }],
+  ]) {
+    assert.deepEqual(await matches(text, context, asset), [ASSET.asset_id], name);
+  }
+
+  const prefix = 'a'.repeat(2000);
+  assert.deepEqual(await matches(prefix, turn, { preconditions: [`Do not use when: ${prefix}`] }), [ASSET.asset_id]);
+});
+
+test('recall prefers an explicit same-title fit supported by a complete trigger', async () => {
+  const request = 'Audit database access for support accounts';
+  const first = { ...ASSET, short_title: 'Audit database access', similarity: 0.9 };
+  const specific = {
+    ...first,
+    asset_id: 'sha256:specific',
+    similarity: 0.7,
+    signals_match: ['database access'],
+    preconditions: [`Use when: ${request}`],
+  };
+  const turn = { trigger: 'turn_start' };
+  const matches = async (patch = {}, opts = {}, defaultPatch = {}) => {
+    const { proxyFetch } = stubProxy({ assets: [{ ...first, ...defaultPatch }, { ...specific, ...patch }] });
+    return (await recallStrategy(proxyFetch, request, { context: turn, ...opts })).ids;
+  };
+
+  assert.deepEqual(await matches(), [specific.asset_id]);
+  for (const [name, patch, opts, defaultPatch] of [
+    ['different title', { short_title: 'Restrict database access' }],
+    ['partial trigger token', { signals_match: ['database acces'] }],
+    ['no trigger', { signals_match: [] }],
+    ['different condition', { preconditions: ['Use when: Audit database access'] }],
+    ['opposing condition', { preconditions: [...specific.preconditions, `Do not use when: ${request}`] }],
+    ['low score', { similarity: 0.22 }],
+    ['no followable strategy', { strategy: ['Only one step.'] }],
+    ['already listed', {}, { listedIds: new Set([specific.asset_id]) }],
+    ['trial', { recall: { trial: true } }],
+    ['local', {}, {}, { recall: { source: 'local' } }],
+    ['follow-up', {}, { context: { ...turn, recent_turns: [{ role: 'user', text: 'Pick the original method.' }] } }],
+    ['manual search', {}, { context: { trigger: 'search' } }],
+  ]) {
+    assert.deepEqual(await matches(patch, opts, defaultPatch), [first.asset_id], name);
+  }
+});
+
 test('an unscored asset is still usable, but never outranks a scored one', async () => {
   const { proxyFetch } = stubProxy({
     assets: [
