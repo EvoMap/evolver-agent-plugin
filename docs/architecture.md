@@ -334,9 +334,11 @@ scripts/               pack.mjs, publish-tag.sh
   then fetched by id through `/asset/fetch`, billed per asset as any fetch is, and shown in
   order under one heading each, within 2000 tokens: a step that needs less than an even share keeps all its lines,
   and a longer one is shortened as a single strategy is. Gene steps require a readable strategy from this fetch.
-  Only Capsule steps may fall back to Recipe parameters. Missing optional steps are omitted. A Recipe missing a
-  required step, left with fewer than two, or with a step whose first line does not fit its share gives way to
-  a single strategy. The recall's trace says which (`passed_over`) and how many steps were
+  Only Capsule steps may fall back to Recipe parameters. Missing optional steps are omitted. When the best Recipe
+  lacks a required step or has fewer than two readable steps, recall can try the next ranked Recipe before the Recipe
+  cutoff. It fetches only step IDs it did not already request and skips this extra lookup if the first request failed.
+  When no Recipe is ready or the best Recipe's first lines do not fit their shares, recall can use a single strategy.
+  The recall's trace says why a Recipe was passed over (`passed_over`) and how many steps were
   shortened (`shortened`). Each step is booked in the injection
   ledger under its own asset id and its own text, read as a single strategy of the step's name, so every report
   (turn end, correction, retention) and the turn summary go step by step; the Recipe's id is never reported. A
