@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import profile from '../../../hosts/copilot/profile.js';
 import { runCommandScript } from '../../../lib/channels/script/runner.js';
 import { fileStoresOf } from '../../../lib/runtime/store/file-stores.js';
-import { DRAFTED, IR } from '../../app/work-turns.js';
+import { DRAFTED, METHOD } from '../../app/work-turns.js';
 import { closeProxyWhenSettled, fakeProxy } from '../../helpers/fake-proxy.js';
 
 async function terminal(env, name, { argv = [], input = '' } = {}) {
@@ -49,10 +49,10 @@ test('Copilot submits the exact writtenFor range privately, lists a draft only w
     const writtenFor = /^v2-[A-Za-z0-9_-]{43}$/m.exec(prompt)?.[0];
     assert.ok(writtenFor, 'the terminal gives the exact reference to the model prompt');
 
-    // A newer session must never take over the IR that Copilot wrote for this one.
+    // A newer session must never take over the points that Copilot wrote for this one.
     const newer = candidate(start + 1);
     await stores.candidates.update((ranges) => ({ ...ranges, 'another-session': newer }));
-    const result = await terminal(env, 'evolver-distill', { argv: ['--post', writtenFor], input: JSON.stringify(IR) });
+    const result = await terminal(env, 'evolver-distill', { argv: ['--post', writtenFor], input: JSON.stringify({ methods: [METHOD] }) });
     const posted = proxy.requests.filter(({ path }) => path === '/conversation/distill');
     assert.deepEqual(posted.map(({ method, body }) => [method, body.session_id, body.persist, body.publish]), [
       ['POST', 'copilot:copilot-original-session', false, false],
@@ -63,8 +63,8 @@ test('Copilot submits the exact writtenFor range privately, lists a draft only w
     const drafts = await terminal(env, 'evolver-drafts');
     if (status === 'draft') {
       assert.deepEqual(ranges, { 'another-session': newer });
-      assert.match(result, /Distilled "Stabilise Redis retries" into a draft/);
-      assert.match(drafts, /Stabilise Redis retries/);
+      assert.match(result, /Distilled "Stop a Redis client from failing tests when its connection drops" into a draft/);
+      assert.match(drafts, /Stop a Redis client from failing tests when its connection drops/);
     } else {
       assert.deepEqual(Object.keys(ranges).sort(), ['another-session', sessionId]);
       assert.deepEqual(ranges['another-session'], newer);

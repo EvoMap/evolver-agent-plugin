@@ -5,8 +5,9 @@ import { randomUUID } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 
 import { createPluginChannel } from '../../../lib/channels/plugin/adapter.js';
-import { isIrPrompt } from '../../../lib/distill/ir-prompt.js';
+import { isDistillPrompt } from '../../../lib/distill/method-prompt.js';
 import { withoutSecrets } from '../../../lib/redact.js';
+import { boundedAnswerOf } from '../../../lib/self-assessment.js';
 import { isVerificationCommand } from '../../../lib/verification.js';
 import profile from '../profile.js';
 
@@ -112,7 +113,7 @@ function noteEvent(turn, event) {
         || !turn.messageId || data.originatingMessageId !== turn.messageId) return;
       turn.step.messageEventId = event.id;
       recordRequests(turn, Array.isArray(data.toolRequests) ? data.toolRequests : []);
-      turn.step.answer = !data.toolRequests?.length ? withoutSecrets(data.content).trim().slice(0, 10_000) : '';
+      turn.step.answer = !data.toolRequests?.length ? boundedAnswerOf(withoutSecrets(data.content).trim(), 10_000) : '';
       break;
     case 'assistant.turn_end':
       if (turn.step?.id === data.turnId) turn.step.ended = true;
@@ -197,7 +198,7 @@ export async function connectCopilot(joinSession, { env = process.env, overrides
     const occurredAt = timestamp instanceof Date ? timestamp.getTime() : timestamp;
     if (closed || ending || current || !id(sessionId) || (native?.sessionId && native.sessionId !== sessionId)
       || (session && session.sessionId !== sessionId) || typeof workingDirectory !== 'string' || !isAbsolute(workingDirectory)
-      || typeof prompt !== 'string' || typeof transformedPrompt !== 'string' || !Number.isFinite(occurredAt) || isIrPrompt(prompt)
+      || typeof prompt !== 'string' || typeof transformedPrompt !== 'string' || !Number.isFinite(occurredAt) || isDistillPrompt(prompt)
       || !(await flushTerminal())) return {};
     const at = { sessionId, cwd: workingDirectory, turnId: randomUUID() };
     if (!session) {

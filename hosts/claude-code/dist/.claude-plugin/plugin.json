@@ -36,6 +36,12 @@
       "description": "Distill the session's verified work into drafts once it holds three work turns or a fixed error, 10 minutes after the fix, 30 minutes after the session went quiet or when it ends, with one completion on your plan. /evolver-distill works either way.",
       "default": true
     },
+    "distill_fallback_models": {
+      "type": "string",
+      "title": "Distillation fallback models",
+      "description": "Comma-separated model ids to try, in order, when the session's own model is refused by the gateway (not in the organization's allowlist, or its credential is rejected). Blank asks only the session's model; the work then waits until a model is allowed.",
+      "default": ""
+    },
     "node_path": {
       "type": "string",
       "title": "Node executable",

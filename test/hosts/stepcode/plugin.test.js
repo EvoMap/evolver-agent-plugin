@@ -100,7 +100,7 @@ test('a native passing check reports its Recipe and keeps a candidate only after
   ]);
   const range = (await host.stores.candidates.read())['native-step-session'];
   assert.equal(range.turns.length, 1);
-  assert.deepEqual(range.turns[0].steps, [{ kind: 'check', command: 'node --test', exit: 0, failed: false }]);
+  assert.deepEqual(range.turns[0].steps, [{ kind: 'check', command: 'node --test', exit: 0, failed: false, output: '# pass 1\n# fail 0' }]);
   assert.deepEqual(range.model.selection, { providerId: 'fixture', modelId: 'fixture-model', variant: 'off' });
   assert.equal((await host.stores.sessions.read('native-step-session')).turnId, opened.turnId);
 });

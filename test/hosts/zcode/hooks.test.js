@@ -13,7 +13,7 @@ import { promptSubmitted } from '../../../lib/app/prompt.js';
 import { turnEnded } from '../../../lib/app/turn-end.js';
 import { modelRunnerOf } from '../../../lib/runtime/model-executor.js';
 import { PROMPT, RECIPE, RECIPE_STEPS, memoryPorts } from '../../app/memory-ports.js';
-import { IR } from '../../app/work-turns.js';
+import { METHOD_ANSWER } from '../../app/work-turns.js';
 import { closeProxyWhenSettled, fakeProxy } from '../../helpers/fake-proxy.js';
 
 async function fixture(t) {
@@ -126,7 +126,7 @@ function appServer(f, file = f.env.ZCODE_CLI_PATH) {
       const child = params.prompt === 'cancel' ? spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)']) : null;
       fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify({ cwd, pid: process.pid, child: child?.pid, selection: params.selection }));
       if (child) return;
-      const text = ${JSON.stringify(JSON.stringify(IR))};
+      const text = ${JSON.stringify(METHOD_ANSWER)};
       const reply = JSON.stringify({ id, result: { selection: params.selection, finishReason: 'stop', text } });
       process.stdout.write(reply.slice(0, 12));
       setImmediate(() => process.stdout.write(reply.slice(12) + '\\n'));
@@ -166,6 +166,21 @@ test('packed ZCode prompt hook injects a Recipe in step order and skips duplicat
   assert.ok(Number.isInteger(budget) && budget >= 500 && budget <= 11_000);
   assert.ok(recall.every(({ body }) => body.timeout_ms === budget));
   f.status('t1', 'cancelled');
+  await until(() => f.session().open === false && !f.session().settling);
+});
+
+test('a hook names the ZCode version Desktop handed down, and a standalone CLI none', async t => {
+  const f = await fixture(t);
+  f.status('t1', 'running');
+  await f.hook('SessionStart', { turnId: undefined, source: 'startup' });
+  await f.hook('UserPromptSubmit', { prompt: PROMPT });
+  assert.ok(f.proxy.requests.length > 0);
+  assert.ok(f.proxy.requests.every(({ client }) => client['x-evomap-client-agent'] === 'zcode' && !client['x-evomap-client-agent-version']));
+  f.env.ZCODE_APP_VERSION = '4.0.0';
+  await f.hook('UserPromptSubmit', { prompt: PROMPT, turnId: 't2' });
+  assert.equal(f.proxy.requests.at(-1).client['x-evomap-client-agent-version'], '4.0.0');
+  f.status('t1', 'cancelled');
+  f.status('t2', 'cancelled');
   await until(() => f.session().open === false && !f.session().settling);
 });
 
@@ -215,8 +230,8 @@ test('only matching native turn and tool IDs count towards a verified turn', asy
   assert.equal(existsSync(request.cwd), false);
   assert.equal(f.read('zcode-distill-drafts.json', [])[0]?.publishable, false);
   assert.equal(f.proxy.requests.filter(({ path }) => path === '/conversation/distill').length, 1);
-  const { ir_version, ir, publish } = f.proxy.requests.find(({ path }) => path === '/conversation/distill').body;
-  assert.deepEqual([ir_version, ir, publish], ['session-gene-ir-v1', IR, false]);
+  const { ir_version, method, publish } = f.proxy.requests.find(({ path }) => path === '/conversation/distill').body;
+  assert.deepEqual([ir_version, method, publish], ['key-method-v1', JSON.parse(METHOD_ANSWER).methods[0], false]);
   assert.equal(f.proxy.requests.some(({ path }) => path === '/asset/submit'), false);
 });
 
@@ -256,7 +271,7 @@ test('Desktop runs its bundled CLI when no explicit CLI path is configured', asy
   await delay(2_000);
   model.configDigest = desktop.configStamp().split(':').at(-1);
   const { answer } = await desktop.complete(model, 'verify fixture');
-  assert.deepEqual(JSON.parse(answer), IR);
+  assert.equal(answer, METHOD_ANSWER);
   const request = JSON.parse(readFileSync(marker, 'utf8'));
   assert.deepEqual(request.selection, f.selection);
   assert.equal(existsSync(request.cwd), false);
@@ -301,6 +316,29 @@ test('a later unfinished check cannot promote an earlier pass on a completed tur
   await until(() => !f.session().open && !f.session().settling);
   assert.deepEqual(ranges(f), {});
   assert.deepEqual(reports(f), []);
+});
+
+test('ZCode bounds its Stop note without losing the closing verdict or promoting an example', async () => {
+  const marker = 'Evolver reuse: unused | path: same | tokens: cost | quality: same';
+  for (const [responseText, applied] of [
+    ['a'.repeat(3_001) + '\n' + marker + ' — private explanation', 'unused'],
+    ['a'.repeat(2_999 - marker.length) + '\n' + marker + '\nThat was an example.', 'used'],
+  ]) {
+    const { ports, queued } = memoryPorts();
+    ports.confirmTurnCompletion = true;
+    ports.turnStatus = () => null;
+    const driver = createDriver({ profile, ports, lifetime: 'ephemeral' });
+    const base = { sessionId: 's1', turnId: 't1', cwd: process.cwd() };
+    await driver.handle('UserPromptSubmit', { ...base, prompt: PROMPT });
+    for (const event of ['PreToolUse', 'PostToolUse']) await driver.handle(event, { ...base, ...shell('t1', 'check', 0) });
+    await driver.handle('Stop', { ...base, responseText });
+    const ended = await turnEnded(ports, { ...base, reason: 'answer' });
+    assert.ok(ended.record.answer.length <= 3_000);
+    assert.doesNotMatch(ended.record.answer, /private explanation/);
+    const { evidence } = queued[0].report;
+    assert.equal(evidence.applied, applied);
+    assert.equal(evidence.self_assessment?.tokens, applied === 'unused' ? 'cost' : undefined);
+  }
 });
 
 test('a check result and Stop re-arm native status observation for a long turn', async () => {

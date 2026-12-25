@@ -158,6 +158,7 @@ test('a whole turn through the packed hooks: the strategy reaches the first tool
     task_id: 'grok:s-turn:1',
     reason: 'Injected by Evolver into turn 1; applied: used; last test passed after failing earlier.',
     evidence: { tier: 'L1', applied: 'used', check: { kind: 'test', passed: true, fail_then_pass: true }, source: 'observed', aborted: false, stage: 'immediate' },
+    platform: 'grok',
   });
   const [turn] = pending()['s-turn'].turns;
   assert.deepEqual(turn.steps.map(({ kind, path, failed }) => (kind === 'edit' ? path : failed)), [true, join(project, 'lib', 'redis.js'), false]);

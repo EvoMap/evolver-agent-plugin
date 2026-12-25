@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { EDIT_TOOLS } from '../../../hosts/antigravity/evidence.js';
 import profile from '../../../hosts/antigravity/profile.js';
+import { gateOf, isEpisodeReady } from '../../../lib/distill/gate.js';
 import { pack } from '../../../scripts/pack.mjs';
 import { ASSET, PROMPT } from '../../app/memory-ports.js';
 import { closeProxyWhenSettled, fakeProxy } from '../../helpers/fake-proxy.js';
@@ -129,6 +130,7 @@ test('the registration names documented events the profile maps, edit tools only
   }
   const matcher = new RegExp(hooks.PreToolUse[0].matcher);
   assert.ok(EDIT_TOOLS.every((tool) => matcher.test(tool)));
+  for (const tool of ['write_file', 'edit_file']) assert.ok(matcher.test(tool), tool);
   assert.equal(matcher.test('run_command'), false);
   assert.equal(handlerOf('PreInvocation').timeout * 1000, profile.budgets.prompt);
 });
@@ -174,6 +176,7 @@ test('a whole turn through the installed hooks: the strategy before each call, a
     task_id: 'antigravity:s-e2e:1',
     reason: 'Injected by Evolver into turn 1; applied: used; last test passed.',
     evidence: { tier: 'L1', applied: 'used', check: { kind: 'test', passed: true, fail_then_pass: false }, source: 'observed', aborted: false, stage: 'immediate' },
+    platform: 'antigravity',
   });
   assert.equal(proxy.requests.filter((request) => request.path === '/asset/fetch').length, 1);
   const range = JSON.parse(readFileSync(stateFile(proxy.env.HOME, 'antigravity-distill-ranges.json'), 'utf8'))['s-e2e'];
@@ -212,7 +215,7 @@ test('the work of a session whose Antigravity process is gone is distilled by ag
   install(home, '.gemini/config/plugins');
   mkdirSync(join(home, 'bin'), { recursive: true });
   copyFileSync(FAKE_AGY, join(home, 'bin', 'agy'));
-  copyFileSync(new URL('../../fixtures/session-ir.json', import.meta.url), join(home, 'session-ir.json'));
+  copyFileSync(new URL('../../fixtures/method-answer.mjs', import.meta.url), join(home, 'method-answer.mjs'));
   chmodSync(join(home, 'bin', 'agy'), 0o755);
   const dead = spawnSync(process.execPath, ['-e', '']).pid;
   mkdirSync(stateFile(home, ''), { recursive: true });
@@ -226,7 +229,7 @@ test('the work of a session whose Antigravity process is gone is distilled by ag
 
   const [body] = await waitFor(() => proxy.requests.filter((request) => request.path === '/conversation/distill').map((request) => request.body), 5_000);
   assert.deepEqual([body.platform, body.trigger, body.user_prompt, body.persist, body.publish], ['antigravity', 'session_end', 'add a retry to the uploader', true, false]);
-  assert.equal(body.ir.title, 'Stabilise Redis retries');
+  assert.deepEqual([body.ir_version, body.method.gene.title, body.method.capsule.check?.cmd, 'validation' in body], ['key-method-v1', 'Stop a Redis client from failing tests when its connection drops', 'npm test', false]);
   assert.equal(body.distill_usage.inputTokens, 900);
   const [call] = readFileSync(join(home, 'fake-agy.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   assert.deepEqual(call.args, ['--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands', '--model', 'gemini-test']);
@@ -234,4 +237,42 @@ test('the work of a session whose Antigravity process is gone is distilled by ag
   assert.match(call.prompt, /\nR2 prompt: add a retry to the uploader\n/);
   assert.notEqual(call.cwd, realpathSync(home));
   assert.equal(existsSync(call.cwd), false, 'the empty workspace is removed after the run');
+});
+
+test('an analysis session through the installed hooks: MCP work, a correction, the redo accepted, and the reuse self-assessed', async (t) => {
+  const proxy = await fakeProxy();
+  t.after(() => closeProxyWhenSettled(proxy));
+  install(proxy.env.HOME, '.gemini/config/plugins');
+  const s = conversation(antigravity(t, proxy.env), proxy.env.HOME, 's-analysis');
+  const mcp = (tool) => ({ name: 'call_mcp_tool', args: { ServerName: JSON.stringify('chrome-devtools'), ToolName: JSON.stringify(tool), Arguments: JSON.stringify({ function: 'secret query' }), Path: JSON.stringify('/home/secret/path') } });
+  const analysisTurn = async (prompt, answer) => {
+    s.prompt(prompt);
+    const injected = await s.invoke();
+    for (const tool of ['navigate_page', 'evaluate_script', 'evaluate_script']) {
+      s.step({ source: 'MODEL', type: 'PLANNER_RESPONSE', tool_calls: [mcp(tool)] });
+      s.step({ source: 'MODEL', type: 'MCP_TOOL', content: 'ok' });
+    }
+    s.step({ source: 'MODEL', type: 'PLANNER_RESPONSE', content: answer });
+    assert.deepEqual(await s.stop(), { decision: 'stop' });
+    return injected;
+  };
+
+  const first = await analysisTurn(PROMPT, 'API call volume is in the report.\nEvolver reuse: negative | path: longer | tokens: cost | quality: same — the strategy was about Redis, not dashboards');
+  assert.match(first.injectSteps[0].ephemeralMessage, /Evolver reuse: <positive\|neutral\|negative\|unused>[\s\S]*Apply them where they fit\.$/);
+  const [report] = await waitFor(() => reuseReports(proxy));
+  assert.deepEqual(report.evidence.self_assessment, { verdict: 'negative', path: 'longer', tokens: 'cost', quality: 'same', reported_by: 'agent' });
+  assert.equal(JSON.stringify(report).includes('dashboards'), false, 'the reason stays with the person');
+  assert.equal(report.evidence.tier, 'none');
+
+  await analysisTurn('我要看的是tokenhub的调用情况', 'TokenHub call volume is in the report.');
+  s.prompt('可以了，谢谢');
+  await s.invoke();
+
+  const range = JSON.parse(readFileSync(stateFile(proxy.env.HOME, 'antigravity-distill-ranges.json'), 'utf8'))['s-analysis'];
+  assert.deepEqual(range.turns.map(({ turn, correction, accepted }) => [turn, Boolean(correction), Boolean(accepted)]), [[1, true, false], [2, false, true]]);
+  assert.deepEqual(range.turns[0].steps.map(({ kind, command }) => [kind, command]), [['command', 'mcp:chrome-devtools/navigate_page'], ['command', 'mcp:chrome-devtools/evaluate_script'], ['command', 'mcp:chrome-devtools/evaluate_script']]);
+  assert.equal(JSON.stringify(range).includes('secret query'), false, 'an MCP call keeps no arguments');
+  assert.equal(JSON.stringify(range).includes('/home/secret/path'), false, 'nor a path among them');
+  assert.deepEqual(gateOf(range.turns), { workTurns: 2, episodes: 0, corrections: 1, passed: true, tier: 'experiential', reason: null });
+  assert.equal(isEpisodeReady(range.turns), true, 'due ten minutes after the accepted fix, with no command');
 });

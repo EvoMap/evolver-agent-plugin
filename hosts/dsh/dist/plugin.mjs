@@ -9,6 +9,7 @@ import { registerCommands } from './commands.js';
 import { dshModel } from './model.js';
 import { Config, pluginEnv } from './options.js';
 import { noticeMessage, strategyMessage } from './plugin-messages.js';
+import { dshRuntimeVersion } from './runtime-version.js';
 import { createTurnTracker } from './turns.js';
 
 export const name = 'evolver-plugin';
@@ -49,10 +50,11 @@ export function apply(ctx, config) {
   const dirs = new Map();
   const started = new Map();
   const commandPrompts = new Map();
+  const dshVersion = dshRuntimeVersion();
 
   const fieldsOf = (session) => {
     if (!dirs.has(session.id)) dirs.set(session.id, realDir(session.header?.cwd));
-    return { sessionId: session.id, cwd: dirs.get(session.id), origin: session.header?.origin ?? null };
+    return { sessionId: session.id, cwd: dirs.get(session.id), origin: session.header?.origin ?? null, dshVersion };
   };
   const raise = (hostEvent, session, fields = {}) => {
     const payload = { ...fieldsOf(session), ...fields };

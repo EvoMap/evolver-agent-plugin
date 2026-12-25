@@ -197,6 +197,16 @@ test('a tree is snapshotted within a project only when it is a worktree of the s
   assert.deepEqual(await snapshots.snapshot(future, { within: dir }), { diff_omitted: 'unavailable' }, 'git failing for another reason is no answer');
 });
 
+test('a session folder outside git claims no tree: a check that changed into a repository snapshots that repository', async (t) => {
+  const dir = repo(t);
+  writeFileSync(join(dir, 'a.js'), 'export const a = 3;\n');
+  const workspace = mkdtempSync(join(tmpdir(), 'evolver-workspace-'));
+  t.after(() => rmSync(workspace, { recursive: true, force: true }));
+  const snapshot = await projectSnapshotOf().snapshot(dir, { within: workspace });
+  assert.match(snapshot.diff, /export const a = 3/);
+  assert.equal(snapshot.root, git(dir, 'rev-parse', '--show-toplevel').trim());
+});
+
 test('a folder outside any git repository, or one before its first commit, has no snapshot', async (t) => {
   const plain = mkdtempSync(join(tmpdir(), 'evolver-plain-'));
   t.after(() => rmSync(plain, { recursive: true, force: true }));

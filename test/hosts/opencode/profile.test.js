@@ -25,6 +25,12 @@ test('only the person\'s own sessions count: a task tool\'s child and the distil
   assert.equal(profile.payload.isIgnored({ session: sessions.helper }), true);
 });
 
+test('the OpenCode version is the one its session info carries', () => {
+  assert.equal(profile.payload.agentVersion({ session: { ...sessions.person, version: '1.19.4' } }), '1.19.4');
+  assert.equal(profile.payload.agentVersion({ session: sessions.person }), null);
+  assert.equal(profile.payload.agentVersion({ session: null }), null);
+});
+
 test('a bash check passes or fails on its exit code, and on failure output a `| tail` hid from it', () => {
   assert.deepEqual(checksOf(bash.passed, bash.failed, bash.failedThroughTail).map((check) => check.failed), [false, true, true]);
   assert.deepEqual(checksOf({ title: 'npm test', output: 'done', metadata: {} }), [{ command: 'npm test', exit: null, failed: null }]);

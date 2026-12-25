@@ -187,7 +187,7 @@ test('the MCP profile turns tool calls into a turn whose report is agent-reporte
   assert.match(recalled.content[0].text, /Apply them where they fit\.\n\nturn_id: t1 /);
   const checks = [{ command: 'npm test', exit: 1 }, { command: 'npm test', exit: 0 }];
   const reported = await driver.handle('evolver_report', { session_id: 'm1', turn_id: 't1', outcome: 'success', summary: 'Fixed the retries.', checks, files: ['lib/redis.js'] });
-  assert.match(reported.content[0].text, /call evolver_distill with written_for "v2-[A-Za-z0-9_-]{43}"[\s\S]*prompt session-gene-ir-v1/);
+  assert.match(reported.content[0].text, /call evolver_distill with written_for "v2-[A-Za-z0-9_-]{43}"[\s\S]*\nWORK RECORD \(numbered lines\):\n/);
   assert.equal(queued[0].report.evidence.reported_by, 'agent');
   assert.equal(queued[0].report.evidence.tier, 'none');
   const status = await driver.handle('evolver_status', { session_id: 'm1' });

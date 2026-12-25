@@ -18,7 +18,7 @@ import { EPISODE_QUIET_MS } from '../../lib/distill/range.js';
 import { sessionOf as sessionOfStored } from '../../lib/session/state.js';
 import { contentHashOf, fileStoresOf } from '../../lib/runtime/store/file-stores.js';
 import { ASSET, PROMPT, memoryPorts } from './memory-ports.js';
-import { DRAFTED, IR, fixTurn, modelAnswering } from './work-turns.js';
+import { DRAFTED, fixTurn, modelAnswering } from './work-turns.js';
 
 const WAIT = { waitMs: 5_000 };
 const nativePassingCheck = JSON.parse(readFileSync(new URL('../fixtures/node-spec-passing-errors.json', import.meta.url), 'utf8'));
@@ -65,10 +65,11 @@ test('a recalled strategy ends with the spec line, and its turn end reports it w
   assert.equal(ended.reports.length, 1);
   assert.equal(ended.reports[0].task_id, 'testagent:s1:1');
   assert.equal(ended.reports[0].outcome, 'success');
+  assert.equal(ended.reports[0].platform, 'testagent', 'the receipt names the platform, as a trial report does');
   assert.deepEqual(ended.reports[0].evidence, { tier: 'L1', applied: 'used', check: { kind: 'test', passed: true, fail_then_pass: true }, source: 'observed', aborted: false, stage: 'immediate' });
   assert.deepEqual(ended.record.checks.at(-1), { command: nativePassingCheck.command, exit: 0, failed: false });
   const range = (await ports.candidates.read()).s1;
-  assert.deepEqual(range.turns[0].steps.at(-1), { kind: 'check', command: nativePassingCheck.command, exit: 0, failed: false });
+  assert.deepEqual(range.turns[0].steps.at(-1), { kind: 'check', command: nativePassingCheck.command, exit: 0, failed: false, output: nativePassingCheck.output.trimEnd() }, 'a passing check keeps its output too');
   assert.equal(ended.isDistillable, true, 'the observed failure, edit and pass leave no failed-check gate');
   assert.deepEqual(queued.map(({ report }) => report.task_id), ['testagent:s1:1']);
   assert.ok(scheduled.includes('drain'));
@@ -300,7 +301,7 @@ test('a range that comes due while another is distilled is woken for shortly aft
   assert.deepEqual(wakeUps.at(-1), { at: ports.clock.now() + MIN_WAKE_DELAY_MS, tasks: ['distill'] });
 });
 
-test('a trial Gene the Proxy withheld from a turn is reported as its control under the withholding\'s id, once the turn ran a check, even after its own end could not queue it', async () => {
+test('a trial Gene the Proxy withheld from a turn is reported as its control under the withholding\'s id, settled by its check when it ran one, even after its own end could not queue it', async () => {
   const later = [
     ['the next turn end', async (ports) => {
       await promptSubmitted(ports, { sessionId: 's1', prompt: 'and explain why the retries were flaky', ...WAIT });
@@ -322,10 +323,26 @@ test('a trial Gene the Proxy withheld from a turn is reported as its control und
     withheld = { asset_id: 'sha256:trial' };
     await verifiedTurn(ports, 's1');
     await end(ports, 's1');
-    assert.deepEqual(queued.filter(({ path }) => path), [
-      { report: { asset_id: 'sha256:trial', withheld_id: 'wh-1', task_id: 'testagent:s1:1', passed: true, platform: 'testagent' }, sessionId: 's1', path: '/asset/trial-control' },
+    const unchecked = name === 'the next turn end' ? [{ asset_id: 'sha256:trial', withheld_id: 'wh-1', task_id: 'testagent:s1:2', platform: 'testagent' }] : [];
+    assert.deepEqual(queued.filter(({ path }) => path).map(({ report }) => report), [
+      { asset_id: 'sha256:trial', withheld_id: 'wh-1', task_id: 'testagent:s1:1', passed: true, platform: 'testagent' }, ...unchecked,
     ], name);
   }
+});
+
+test('a withheld turn that ran no check is reported unsettled and settled by the next prompt\'s label under its withholding', async () => {
+  const { ports, queued } = memoryPorts({ assets: [] });
+  const answered = ports.proxy.request;
+  ports.proxy.request = async (method, path, body) => (path === '/asset/fetch' && !body?.asset_ids
+    ? { ok: true, data: { assets: [], trial_withheld: { asset_id: 'sha256:trial', withheld_id: 'wh-1' } } } : answered(method, path, body));
+  await promptSubmitted(ports, { sessionId: 's1', prompt: PROMPT, ...WAIT });
+  await toolFinished(ports, { sessionId: 's1', note: { kind: 'edit', paths: ['/proj/lib/redis.js'] } });
+  await end(ports, 's1');
+  await promptSubmitted(ports, { sessionId: 's1', prompt: 'perfect, thanks', ...WAIT });
+  assert.deepEqual(queued.filter(({ path }) => path).map(({ report }) => report), [
+    { asset_id: 'sha256:trial', withheld_id: 'wh-1', task_id: 'testagent:s1:1', platform: 'testagent' },
+    { asset_id: 'sha256:trial', withheld_id: 'wh-1', task_id: 'testagent:s1:1:correction', passed: true, platform: 'testagent' },
+  ]);
 });
 
 test('a turn end clears only the pending controls it queued, never one another end left meanwhile', async () => {
@@ -605,7 +622,7 @@ test('a session end closes its final range when the verified turn lands after an
 });
 
 test('a session end closes its late final turn after the range in its snapshot was distilled', async () => {
-  const { ports } = memoryPorts({ model: modelAnswering(IR), distillAnswer: { status: 'stored', gene: DRAFTED.gene } });
+  const { ports } = memoryPorts({ model: modelAnswering(), distillAnswer: { status: 'stored', gene: DRAFTED.gene } });
   await verifiedTurn(ports, 's1');
   await end(ports, 's1', { model: 'model-x' });
   await verifiedTurn(ports, 's1', { prompt: 'continue the Redis repair' });
@@ -725,7 +742,7 @@ test('a prompt waits until session and range cleanup finish before opening a new
 });
 
 test('late session cleanup cannot close a replacement range after a prompt bypasses the held lifecycle lock', async (t) => {
-  const { ports } = memoryPorts({ model: modelAnswering(IR), distillAnswer: { status: 'stored', gene: DRAFTED.gene } });
+  const { ports } = memoryPorts({ model: modelAnswering(), distillAnswer: { status: 'stored', gene: DRAFTED.gene } });
   const dir = mkdtempSync(join(tmpdir(), 'evolver-session-end-fallback-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const { sessions, candidates } = fileStoresOf({ dir, agent: 'testagent' });

@@ -112,8 +112,8 @@ node ~/.codex/plugins/cache/evomap/evolver-plugin/<version>/bin/command.mjs code
 Once the session's work holds three work turns or a fixed error, and its last check passed (10 minutes after the fix,
 30 minutes after the session went quiet, or when it ends), a detached process runs Codex itself headless on the session's model —
 `codex exec --ephemeral --json --sandbox read-only --disable hooks --disable plugins --disable shell_tool …`
-in an empty folder, with the prompt on stdin — to write up to two `session-gene-ir-v1` IRs from the numbered record
-of that work (prompts, commands, checks with a failed one's output, edits, answers, corrections and the diff; keys and
+in an empty folder, with the prompt on stdin — to write `key-method-v1` methods, one per solved problem, from the numbered record
+of that work (prompts, commands, checks with their output, edits, answers, corrections and the diff; keys and
 tokens stripped), and sends each to the Proxy's `POST /conversation/distill`. Unless the Proxy verifies it, the answer is a draft, kept until you publish or discard
 it with `evolver-drafts`.
 

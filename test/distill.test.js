@@ -80,12 +80,18 @@ test('a draft is named by its list number or a unique id prefix', () => {
   assert.equal(draftNamed(drafts, ''), null);
 });
 
-test('publishing submits the bundle under a stable request id', () => {
-  const request = submitRequestOf({ id: 'abc123', assets: [{ type: 'Gene' }, { type: 'Capsule' }] });
-  assert.deepEqual(request, {
-    method: 'POST', path: '/asset/submit', body: { assets: [{ type: 'Gene' }, { type: 'Capsule' }], request_id: 'evolver-agent-plugin.draft.abc123' },
+test('a draft goes to submit with its receipt, or as a candidate without one, under a stable request id', () => {
+  const assets = [{ type: 'Gene' }, { type: 'Capsule' }];
+  const receipt = { receiptId: 'r' };
+  assert.deepEqual(submitRequestOf({ id: 'abc123', assets, publishable: true, publish_receipt: receipt }), {
+    method: 'POST', path: '/asset/submit', body: { assets, publish_receipt: receipt, request_id: 'evolver-agent-plugin.draft.abc123' },
   });
-  assert.match(request.body.request_id, /^[A-Za-z0-9._:-]{1,128}$/);
+  for (const draft of [{ id: 'abc123', assets }, { id: 'abc123', assets, publishable: false, publish_receipt: receipt }]) {
+    assert.deepEqual(submitRequestOf(draft), {
+      method: 'POST', path: '/asset/submit-candidate', body: { assets, request_id: 'evolver-agent-plugin.draft.abc123' },
+    });
+  }
+  assert.match(submitRequestOf({ id: 'x'.repeat(200), assets }).body.request_id, /^[A-Za-z0-9._:-]{1,128}$/);
 });
 
 test('the list says how to publish or discard', () => {
@@ -148,4 +154,12 @@ test('a turn of another session epoch takes its diff from its own HEAD, not the 
   const workTurn = { turn: 1, head: { root: '/repo', head: 'new' } };
   assert.deepEqual(baseFor({ s: range }, 's', workTurn, { sessionEpoch: 20 }), workTurn.head);
   assert.deepEqual(baseFor({ s: range }, 's', workTurn, { sessionEpoch: 10 }), range.base);
+});
+
+test('a range keeps the lead its first work turn brought, not one a later turn brings', () => {
+  const turn = (number) => ({ turn: number, prompt: 'p', steps: [], answer: '', at: number });
+  const first = { task: 'Why is the page slow?', recent: [{ prompt: 'go on', answer: 'ok' }] };
+  const { s: started } = withWorkTurn({}, 's', turn(3), { now: 1, sessionEpoch: 1, lead: first });
+  const { s } = withWorkTurn({ s: started }, 's', turn(4), { now: 2, sessionEpoch: 1, lead: { task: 'later', recent: [] } });
+  assert.deepEqual([started.lead, s.lead, s.turns.map(({ turn: n }) => n)], [first, first, [3, 4]]);
 });

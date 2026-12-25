@@ -9,11 +9,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { ASSET, PROMPT, recalledFor } from '../../app/memory-ports.js';
-import { IR } from '../../app/work-turns.js';
+import { METHOD_ANSWER, methodAnswerTo } from '../../app/work-turns.js';
 
 export { ASSET, PROMPT };
 
-export const GENE = JSON.stringify(IR);
+export const GENE = METHOD_ANSWER;
 
 const DRAFTED = { ok: true, distill_id: 'distill_1', quality: { ok: true, score: 0.9 }, gene: { asset_id: 'sha256:gene' }, capsule: { asset_id: 'sha256:capsule', summary: 'Retry Redis deterministically.' } };
 
@@ -42,7 +42,7 @@ export async function startProxy(t, { assets = [ASSET], answer = defaultAnswer, 
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const home = mkdtempSync(join(tmpdir(), 'evolver-opencode-home-'));
   mkdirSync(join(home, '.evolver'));
-  writeFileSync(join(home, '.evolver', 'settings.json'), JSON.stringify({ proxy: { url: `http://127.0.0.1:${server.address().port}`, version: '2.0.50' } }));
+  writeFileSync(join(home, '.evolver', 'settings.json'), JSON.stringify({ proxy: { url: `http://127.0.0.1:${server.address().port}`, version: '2.0.62' } }));
   const previous = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
   Object.assign(process.env, { HOME: home, USERPROFILE: home });
   t.after(() => {
@@ -68,8 +68,11 @@ export const projectDirectory = () => realpathSync(mkdtempSync(join(tmpdir(), 'e
 
 export const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid;
 
-/** The v1 SDK client: `sessions` is what `session.get` knows, `answer` what the helper session's model writes. */
-export function fakeClient({ sessions = {}, answer = GENE } = {}) {
+/**
+ * The v1 SDK client: `sessions` is what `session.get` knows, `answer` what the helper session's model writes (a text, or
+ * one made from the prompt).
+ */
+export function fakeClient({ sessions = {}, answer = methodAnswerTo } = {}) {
   const calls = [];
   const record = (name) => async (options) => {
     calls.push({ name, options });
@@ -91,7 +94,7 @@ export function fakeClient({ sessions = {}, answer = GENE } = {}) {
       prompt: async (options) => {
         calls.push({ name: 'prompt', options });
         await client.hold;
-        return { data: { info: { role: 'assistant', tokens: { input: 900, output: 120 } }, parts: [{ type: 'text', text: client.answer }] } };
+        return { data: { info: { role: 'assistant', tokens: { input: 900, output: 120 } }, parts: [{ type: 'text', text: typeof client.answer === 'function' ? client.answer(options.body.parts[0].text) : client.answer }] } };
       },
     },
     tui: { showToast: async (options) => { calls.push({ name: 'toast', options }); return { data: true }; } },

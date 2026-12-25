@@ -13,13 +13,13 @@ them is in `hosts/README.md`):
 
 | Command | Purpose |
 |---|---|
-| `/evolver-status` | One JSON object: the plugin's, agent's, installed Evolver's and running Proxy's versions; Proxy state; engine setup, where a failure recorded before a new enough Proxy came up shows as `ready` with that failure as `previous`; Hub sign-in, the session's work turns waiting to be distilled, the last distillation's outcome (its status, the Proxy's reason and the terms it refused, how long ago) and waiting drafts; where the Proxy reports it, its background publishing: whether its verifier is available and why not, how many Genes await verification or were published, and the last attempt's result. |
+| `/evolver-status` | One JSON object: the plugin's, agent's, installed Evolver's and running Proxy's versions; Proxy state; engine setup, where a failure recorded before a new enough Proxy came up shows as `ready` with that failure as `previous`; Hub sign-in, the session's work turns waiting to be distilled, the last distillation's outcome (its status, the Proxy's reason and the terms it refused, how long ago) and waiting drafts; where the Proxy reports it, its background publishing: whether its verifier is available and why not, how many Genes await verification or were published, the last attempt's result, and why the last pass of the publish queue (`pass_error`) or the failed queue (`failed_queue_pass_error`) held its Genes or stopped short, until that queue's next pass finishes. |
 | `/evolver-login` | Sign in to the EvoMap Hub: set Evolver up when its Proxy does not answer, start `evolver login` in the background and answer its link and code; once approved, the node the Proxy registered. |
 | `/evolver-search <task or error text>` | Find the best matching strategy or Recipe. Where the host shows the answer to the model, it joins the injection ledger, so the turn's end reports its reuse. |
 | `/evolver-distill [focus]` | Distill the session's work since its last distillation into drafts now, optionally steered by the focus text. It waives the three-turn threshold, never the passing last check. |
 | `/evolver-drafts [publish\|discard <number>]` | List drafts; publish one to the Hub for review through `POST /asset/submit`, or drop it. |
 | `/evolver-evolve [focus]` | An evolution checkpoint the agent answers: recall, reflect, record the lesson. |
-| `/evolver-sync`, `/evolver-review`, `/evolver-run`, `/evolver-solidify` | Run the `evolver` CLI in the project (`npx -y @evomap/evolver@2.0.50` when it is not installed), ten minutes at most. |
+| `/evolver-sync`, `/evolver-review`, `/evolver-run`, `/evolver-solidify` | Run the `evolver` CLI in the project (`npx -y @evomap/evolver@2.0.62` when it is not installed), ten minutes at most. |
 
 ## Configuration
 
@@ -32,6 +32,21 @@ Evolver flags from hooks; its persistent preferences are described below.
 | `EVOMAP_PROXY_PORT` | `19820` | Fallback Proxy port when `~/.evolver/settings.json` names no URL. |
 | `EVOLVER_RECALL` | (on) | `off` turns recall off. |
 | `EVOLVER_AUTO_DISTILL` | (on) | `off` leaves distillation to an explicit command. |
+| `EVOLVER_AUTO_PUBLISH` | (off) | `on` sends each draft a background distillation confirms to the Hub for review on its own, as `/evolver-drafts publish` would (`/asset/submit` with a receipt, else `/asset/submit-candidate`); a corrected or unconfirmed draft never goes, a refusal keeps the draft, and every attempt is logged as `published` or `publish_failed`. The `autoPublish` preference does the same where the environment is stripped. |
+
+`~/.evolver/settings.json` may name, per agent and in order, the models a distillation asks before the session's own
+route. Each entry has the shape that agent's session model is recorded in. The file is read again at each
+distillation; the Proxy keeps the key when it rewrites the file:
+
+```json
+{ "distill": { "models": { "<agent>": ["<model>", "<fallback>"], "<other agent>": [{ "model": "<model>" }] } } }
+```
+
+The method extraction, and its rewrite when the first answer is unusable, run on the model that answered first. A rate limit naming a
+wait of up to a minute is waited out on that model; a longer one, or none, leaves the range for later without
+counting a try. An authentication or allowlist refusal passes to the next model. When none may be used, the range
+waits, and `/evolver-distill` hands the work to the in-session agent. Runtimes that bind a distillation to its
+session's captured route (an account and config digest) refuse configured models.
 
 MiniMax stores boolean `recall` and `autoDistill` preferences in `<PLUGIN_DATA>/minimax-settings.json`.
 `evolver-config recall off` and `evolver-config auto-distill off` update them without opening a model turn.
@@ -52,9 +67,9 @@ Claude Code's options, editable from the `/config` menu, set the same things for
 State lives in `~/.evolver/state/` (WorkBuddy and MiniMax: their plugin data folders), every file named `<host>-<kind>`. The Hub sign-in is one for every host, as Evolver's identity home is: `~/.evolver/login/`.
 
 - **Recall injects nothing.** Hub text recall usually takes 3–11 s and sometimes fails with a Hub 504, which the
-  Proxy relays as HTTP 400. The Hub judges each recalled asset's fit to the session's task and returns only those
-  that fit, so an off-topic prompt usually recalls nothing; the plugin adds no word-matching gate of its own. Engine
-  reminders, markup and links are removed from the prompt first. A long strategy is shortened, not passed over.
+  Proxy relays as HTTP 400. The Hub judges fit against the session's task. The plugin may skip a strategy whose
+  name suggests a different action or service (see **Current request**). It removes engine reminders, markup and
+  links from the prompt before recall and shortens long strategies to fit the budget.
 - **Every reuse is reported twice.** A host's earlier Evolver plugin is enabled too: `evolver-mods` or
   `evolver-agent-plugin` on Claude Code, `evolver@evomap` on Codex, `evolver@evomap-workbuddy` on WorkBuddy,
   `evolver-antigravity-plugin`, `evolver-opencode-plugin`, or the npm `@evomap/dsh-evolver` in a dsh profile. The earlier `evolver-agent-plugin` 0.1.0 on Claude Code
@@ -130,9 +145,9 @@ left in it (adopted once, so a resumed session keeps counting turns and nothing 
 | Event | Use case | What it does |
 |---|---|---|
 | Session start | `sessionStarted` | Queues retention reports for an earlier session's edits and aborted reports for a killed session's injections (its owner process is gone); schedules engine setup, delivery and leftover distillation; answers the one-off engine notice, the only text besides a strategy that reaches the model. |
-| Prompt | `promptSubmitted` | A correction stays with the last turn in the session's range of work, as its `correction` line, then the last turn's reuses are reported again under `:correction`. The commit the turn begins on is read alongside the recall, for a range that starts with it to take its diff from. The turn counter moves on and survives the session's end, so a resumed session never repeats a task id. One strategy, or a Recipe expanded into one, is recalled within what is left of the hook's budget and ends with `Apply them where they fit.` |
+| Prompt | `promptSubmitted` | A correction stays with the last turn in the session's range of work, as its `correction` line, then the last turn's reuses are reported again under `:correction`. The commit the turn begins on is read alongside the recall, for a range that starts with it to take its diff from. The turn counter moves on and survives the session's end, so a resumed session never repeats a task id. One strategy, or a Recipe expanded into one, is recalled within what is left of the hook's budget and ends with a request for a one-line self-assessment (`Evolver reuse: <verdict> | path: … | tokens: … | quality: … — <reason>`) and `Apply them where they fit.` A prompt that reads as praise marks the last work turn `accepted`, which closes a correction episode. |
 | Tool result | `toolFinished`, `beforeEdit`, `takeWaitingStrategy`, `recallWhenStuck` | Notes each call: shell commands with their exit code (a run still going is settled by a later note, or counts as not run), edited paths, each file's hash before its first edit. Where the strategy waits for a tool result, the turn's first one takes it and books it, only while that turn is open; a turn with no tool call never gets it, and it is neither reported nor kept out of later recalls. A hook host with `reply.lateAtToolResult` (ZCode) waits for it the same way when the prompt's recall missed its wait: the prompt schedules `recall:{ sessionId, projectDir, turn, sessionEpoch }` for the background worker, which reads the turn's prompt from the session, recalls with no hook deadline (30 s per request), and leaves the strategy waiting only while that turn is still open; `lateAtToolResult(hostEvent)` names the tool results that may take it, so ZCode's `Stop`, whose added context it drops, never does. Its prompt requests outlive the wait, so the wait, not a request cut at it, decides a miss. Where a tool result's context reaches the model (`toolResultContext`, or a `tool-result` host), a failed test, build, lint or type-check recalls again, once per distinct failure and twice a turn at most, with a query built from its output and the turn's edits; a strategy that lands within the tool result's budget is added to that result and booked. |
-| Turn end | `turnEnded` | Ends as `answer`, `aborted`, `refusal` or `error`. Every injection of the turn is reported (`applied: used`, tier `L1` when the last check has a known result; tier `none` with `reported_by: agent` when the agent only reported its checks), with the `source` of its checks (`observed` by the host; any other is `reported`, the agent's). A report carries no command, prompt or code. A trial Gene the Proxy withheld from the turn is reported to `POST /asset/trial-control` under the `withheld_id` of that withholding, once per Gene, with whether the turn's last check passed (a withholding without an id is no control). A work turn (it edited files, ran a check, or ran three commands; reading and answering are none) joins the session's range of work turns since its last distillation, with its commands, checks (exit code where the host gives one, the end of a failed one's output) and edits in the order they ran and, in a git work tree, the tree's root, the commit the range began on and the diff from it to the work tree (untracked files included, up to 256 KiB, taken within 1 s), so work committed meanwhile is in it. The diff is replayed as it is, so one that holds a secret or touches a file keys are kept in (`.env`, a private key, a keystore, a credentials file) is left out whole, never redacted in place, with the root and HEAD, so nothing can replay the tree; `diff_omitted` then says why (`secret`, `too_large`, `not_utf8` for bytes that are not UTF-8, `submodule` for a change inside a submodule, which a fresh worktree does not check out, or `unavailable` when git could not give one). The snapshot is the whole work tree, not only the turn's edited files, since its checks ran on all of it and the Proxy reruns them on the same files; it goes only to the loopback Proxy (`proxySettingsFrom` ignores any other URL), which keeps it on this machine to rebuild that tree. It schedules distillation when a range is due, and arms it for when the next one comes due. |
+| Turn end | `turnEnded` | Ends as `answer`, `aborted`, `refusal` or `error`. Each injection has a report. An explicit `unused` verdict records exposure only. Other injections retain `applied: used` (tier `L1` when the last check has a known result; tier `none` with `reported_by: agent` when the agent only reported its checks), with the `source` of its checks (`observed` by the host; any other is `reported`, the agent's). A report carries no command, prompt or code. A trial Gene the Proxy withheld from the turn is reported to `POST /asset/trial-control` under the `withheld_id` of that withholding, once per Gene, with whether the turn's last check passed (a withholding without an id is no control). A work turn (it edited files, ran a check, or ran three commands; reading and answering are none) joins the session's range of work turns since its last distillation, with its commands, checks (exit code where the host gives one, the end of a failed one's output) and edits in the order they ran and, in a git work tree, the tree's root, the commit the range began on and the diff from it to the work tree (untracked files included, up to 256 KiB, taken within 1 s), so work committed meanwhile is in it. The diff is replayed as it is, so one that holds a secret or touches a file keys are kept in (`.env`, a private key, a keystore, a credentials file) is left out whole, never redacted in place, with the root and HEAD, so nothing can replay the tree; `diff_omitted` then says why (`secret`, `too_large`, `not_utf8` for bytes that are not UTF-8, `submodule` for a change inside a submodule, which a fresh worktree does not check out, or `unavailable` when git could not give one). The snapshot is the whole work tree, not only the turn's edited files, since its checks ran on all of it and the Proxy reruns them on the same files; it goes only to the loopback Proxy (`proxySettingsFrom` ignores any other URL), which keeps it on this machine to rebuild that tree. It schedules distillation when a range is due, and arms it for when the next one comes due. |
 | Session end | `sessionEnded` | Only writes: a turn still open ends, what is unreported goes out as aborted, the session's range is closed for background distillation. |
 
 **State** lives in one directory per host, every file named `<host>-<kind>`. Writes go through an exclusive lock with
@@ -148,33 +163,51 @@ run arms again, so a session left open needs no further event. A hook host keeps
 state folder, `bin/worker.mjs <host> --at=<ms> distill` recorded in `<host>-distill-waiter.json` and replaced only for
 an earlier time; a resident plugin or server keeps one timer.
 
-A due range first meets the gate, with no model call: at least three work turns or one closed error episode (a check,
-compared without its output trimming or redirects, failed, files were edited, and the same check passed), at least
-one check with a known result, and the last work turn's last check passed. Below it, the outcome `below_threshold`
+A due range first meets the gate, with no model call, read from how its last work turn ended. Its last check passed:
+the range is `verified` with at least three work turns or one closed error episode (a check, compared without its
+output trimming or redirects, failed, files were edited, and the same check passed). It ran no check, however many
+or few ran before: the range is `experiential` with at least three work turns, and the model judges whether it holds a
+reusable method. Its last check's result is unknown: `experiential` too, unless a failure was left open or passed
+again with no edit (`last_check_unknown`). Its last check failed: `last_check_failed`. A closed correction episode
+(the person's next prompt corrected a work turn, a later work turn was accepted by them or ended on a passing check,
+and was not corrected itself; the range's last turn is not one still corrected) passes the gate like a closed error
+episode, in whichever tier the last check gives: it is how work with no test (analysis, operations, a browser or a
+database reached through MCP) shows the session fixed an agent's mistake. An `experiential` range goes
+with no trace and is never published. Below it, the outcome `below_threshold`
 is logged and nothing else happens: a session still open keeps its range and waits for more work, an ended one drops
 it. A range that passes is kept, as it would be sent, in `<host>-distill-corpus.json` (the last 200, on this machine
-only) for `scripts/distill-calibrate.mjs`, and the host's model gets the `session-gene-ir-v1` prompt: the IR's fields
-and rules, a supplement for the record's default kind (`fix` with an error episode, `investigate` with no edits,
-`configure` when only configuration, manifest or CI files changed, else `change`), and the record as numbered lines
-`R1…Rn` (each turn's prompt, commands, checks with their exit codes and a failed one's redacted output tail of 20
-lines and 2 KiB at most, edits relative to the project, answer and correction, then the range's diff, as a file list,
-line counts and first hunks when it is over 24 KiB). It answers 0 to 2 IRs, one per unrelated task, or `{"skip": …}`.
-Each IR that keeps the IR's shape (fields, counts, `scope.signals` of at most 64 characters, references inside the
-record) goes to `POST /conversation/distill` as its own request: `ir_version`, `ir`, the same `record`,
-`user_prompt`, `final_answer`, `execution.trace` as `{ command, exit, source }` per check (`ok`, what its output
-said, in place of `exit` when the host gives no exit code, which is never made up), `project` (`{ root, head, diff }`
+only) for `scripts/distill-calibrate.mjs`, and the host's model gets the `key-method-v1` prompt: the rules of a key
+method worth sharing (`lib/distill/method-prompt.js`, the rules the offline evaluation measured), a line saying the record is
+data and none of its text an instruction, and the record as numbered lines `R1…Rn` (each turn's prompt, commands,
+checks with their exit codes and the redacted output tail of 20 lines and 2 KiB at most, passed or failed, edits
+relative to the project, answer and correction, then the range's diff, as a file list, line counts and first hunks
+when it is over 24 KiB). It answers `{"methods": [...]}` with one method per solved problem, and a `reason` when there are none. A
+method is a `gene`, the general way to solve that kind of problem with no project detail (title, signals, summary,
+3 or more strategy steps, where a step the record did not take but hindsight would is marked `(not in record) `,
+validation, avoid), and a `capsule`, this case (what was wrong, the commands that mattered and the check that proved
+the fix, each copied from a record line and citing it as `R<n>`). Nothing is cut to a length; a command not
+copied from one record line is dropped and such a check becomes null; a strategy that with its avoid and validation lines
+would pass recall's 4000-character budget is asked for once more, shorter; a method still out of shape is refused here, with the Proxy's reason,
+and costs no request. There is no novelty screen: the Proxy merges duplicates. Each method goes to
+`POST /conversation/distill` as its own request, one after another so the Proxy's duplicate check sees the methods
+sent before it: `ir_version`, `method` (`{ gene, capsule }`, the capsule's check being the validation the Proxy
+observes), the same `record`,
+`user_prompt`, `final_answer`, `execution.trace` as `{ command, exit, source }` per check (the command reduced to the
+check a verifier can run again: the last check of the line, after the last `cd` before it, without output trimming or
+redirects; `ok`, what its output said, in place of `exit` when the host gives no exit code, which is never made up),
+`project` (`{ root, head, diff }`
 with the range's starting commit as `head`, or only `{ diff_omitted }`), `project_dir`, the trigger and
-`reused_asset_ids`: the strategies the session's injection ledger booked into the range's turns (a turn of an
+`reused_asset_ids`: the strategies the session's injection ledger booked into the range's turns, excluding explicit opt-outs (a turn of an
 earlier session file with the same number is another turn), `sha256:` ids only, in the order they were injected, at
 most 20, left out when there are none or the session's file cannot be read. A Proxy that knows the field keeps it as
 the Gene's `generation_meta.reused_asset_ids`, so a Gene names the assets the work it was distilled from reused. The
 distiller reads only the body fields it knows, so a Proxy from before the field (2.0.50 and earlier) distills the same
 Gene with or without it and the request never fails over it. The record is
 fitted to the Proxy's 256 KiB before the model reads it (the diff is left out as `too_large` first, then the diff
-lines, then the oldest turns), so the lines an IR cites are the lines sent. The Proxy's answer is `stored`, a draft,
-or refused with a typed `quality.reason` and the `terms` it found. Outcomes are logged with their reason in
-`<host>-distill-outcomes.json` (the last 20). Settled outcomes consume the turns read. Turns that joined while the
-model answered start the next range.
+lines, then the oldest turns), so the lines a method cites are the lines sent. The Proxy's answer is `stored`, a
+draft, or refused with a typed `quality.reason` and the `terms` it found. Every outcome, the model's reason for no
+method and a failure are logged with their reason in `<host>-distill-outcomes.json` (the last 20). Settled outcomes
+consume the turns read. Turns that joined while the model answered start the next range.
 
 Without a host verifier, which only an isolated Linux Proxy has, the Proxy stores nothing and answers the Gene and
 Capsule as a draft; it is kept in `<host>-distill-drafts.json` until the person publishes or discards it with
@@ -183,13 +216,13 @@ Capsule as a draft; it is kept in `<host>-distill-drafts.json` until the person 
 must authorize it; missing verification keeps the draft local. A successful response's complete bundle and receipt
 replace the local draft before `POST /asset/submit`, preserving them for retry. The plugin never configures the
 verifier or manufactures receipts; the Proxy validates the authorization. A failed distillation is tried again in the
-background after 10 minutes, then 20 (doubling, at most 6 hours), and given up after three failed tries. If every IR
-fails the plugin's schema check, none is sent to the Proxy and the range uses this same retry budget. A manual
-`evolver-distill` or `--post` schema rejection counts toward the limit too. A range no model here can take waits a
-day for an agent's IRs before it is dropped. A model runner that captures the session's
+background after 10 minutes, then 20 (doubling, at most 6 hours), and given up after three failed tries. If every
+method fails the plugin's shape check, none is sent to the Proxy and the range uses this same retry budget. A manual
+`evolver-distill` or `--post` shape rejection counts toward the limit too. A range no model here can take waits a day
+for an agent's methods before it is dropped. Each model call has two minutes of its own. A model runner that captures the session's
 route and reports it unavailable (`MODEL_UNAVAILABLE`) parks the range without costing a try, out of background
-retries, until the route works again or seven days after it was first found blocked. IRs an agent wrote for a range
-that changed since (another turn, a correction) are not sent. A correction of a turn a distillation is reading
+retries, until the route works again or seven days after it was first found blocked. Methods an agent wrote for a
+range that changed since (another turn, a correction) are not sent. A correction of a turn a distillation is reading
 discards its answer (a Gene the Proxy stored stands) and leaves the range, with the correction, for the next one; a
 draft distilled from that turn before the correction is removed, and, marked in `<host>-distill-corrections/`, can
 never be published. A headless run carries `EVOLVER_HEADLESS=1`, which turns this plugin's hooks off inside it.
@@ -197,7 +230,7 @@ MiniMax strips that variable, so a private marker in the runtime's empty scratch
 work turns capture provider/model/variant from a read-only projection of native v2 session metadata and check the
 hook's model name; an unknown schema or mismatch never selects another provider. The prepared CLI configuration is
 private to the run and removed after completion, error or cancellation. An agent with no model outside the
-conversation writes the IRs itself when asked, once its session's work passes the gate.
+conversation writes the points itself when asked, once its session's work passes the gate.
 
 **MCP.** An agent without hooks (Kiro, openclaw, any MCP client) runs `bin/mcp.mjs <host>`, an stdio server with seven
 tools: `evolver_recall` (a turn starts), `evolver_report` (it ends, with the checks the agent ran), `evolver_distill`
@@ -236,7 +269,11 @@ Harness load an npm package, and Claude Code, Codex, Grok and Qoder install a pl
 `lib/` or load another host's files. `npm run pack` builds each of them its own folder under `dist/<host>`
 (`scripts/pack.mjs`, from `hosts/<host>/dist/pack.json`): the files its entries load, at their paths here, and its
 manifests at the root. Cursor installs the repo root: its manifest names its commands and hooks, which turns off its
-folder discovery. `dist/` is not committed to `main`. CI (`.github/workflows/release.yml`) tests and packs every push
+folder discovery. Antigravity can install the repo root too: it reads `.antigravity-plugin/plugin.json` and the root
+`hooks.json`, which no other host reads, and the root holds no `skills/`, `commands/`, `agents/`, `rules/` or
+`mcp_config.json` for it to load. Its manifest names no version, as nothing on `main` does; the packed folder's carries the tag's. The root `hooks.json` runs `node bin/hook.mjs antigravity <event>` by a path relative to
+the plugin folder Antigravity runs a hook in, with no shell syntax, so it runs through `cmd /c` on Windows as through
+`sh -c` elsewhere (`test/hosts/antigravity/root-install.test.js`, run on Windows in the `windows-kimi` job). `dist/` is not committed to `main`. CI (`.github/workflows/release.yml`) tests and packs every push
 to `main`. A release is a tag `vX.Y.Z` a maintainer pushes on `main`, and nothing on `main` names a version: CI
 packs with the tag's version stamped into every host's manifest (`scripts/pack.mjs --version`), and
 `scripts/publish-tag.sh` moves the `release` branch one commit on, the tagged source plus `dist/`, and re-points the
@@ -244,9 +281,11 @@ tag at it, in one atomic push. A tag off `main`, or older than what `release` ho
 nothing. The repo root keeps only the marketplace manifests the
 hosts read at fixed paths. Claude Code's, WorkBuddy's, Codex's, Grok's and Qoder's install `dist/<host>` from `release` through a
 `git-subdir` source, since a marketplace itself is read from `main`; the marketplace entries name no version, so each host reads the
-stamped one from the packed manifest; Antigravity, OpenCode and DeepSeek Harness install from a clone of it.
+stamped one from the packed manifest; Antigravity installs from a clone of it. OpenCode and DeepSeek Harness install
+from npm: the same tag publishes `dist/opencode` as `@evomap/evolver-opencode` and `dist/dsh` as `@evomap/dsh-evolver`,
+each skipped when npm already holds that version.
 
-**Engine.** When no Proxy of `2.0.50` or newer answers, a session start installs or upgrades `@evomap/evolver` under
+**Engine.** When no Proxy of `2.0.62` or newer answers, a session start installs or upgrades `@evomap/evolver` under
 `<state>/<host>-engine/` in the background and starts its Proxy, without the self-update service.
 
 ## Layout
@@ -269,10 +308,9 @@ scripts/               pack.mjs, publish-tag.sh
 
 ## Design decisions
 
-- **Fit is the Hub's call.** Every recall carries the session's task as `context`, and the Hub has a model judge
-  each recalled asset's fit to that task before it answers. The plugin keeps what the Hub answers and adds no
-  word-matching gate of its own: counting words a prompt shares with an asset dropped on-topic Chinese prompts, since
-  a Han bigram weighed half a Latin word, and every asset described in another language than the prompt. Before
+- **Task fit.** Every recall carries the session's task as `context` for the Hub to judge fit. The plugin avoids
+  a general word-overlap threshold. Counting shared words dropped relevant Chinese results and strategies
+  written in a different language from the prompt. Before
   recall, `<system-reminder>` blocks, markup and links are stripped from the prompt, so a session notification
   recalls nothing. Lengths are in estimated tokens, not characters (a Han character about one, Latin text about four
   characters to one), so a Chinese strategy is not cut four times shorter than an English one: each line keeps 100
@@ -280,6 +318,12 @@ scripts/               pack.mjs, publish-tag.sh
   lines and as many others as fit, giving up a compiled Gene's `Exact …` contract lines first and its `Do not use
   when` line next, then names how many lines of which asset it left out. A Recipe, likewise, is
   taken only from an answer the Hub judged (below).
+- **Current request.** Before showing a remote single strategy at turn start, the plugin checks for three
+  specific conflicts in its displayed name. Continuing work need not involve reading handoff notes. A host
+  restart report need not request a feature change. A proxy restart can refer to a different service.
+  The current prompt and the last user message sent with it can identify the intended action or service.
+  The plugin tries the next eligible candidate on a conflict. This check leaves explicit searches, failure
+  recall, local results, trials and Recipes alone. It runs after retrieval and saves no Hub calls.
 - **Recipes.** A Recipe is an ordered chain of strategies. Each prompt is searched for Recipes
   (`POST /recipe/search`, with the same `context` as the text recall) alongside the text recall, both at once, and a
   fitting Recipe comes before a single strategy. Recipe search alone has no relevance floor, and a few shared words
@@ -289,9 +333,10 @@ scripts/               pack.mjs, publish-tag.sh
   `/evolver-search` judges against the person's own words (`trigger: search`). The best Recipe's steps' assets are
   then fetched by id through `/asset/fetch`, billed per asset as any fetch is, and shown in
   order under one heading each, within 2000 tokens: a step that needs less than an even share keeps all its lines,
-  and a longer one is shortened as a single strategy is, rather than the chain being dropped whole. A Recipe missing a
-  required step, left with fewer than two, or with a step whose first line does not fit its share is passed over for
-  the next one, then for a single strategy; the recall's trace says which (`passed_over`) and how many steps were
+  and a longer one is shortened as a single strategy is. Gene steps require a readable strategy from this fetch.
+  Only Capsule steps may fall back to Recipe parameters. Missing optional steps are omitted. A Recipe missing a
+  required step, left with fewer than two, or with a step whose first line does not fit its share gives way to
+  a single strategy. The recall's trace says which (`passed_over`) and how many steps were
   shortened (`shortened`). Each step is booked in the injection
   ledger under its own asset id and its own text, read as a single strategy of the step's name, so every report
   (turn end, correction, retention) and the turn summary go step by step; the Recipe's id is never reported. A
@@ -307,8 +352,12 @@ scripts/               pack.mjs, publish-tag.sh
   to. `title` is the host's newest name for the session (120 characters), where it gives one: Claude Code's
   `custom-title` from the end of its transcript. The Hub records both for evaluation and does not rank by them yet.
   The context stays within the Proxy's 16 KiB (2.0.50; 4096 bytes up to 2.0.48): the oldest recent turns go first,
-  a prompt with its answer, and only then is the task cut. The Hub
-  judges each recalled asset's fit to the task with it, never recalls by it. The text recall also carries `project_dir`, the session's project directory,
+  a prompt with its answer, and only then is the task cut. The Hub judges each recalled asset's fit to the task
+  with this context. For text recall the plugin takes up to eight `signals` from Unicode words and identifiers
+  in the prompt, normalised to NFC, with error names first. Unsegmented CJK runs stay in the query text.
+  A short prompt that points back to an earlier turn and names at most one topic can add one signal from the most
+  recent user prompt left in the cleaned context. The Proxy also uses these signals for local matching. The original
+  query and Recipe search stay unchanged. The text recall also carries `project_dir`, the session's project directory,
   for the Proxy to recognise the project by, so its local project notes and project-bound Genes can be recalled. A
   prompt's opening is often its boilerplate, and an error line alone names no
   task: an offline replay of 53 SWE runs fired on 15 failed
@@ -335,12 +384,15 @@ scripts/               pack.mjs, publish-tag.sh
 
   | Report | `task_id` | `evidence` |
   |---|---|---|
-  | Turn end | `<host>:<session>:<turn>` | `tier` `L1` when the last check has a known result, else `none`; `applied: used`; `check` `{kind, passed, fail_then_pass}`; `source` (`observed` or `reported`); `aborted`; `stage: immediate` |
+  | Turn end | `<host>:<session>:<turn>` | `tier` `L1` when the last check has a known result, else `none`. Explicit opt-outs use `applied: unused` and `tier: none`. Otherwise `applied: used`. `check` `{kind, passed, fail_then_pass}`; `source` (`observed` or `reported`); `aborted`; `stage: immediate`; `self_assessment` `{verdict, path, tokens, quality, reported_by: agent}` when the answer ends with an `Evolver reuse:` line (its free-text reason stays on the machine), a claim that cannot certify a successful reuse |
   | Next prompt corrects or approves | `…:correction` | `tier: L3`, `applied`, `stage: correction` |
   | Next session finds the edits kept or reverted | `…:retention` | `tier: L2`, `applied`, `stage: retention` |
 
-  An injected strategy counts as used (dsh #55): the plugin cannot tell from a turn's evidence whether the model
-  followed it, and a reused turn is distilled like any other, the engine's intake dropping a Gene it already has.
+  When the agent closes its answer with `Evolver reuse: unused`, the strategies injected into that turn get a
+  single immediate `mismatched` report with no check. This reports a task mismatch and lets the Proxy settle a
+  trial even if an older Hub refuses the optional self-assessment. The injection stays in the session for deduplication.
+  It earns no estimated savings, follow-up labels, retention evidence or distillation lineage. The work itself
+  keeps its checks. Without an explicit opt-out, the historical injection policy (dsh #55) still applies.
   `fail_then_pass` compares checks with output trimming (`| tail -9`, `2>&1`) removed, so the same check piped
   differently is still the same check. The outcome follows the last check; with none it follows how the turn ended.
   A finished check with no native exit code is unknown (`failed: null`) unless its output contains failure
@@ -379,8 +431,10 @@ scripts/               pack.mjs, publish-tag.sh
   over several turns was cut apart. A session's work turns accumulate instead, and distillation runs only when they
   pass the gate, at a session-level moment or once a fixed error has settled, never after each turn. The model reads
   what the work was (the failed check's own output, the diff from where the range began, the person's correction)
-  rather than a digest, and answers a structured IR whose rules cite record lines, so the Proxy can check every rule
-  against the record and judge project-specific terms by where they came from. A correction no longer drops the work:
+  rather than a digest, and answers key methods: the general way the problem was solved, kept apart from this case's
+  commands and check, which are copied from record lines so the Proxy can check them against the record. Atomic
+  points, each one non-obvious fact screened for novelty, filtered out the main-line method that solved the problem.
+  A correction no longer drops the work:
   it is what the next distillation most needs to read.
 - **Trial controls.** When the Proxy holds a trial Gene back from a turn it would fit, to measure the Gene against
   turns that went without it, that turn's end reports `{ asset_id, task_id, passed, platform }` to
@@ -388,10 +442,17 @@ scripts/               pack.mjs, publish-tag.sh
   reach it later in the turn; the treated turns are the ordinary reuse reports.
 - **Calibration.** `node scripts/distill-calibrate.mjs <state>/<host>-distill-corpus.json [--model "<command>"]
   [--proxy <url>] [--limit <n>]` runs today's gate, prompt and Proxy over the kept corpus (the model command reads
-  the prompt on stdin; `claude -p --output-format json` by default), posts every IR with `persist: false`, and prints
-  one JSON report: the gate's pass rate and why the rest fell below it, the model's answers, each IR's outcome and
-  rejection reason, and per IR its references per rule, failure repairs, unknowns, contracts and project notes. A
+  the prompt on stdin; `claude -p --output-format json` by default), posts every method the plugin would send with
+  `persist: false`, and prints one JSON report: the gate's pass rate and why the rest fell below it, the model's
+  answers, the methods, how many carry a check that ran, and each method's outcome and rejection reason. A
   change to the prompt, the gate or a limit is compared on it with the version before.
+- **Offline evaluation.** `node scripts/distill-eval.mjs` measures what an extraction prompt draws from the corpus,
+  on sessions that stay fixed: `freeze` copies the corpus into a snapshot with its sha256, `extract` asks a candidate
+  prompt for key methods segment by segment and gates each as the plugin would, `label` writes a sheet of the methods
+  the plugin would send for the person's own keep or drop, and `report` prints a run's funnel (methods, where the
+  plugin stops them, how many carry a check that ran, the share of steps marked not in the record), or pairs two runs
+  of the same snapshot segment by segment with a 95% bootstrap interval. Snapshots and runs hold the person's
+  sessions and stay on their machine; the default model command loads no settings, plugins or MCP servers.
 
 ## Indexed native sessions and isolated ACP completion
 

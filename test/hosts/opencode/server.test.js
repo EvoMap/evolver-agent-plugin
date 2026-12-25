@@ -57,7 +57,7 @@ test('a verified turn reports its strategy with the last check and joins the ses
   const range = pending(proxy).ses_ok;
   assert.equal(range.turns[0].prompt, PROMPT);
   assert.deepEqual(range.model, { providerID: 'anthropic', modelID: 'claude-sonnet' });
-  assert.deepEqual(range.turns[0].steps.filter(({ kind }) => kind === 'check'), [{ kind: 'check', command: 'npm test 2>&1 | tail -5', exit: null, failed: false }]);
+  assert.deepEqual(range.turns[0].steps.filter(({ kind }) => kind === 'check'), [{ kind: 'check', command: 'npm test 2>&1 | tail -5', exit: null, failed: false, output: 'ℹ pass 4\nℹ fail 0' }]);
   assert.equal(range.pid, process.pid);
 });
 

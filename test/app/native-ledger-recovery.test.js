@@ -71,6 +71,7 @@ test('native recovery preserves a verified report after a failed local queue', a
       asset_id: ASSET.asset_id, outcome: 'success', task_id: 'testagent:cached:1',
       reason: 'Injected by Evolver into turn 1; applied: used; last test passed.',
       evidence: { tier: 'L1', applied: 'used', check: { kind: 'test', passed: true, fail_then_pass: false }, source: 'observed', aborted: false, stage: 'immediate' },
+      platform: 'testagent',
     };
     assert.deepEqual((await ports.sessions.read('cached')).injected[ASSET.asset_id].pendingReport, expected);
     if (scenario === 'session ended') await sessionEnded(ports, { sessionId: 'cached' });
