@@ -75,6 +75,41 @@ test('a refused draft stays, with the reason', async () => {
   assert.notEqual(opened.find({ text: 'Lesson a1' }), null)
 })
 
+test('a refused action reads the list again, since the draft may be gone', async () => {
+  const overviews = { ...everyAgentIs({ state: 'missing' }), grok: ready([draft('a1')]) }
+  const opened = await shown(overviews, { 'draft.act': () => { overviews.grok = ready([]); return { ok: false, text: 'No draft matches "a1".' } } })
+  await opened.press({ text: 'Discard' })
+  await opened.press({ text: 'Discard for good' })
+  assert.equal(opened.find({ text: 'Lesson a1' }), null)
+  assert.match(texts(opened), /No draft matches/)
+})
+
+test('an answer that arrives after a newer one is dropped', async () => {
+  const late: ((overview: AgentOverview) => void)[] = []
+  let isMounted = false
+  const host = mockHost({
+    requests: {
+      'agent.overview': ({ agent }: { agent: AgentId }) =>
+        agent === 'grok' && isMounted ? new Promise<AgentOverview>((resolve) => late.push(resolve)) : { state: 'missing' },
+    },
+  })
+  view = await mount(panel, { host })
+  isMounted = true
+  const refreshes = [view.press({ label: 'Check again' }), view.press({ label: 'Check again' })]
+  while (late.length < 2) await new Promise((resolve) => setTimeout(resolve, 5))
+  late[1]?.(ready([draft('new')]))
+  late[0]?.(ready([draft('old')]))
+  await Promise.all(refreshes)
+  assert.notEqual(view.find({ text: 'Lesson new' }), null)
+  assert.equal(view.find({ text: 'Lesson old' }), null)
+})
+
+test('drafts the panel cannot read are never called none', async () => {
+  const opened = await shown({ 'claude-code': { state: 'outdated', version: '1.0.26' }, codex: { state: 'unknown', reason: 'no answer' }, grok: ready([]), antigravity: { state: 'missing' } })
+  assert.equal(opened.find({ text: 'No drafts are waiting' }), null)
+  assert.match(texts(opened), /Drafts of Claude Code, Codex cannot be read yet/)
+})
+
 test('a long list opens ten at a time', async () => {
   const many = Array.from({ length: 23 }, (_, index) => draft(`n${index}`))
   const opened = await shown({ ...everyAgentIs({ state: 'missing' }), grok: ready(many) })

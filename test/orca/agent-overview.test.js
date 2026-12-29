@@ -129,6 +129,38 @@ test('a listing that fails, hangs or answers something else is reported, not gue
   assert.deepEqual(await agentOverview('codex', { env: machine.env, timeoutMs: 300 }), { state: 'unknown', reason: 'codex did not answer in time.' });
 });
 
+test('a hook listing of another shape is reported, and never ends the worker', async (t) => {
+  const machine = machineOf(t);
+  for (const listing of [{}, null, { data: [{}] }, { data: [null] }]) {
+    machine.codexAnswers(listing);
+    assert.deepEqual(await agentOverview('codex', { env: machine.env }), { state: 'unknown', reason: 'codex answered with something other than a hook list.' }, JSON.stringify(listing));
+  }
+});
+
+test('a home folder that is gone is not taken for an agent that is', async (t) => {
+  const machine = machineOf(t);
+  machine.lists('claude', []);
+  machine.codexHooks([]);
+  const home = join(machine.root, 'gone');
+  for (const agent of ['claude-code', 'codex']) {
+    assert.deepEqual(await agentOverview(agent, { env: { ...machine.env, HOME: home } }), { state: 'unknown', reason: `The home folder ${home} does not exist.` });
+  }
+});
+
+test('a command the plugin could not carry out shows its own reason', async (t) => {
+  const machine = machineOf(t);
+  const plugin = (answer) => {
+    const root = join(machine.root, 'failing');
+    mkdirSync(join(root, 'bin'), { recursive: true });
+    writeFileSync(join(root, 'bin', 'command.mjs'), `console.log(${JSON.stringify(JSON.stringify(answer))});`);
+    machine.lists('grok', [{ name: 'evolver-plugin', path: root, version: '1.2.3' }]);
+  };
+  plugin({ ok: false, text: '/evolver-status failed: state is locked' });
+  assert.deepEqual(await agentOverview('grok', { env: machine.env }), { state: 'unknown', version: '1.2.3', reason: '/evolver-status failed: state is locked' });
+  plugin({ ok: true });
+  assert.deepEqual(await agentOverview('grok', { env: machine.env }), { state: 'outdated', version: '1.2.3' });
+});
+
 test('a long draft text is cut, so one draft never costs the whole panel', async (t) => {
   const machine = machineOf(t);
   machine.lists('grok', [{ name: 'evolver-plugin', path: machine.packed('grok'), version: '1.2.3' }]);

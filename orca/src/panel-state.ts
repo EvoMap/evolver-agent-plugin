@@ -24,6 +24,8 @@ export const pending = atom<PendingAction | null>(null)
 export const isActing = atom(false)
 const draftLimit = atom(DRAFTS_PER_PAGE)
 
+const HIDES_DRAFTS = new Set<AgentOverview['state']>(['outdated', 'disabled', 'unknown'])
+
 const evolverOf = (overview?: AgentOverview): Evolver | null => (overview && 'evolver' in overview ? overview.evolver : null)
 
 export const engine = derived(() => AGENTS.map(({ id }) => evolverOf(read(overviews)[id])).find(Boolean)?.engine ?? null)
@@ -32,14 +34,22 @@ const allDrafts = derived<AgentDraft[]>(() =>
 export const shownDrafts = derived(() => read(allDrafts).slice(0, read(draftLimit)))
 export const nextPageSize = derived(() => Math.min(DRAFTS_PER_PAGE, read(allDrafts).length - read(shownDrafts).length))
 export const isChecked = derived(() => AGENTS.every(({ id }) => read(overviews)[id]))
+export const unreadAgents = derived(() => AGENTS.filter(({ id }) => {
+  const overview = read(overviews)[id]
+  return overview ? HIDES_DRAFTS.has(overview.state) : false
+}))
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
+const newestCheck: Partial<Record<AgentId, symbol>> = {}
+
 async function checkAgent(agent: AgentId): Promise<void> {
+  const check = Symbol(agent)
+  newestCheck[agent] = check
   const overview = await plugin
     .request('agent.overview', { agent }, { timeoutMs: OVERVIEW_TIMEOUT_MS })
     .catch((error: unknown): AgentOverview => ({ state: 'unknown', reason: reasonOf(error) }))
-  update(overviews, (known) => ({ ...known, [agent]: overview }))
+  if (newestCheck[agent] === check) update(overviews, (known) => ({ ...known, [agent]: overview }))
 }
 
 export async function checkAll(): Promise<void> {
@@ -61,18 +71,21 @@ export async function openSetup(agent: Agent, step: SetupStep): Promise<void> {
 
 export const showMoreDrafts = () => update(draftLimit, (limit) => limit + DRAFTS_PER_PAGE)
 
+async function outcomeOf(chosen: PendingAction): Promise<Notice> {
+  try {
+    const { ok, text } = await plugin.request('draft.act', chosen, { timeoutMs: ACTION_TIMEOUT_MS })
+    return { tone: ok ? 'success' : 'danger', text }
+  } catch (error) {
+    return { tone: 'danger', text: reasonOf(error) }
+  }
+}
+
 export async function confirmPending(): Promise<void> {
   const chosen = read(pending)
   if (!chosen || read(isActing)) return
   set(isActing, true)
-  try {
-    const { ok, text } = await plugin.request('draft.act', chosen, { timeoutMs: ACTION_TIMEOUT_MS })
-    set(notice, { tone: ok ? 'success' : 'danger', text })
-    if (ok) await checkAgent(chosen.agent)
-  } catch (error) {
-    set(notice, { tone: 'danger', text: reasonOf(error) })
-  } finally {
-    set(isActing, false)
-    set(pending, null)
-  }
+  set(notice, await outcomeOf(chosen))
+  await checkAgent(chosen.agent)
+  set(isActing, false)
+  set(pending, null)
 }

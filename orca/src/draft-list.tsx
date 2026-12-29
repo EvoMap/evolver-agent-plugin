@@ -4,7 +4,7 @@
 import { Badge, Button, Card, EmptyState, Heading, read, Row, set, Stack, Text } from 'orca'
 
 import { messages } from './messages'
-import { confirmPending, isActing, isChecked, nextPageSize, pending, showMoreDrafts, shownDrafts, type AgentDraft } from './panel-state'
+import { confirmPending, isActing, isChecked, nextPageSize, pending, showMoreDrafts, shownDrafts, unreadAgents, type AgentDraft } from './panel-state'
 import type { DraftAction } from './protocol'
 
 const ACTIONS: readonly DraftAction[] = ['publish', 'discard']
@@ -51,12 +51,14 @@ export function DraftList() {
   const text = messages()
   const drafts = read(shownDrafts)
   const more = read(nextPageSize)
+  const unread = read(unreadAgents)
   return (
     <Stack gap="sm">
       <Heading level={2}>{text.drafts}</Heading>
       {drafts.map((draft) => <DraftCard key={`${draft.agent.id}:${draft.id}`} draft={draft} />)}
       {more > 0 ? <Button variant="ghost" onPress={showMoreDrafts}>{text.showMore(more)}</Button> : null}
-      {drafts.length === 0 && read(isChecked) ? <EmptyState title={text.noDrafts} description={text.noDraftsHint} icon="lightbulb" /> : null}
+      {unread.length > 0 ? <Text muted size="xs">{text.unreadDrafts(unread.map(({ label }) => label))}</Text> : null}
+      {drafts.length === 0 && unread.length === 0 && read(isChecked) ? <EmptyState title={text.noDrafts} description={text.noDraftsHint} icon="lightbulb" /> : null}
     </Stack>
   )
 }

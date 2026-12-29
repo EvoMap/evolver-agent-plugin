@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 
@@ -43,6 +43,17 @@ test('a draft action needs a known action and a plugin that can take it', async 
   const machine = fakeMachine(t, { home: proxy.env.HOME });
   await assert.rejects(actOnDraft({ agent: 'grok', action: 'delete', id: 'x' }, { env: machine.env }), /Unknown draft action "delete"/);
   assert.deepEqual(await actOnDraft({ agent: 'grok', action: 'publish', id: 'x' }, { env: machine.env }), { ok: false, text: 'evolver-plugin cannot take this now (absent).' });
+});
+
+test('an action nothing confirmed is not told as a plain refusal', async (t) => {
+  const machine = fakeMachine(t, { home: proxy.env.HOME });
+  const root = join(machine.root, 'cut-off');
+  mkdirSync(join(root, 'bin'), { recursive: true });
+  writeFileSync(join(root, 'bin', 'command.mjs'), "console.error('killed half way'); process.exit(1);");
+  machine.lists('grok', [{ name: 'evolver-plugin', path: root, version: '1.2.3' }]);
+  assert.deepEqual(await actOnDraft({ agent: 'grok', action: 'publish', id: 'x' }, { env: machine.env }), {
+    ok: false, text: 'Evolver did not confirm this (killed half way). See whether the draft is still listed before you try again.',
+  });
 });
 
 test('setup opens a terminal in the focused workspace with the agent\'s own command', async () => {

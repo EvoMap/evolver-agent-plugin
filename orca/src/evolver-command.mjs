@@ -9,7 +9,7 @@ import { runCli } from './cli.mjs';
 function answerOf(stdout) {
   try {
     const answer = JSON.parse(stdout);
-    return typeof answer?.ok === 'boolean' ? answer : null;
+    return typeof answer?.ok === 'boolean' && typeof answer.text === 'string' ? answer : null;
   } catch {
     return null;
   }

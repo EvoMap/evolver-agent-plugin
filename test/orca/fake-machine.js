@@ -6,10 +6,12 @@ import { pack } from '../../scripts/pack.mjs';
 
 const CODEX_APP_SERVER = `
 import { createInterface } from 'node:readline';
-const answers = { initialize: {}, 'hooks/list': { data: [{ hooks: HOOKS }] } };
+const answers = { initialize: {}, 'hooks/list': LISTING };
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method } = JSON.parse(line);
+  console.log('null');
   if (id !== undefined) console.log(JSON.stringify({ id, result: answers[method] }));
+  if (method === 'hooks/list') process.exit(0);
 }
 `;
 
@@ -36,7 +38,8 @@ export function fakeMachine(t, { home }) {
     root,
     script,
     lists: (cli, plugins) => script(cli, `console.log(${JSON.stringify(JSON.stringify(plugins))});`),
-    codexHooks: (hooks) => script('codex', CODEX_APP_SERVER.replace('HOOKS', JSON.stringify(hooks))),
+    codexAnswers: (listing) => script('codex', CODEX_APP_SERVER.replace('LISTING', JSON.stringify(listing))),
+    codexHooks(hooks) { this.codexAnswers({ data: [{ hooks }] }); },
     packed: (host) => {
       const folder = join(root, 'plugins', host);
       pack(host, folder, { version: '1.2.3' });

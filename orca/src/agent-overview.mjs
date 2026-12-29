@@ -41,6 +41,8 @@ export async function agentOverview(agent, { env = process.env, platform = proce
   const [status, drafts] = await Promise.all(['evolver-status', 'evolver-drafts'].map((command) => runEvolverCommand({ agent, root }, [command], options)));
   const unread = [status, drafts].find(({ answer }) => !answer);
   if (unread) return { ...found, ...unread };
+  const refused = [status, drafts].find(({ answer }) => !answer.ok);
+  if (refused) return { ...found, state: 'unknown', reason: refused.answer.text };
   const report = JSON.parse(status.answer.text);
   return {
     state: isTrusted ? 'ready' : 'untrusted',
