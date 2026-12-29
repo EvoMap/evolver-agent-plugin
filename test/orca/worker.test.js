@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+
+import { fileStoresOf } from '../../lib/runtime/store/file-stores.js';
+import { actOnDraft } from '../../orca/src/draft-action.mjs';
+import { openSetupTerminal } from '../../orca/src/setup-terminal.mjs';
+import activate from '../../orca/src/worker.mjs';
+import { fakeProxy } from '../helpers/fake-proxy.js';
+import { fakeMachine } from './fake-machine.js';
+
+let proxy;
+before(async () => { proxy = await fakeProxy(); });
+after(() => proxy.close());
+
+function orcaIn({ focused = 'w1', workspaces = [{ id: 'w1', hostId: 'local' }] } = {}) {
+  const opened = [];
+  const answers = {
+    'workspace.readContext': () => (focused ? { workspaceId: focused } : null),
+    'workspace.list': () => ({ workspaces, truncated: false }),
+    'terminal.create': (params) => { opened.push(params); return { terminalId: 't1' }; },
+  };
+  return { opened, host: { call: async (method, params) => answers[method](params) } };
+}
+
+test('a draft is discarded by its id, and a refusal is told apart from a success', async (t) => {
+  const machine = fakeMachine(t, { home: proxy.env.HOME });
+  machine.lists('grok', [{ name: 'evolver-plugin', path: machine.packed('grok'), version: '1.2.3' }]);
+  const { drafts } = fileStoresOf({ dir: join(proxy.env.HOME, '.evolver', 'state'), agent: 'grok' });
+  await drafts.update(() => ['1234567890', 'other'].map((id) => ({ id, title: id, summary: '', assets: [], sessionId: 's' })));
+  const act = (action, id) => actOnDraft({ agent: 'grok', action, id }, { env: machine.env });
+
+  assert.deepEqual(await act('discard', '1234567890'), { ok: true, text: 'Discarded "1234567890".' });
+  assert.deepEqual((await drafts.read()).map(({ id }) => id), ['other']);
+  const refused = await act('publish', '1234567890');
+  assert.equal(refused.ok, false);
+  assert.equal(refused.text, 'No draft matches "1234567890".');
+});
+
+test('a draft action needs a known action and a plugin that can take it', async (t) => {
+  const machine = fakeMachine(t, { home: proxy.env.HOME });
+  await assert.rejects(actOnDraft({ agent: 'grok', action: 'delete', id: 'x' }, { env: machine.env }), /Unknown draft action "delete"/);
+  assert.deepEqual(await actOnDraft({ agent: 'grok', action: 'publish', id: 'x' }, { env: machine.env }), { ok: false, text: 'evolver-plugin cannot take this now (absent).' });
+});
+
+test('setup opens a terminal in the focused workspace with the agent\'s own command', async () => {
+  const orca = orcaIn();
+  assert.deepEqual(await openSetupTerminal(orca, { agent: 'codex', step: 'install' }), { opened: true });
+  assert.deepEqual(await openSetupTerminal(orca, { agent: 'codex', step: 'trust' }), { opened: true });
+  assert.deepEqual(orca.opened, [
+    { workspaceId: 'w1', title: 'Evolver · Codex', command: 'codex plugin marketplace add EvoMap/evolver-agent-plugin && codex plugin add evolver-plugin@evomap' },
+    { workspaceId: 'w1', title: 'Evolver · Codex', command: 'codex' },
+  ]);
+});
+
+test('Grok installs again although it refuses a marketplace it already has', async (t) => {
+  const machine = fakeMachine(t, { home: proxy.env.HOME });
+  const installed = join(machine.root, 'installed');
+  machine.script('grok', `
+import { writeFileSync } from 'node:fs';
+if (process.argv.includes('marketplace')) process.exit(1);
+writeFileSync(${JSON.stringify(installed)}, process.argv.slice(2).join(' '));
+`);
+  const orca = orcaIn();
+  await openSetupTerminal(orca, { agent: 'grok', step: 'install' });
+  execFileSync('/bin/sh', ['-c', orca.opened[0].command], { env: machine.env });
+  assert.ok(existsSync(installed));
+});
+
+test('setup never runs on another host, where the agents the panel shows are not', async () => {
+  const rows = [
+    ['no_workspace', orcaIn({ focused: null })],
+    ['not_local', orcaIn({ workspaces: [{ id: 'w1', hostId: 'ssh:box' }] })],
+    ['not_local', orcaIn({ workspaces: [] })],
+  ];
+  for (const [reason, orca] of rows) {
+    assert.deepEqual(await openSetupTerminal(orca, { agent: 'grok', step: 'install' }), { opened: false, reason });
+    assert.deepEqual(orca.opened, []);
+  }
+  assert.deepEqual(await openSetupTerminal(orcaIn({ workspaces: [{ id: 'w1', hostId: null }] }), { agent: 'grok', step: 'install' }), { opened: true });
+});
+
+test('a step an agent does not have is refused', async () => {
+  await assert.rejects(openSetupTerminal(orcaIn(), { agent: 'grok', step: 'trust' }), /Grok has no "trust" step/);
+});
+
+test('the worker answers the three requests the panel makes', () => {
+  const handled = [];
+  activate({ panels: { handle: (name) => handled.push(name) } });
+  assert.deepEqual(handled, ['agent.overview', 'agent.setup', 'draft.act']);
+});

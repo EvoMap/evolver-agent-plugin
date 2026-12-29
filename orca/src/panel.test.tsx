@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 EvoMap
+
+import { afterEach, assert, mockHost, mount, test, type TestPanel } from 'orca/testing'
+
+import * as panel from './panel'
+import type { AgentId, AgentOverview, Draft } from './protocol'
+
+const draft = (id: string): Draft => ({ id, title: `Lesson ${id}`, summary: `What ${id} taught.` })
+const ready = (drafts: Draft[] = [], extra = {}): AgentOverview => ({
+  state: 'ready',
+  version: '1.2.3',
+  evolver: { engine: { running: true, isSignedIn: true }, lastDistillation: 'No distillation has run yet.', publishesByItself: false, drafts, ...extra },
+})
+const everyAgentIs = (overview: AgentOverview): Record<AgentId, AgentOverview> => ({ 'claude-code': overview, codex: overview, grok: overview, antigravity: overview })
+
+let view: TestPanel | undefined
+afterEach(() => view?.unmount())
+
+async function shown(overviews: Record<AgentId, AgentOverview>, requests = {}, options = {}) {
+  const host = mockHost({ requests: { 'agent.overview': ({ agent }: { agent: AgentId }) => overviews[agent], ...requests } })
+  view = await mount(panel, { host, ...options })
+  return view
+}
+const texts = (opened: TestPanel) => JSON.stringify(opened.tree())
+
+test('each state offers the one step that moves it on', async () => {
+  const setups: unknown[] = []
+  const opened = await shown(
+    { 'claude-code': { state: 'missing' }, codex: { ...ready(), state: 'untrusted' } as AgentOverview, grok: { state: 'outdated', version: '1.0.23' }, antigravity: { state: 'absent' } },
+    { 'agent.setup': (input: unknown) => { setups.push(input); return { opened: true } } },
+  )
+  await opened.press({ text: 'Install' })
+  await opened.press({ text: 'Review hooks' })
+  await opened.press({ text: 'Update' })
+  assert.deepEqual(setups, [{ agent: 'claude-code', step: 'install' }, { agent: 'codex', step: 'trust' }, { agent: 'grok', step: 'update' }])
+  assert.match(texts(opened), /Opened a terminal for Grok/)
+  assert.match(texts(opened), /Not on this computer/)
+  assert.deepEqual(opened.errors, [])
+  assert.deepEqual(opened.refusals, [])
+})
+
+test('setup says why no terminal opened', async () => {
+  const opened = await shown(everyAgentIs({ state: 'missing' }), { 'agent.setup': () => ({ opened: false, reason: 'not_local' }) })
+  await opened.press(opened.findAll({ text: 'Install' })[0])
+  assert.match(texts(opened), /Open a workspace on this computer first/)
+})
+
+test('a draft is published only after a second press, and then leaves the list', async () => {
+  const acted: unknown[] = []
+  const overviews = { ...everyAgentIs({ state: 'missing' }), grok: ready([draft('a1')]) }
+  const opened = await shown(overviews, {
+    'draft.act': (input: unknown) => { acted.push(input); overviews.grok = ready([]); return { ok: true, text: 'Submitted "Lesson a1".' } },
+  })
+  await opened.press({ text: 'Publish' })
+  assert.deepEqual(acted, [])
+  await opened.press({ text: 'Publish to the Hub' })
+  assert.deepEqual(acted, [{ agent: 'grok', action: 'publish', id: 'a1' }])
+  assert.match(texts(opened), /Submitted \\"Lesson a1\\"/)
+  assert.equal(opened.find({ text: 'Lesson a1' }), null)
+})
+
+test('backing out of a discard keeps the draft', async () => {
+  const opened = await shown({ ...everyAgentIs({ state: 'missing' }), grok: ready([draft('a1')]) })
+  await opened.press({ text: 'Discard' })
+  await opened.press({ text: 'Cancel' })
+  assert.notEqual(opened.find({ text: 'Publish' }), null)
+})
+
+test('a refused draft stays, with the reason', async () => {
+  const opened = await shown({ ...everyAgentIs({ state: 'missing' }), grok: ready([draft('a1')]) }, { 'draft.act': () => ({ ok: false, text: 'The Hub refused it.' }) })
+  await opened.press({ text: 'Discard' })
+  await opened.press({ text: 'Discard for good' })
+  assert.match(texts(opened), /The Hub refused it\./)
+  assert.notEqual(opened.find({ text: 'Lesson a1' }), null)
+})
+
+test('a long list opens ten at a time', async () => {
+  const many = Array.from({ length: 23 }, (_, index) => draft(`n${index}`))
+  const opened = await shown({ ...everyAgentIs({ state: 'missing' }), grok: ready(many) })
+  assert.equal(opened.findAll({ text: 'Publish' }).length, 10)
+  await opened.press({ text: 'Show 10 more' })
+  await opened.press({ text: 'Show 3 more' })
+  assert.equal(opened.findAll({ text: 'Publish' }).length, 23)
+})
+
+test('the engine line says what to do when it is stopped or signed out', async () => {
+  const stopped = await shown({ ...everyAgentIs({ state: 'missing' }), grok: ready([], { engine: { running: false, isSignedIn: false } }) })
+  assert.match(texts(stopped), /Start a session in an agent that has the plugin/)
+  await stopped.unmount()
+  const signedOut = await shown({ ...everyAgentIs({ state: 'missing' }), grok: ready([], { engine: { running: true, isSignedIn: false } }) })
+  assert.match(texts(signedOut), /\/evolver-login/)
+})
+
+test('one agent that cannot be checked never hides the others', async () => {
+  const host = mockHost({ requests: { 'agent.overview': ({ agent }: { agent: AgentId }) => { if (agent === 'codex') throw new Error('worker stopped'); return ready() } } })
+  view = await mount(panel, { host })
+  assert.match(texts(view), /worker stopped/)
+  assert.equal(view.findAll({ text: 'Ready' }).length, 3)
+})
+
+test('the panel speaks Chinese when Orca does', async () => {
+  const opened = await shown(everyAgentIs({ state: 'missing' }), {}, { locale: 'zh-CN' })
+  assert.equal(opened.findAll({ text: '安装' }).length, 4)
+})

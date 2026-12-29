@@ -1,0 +1,21 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "id": "evolver",
+  "name": "Evolver",
+  "version": "0.1.0",
+  "description": "Set up Evolver for the coding agents you run in Orca, and review what they learned.",
+  "author": { "name": "EvoMap", "url": "https://evomap.ai" },
+  "repository": "https://github.com/EvoMap/evolver-agent-plugin",
+  "license": "MIT",
+  "icon": "assets/icon.png",
+  "engines": { "orca": ">=1.4.247" },
+  "execution": "trusted-worker",
+  "main": "src/worker.mjs",
+  "contributes": {
+    "panels": [
+      { "id": "evolver", "title": "Evolver", "icon": "lightbulb", "ui": "components", "entry": "src/panel.tsx" }
+    ]
+  },
+  "capabilities": [{ "kind": "workspace:read" }, { "kind": "terminal:send" }]
+}
