@@ -129,6 +129,24 @@ test('a listing that fails, hangs or answers something else is reported, not gue
   assert.deepEqual(await agentOverview('codex', { env: machine.env, timeoutMs: 300 }), { state: 'unknown', reason: 'codex did not answer in time.' });
 });
 
+test('a listing ends in time even while a process it started holds its output open', async (t) => {
+  const machine = machineOf(t);
+  machine.script('agy', `
+import { spawn } from 'node:child_process';
+spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'inherit' });
+setInterval(() => {}, 1000);
+`);
+  const startedAt = Date.now();
+  assert.deepEqual(await agentOverview('antigravity', { env: machine.env, timeoutMs: 500 }), { state: 'unknown', reason: 'agy did not answer in time.' });
+  assert.ok(Date.now() - startedAt < 4_000);
+});
+
+test('a listing ended by a signal names the signal', async (t) => {
+  const machine = machineOf(t);
+  machine.script('agy', "process.kill(process.pid, 'SIGKILL');");
+  assert.deepEqual(await agentOverview('antigravity', { env: machine.env }), { state: 'unknown', reason: 'agy failed (SIGKILL).' });
+});
+
 test('a hook listing of another shape is reported, and never ends the worker', async (t) => {
   const machine = machineOf(t);
   for (const listing of [{}, null, { data: [{}] }, { data: [null] }]) {

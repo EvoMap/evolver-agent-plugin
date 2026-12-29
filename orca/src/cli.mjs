@@ -25,7 +25,7 @@ export function runCli(command, args, { env, timeoutMs }) {
       if (!error) return resolve({ ok: true, stdout });
       if (error.code === 'ENOENT') return resolve(notFoundIn(home));
       if (error.killed) return resolve(unanswered(command));
-      return resolve(unknown(lastLineOf(stderr) || lastLineOf(stdout) || `${command} failed (${error.code}).`));
+      return resolve(unknown(lastLineOf(stderr) || lastLineOf(stdout) || `${command} failed (${error.code ?? error.signal}).`));
     });
   });
 }
