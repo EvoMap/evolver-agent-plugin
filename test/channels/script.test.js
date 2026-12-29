@@ -50,6 +50,23 @@ test('arguments come from the command line, else from stdin', async () => {
   assert.match(await run('evolver-drafts', { input: 'discard 2\n' }), /^No draft matches "2"/);
 });
 
+test('--json before the command answers with the outcome and the drafts, for a program to read', async () => {
+  const { drafts } = fileStoresOf({ dir: profile.stateDir(proxy.env), agent: profile.name });
+  await drafts.update(() => [{ id: 'abc1234567', title: 'Retry with backoff', summary: 'Cap the attempts.', assets: [{ type: 'Gene' }], sessionId: 's1' }]);
+  const json = async (...argv) => JSON.parse(await run('--json', { argv }));
+
+  assert.deepEqual((await json('evolver-drafts')).drafts, [{ id: 'abc1234567', title: 'Retry with backoff', summary: 'Cap the attempts.' }]);
+  assert.deepEqual(await json('evolver-drafts', 'discard', 'nope'), { ok: false, text: 'No draft matches "nope".\n\n1 distilled draft waiting for review:\n1. Retry with backoff (abc1234567) — Cap the attempts.\nPublish one to the EvoMap Hub with `/evolver-drafts publish <number>`, or drop it with `/evolver-drafts discard <number>`.' });
+  assert.deepEqual(await json('evolver-drafts', 'discard', 'abc1234567'), { ok: true, text: 'Discarded "Retry with backoff".' });
+  assert.deepEqual(await json('evolver-drafts'), { ok: true, text: 'No distilled drafts are waiting.', drafts: [] });
+});
+
+test('--json answers an unknown command as a failure', async () => {
+  const answer = JSON.parse(await run('--json', { argv: ['evolver-nope'] }));
+  assert.equal(answer.ok, false);
+  assert.match(answer.text, /^Unknown command evolver-nope\. Usage: /);
+});
+
 test('a search from a terminal books its strategy on no session, so the same search finds it again', async () => {
   const first = await run('evolver-search', { argv: ['flaky', 'redis', 'connection', 'retries'] });
   assert.match(first, /Fix flaky Redis connection retries/);

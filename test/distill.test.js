@@ -80,6 +80,12 @@ test('a draft is named by its list number or a unique id prefix', () => {
   assert.equal(draftNamed(drafts, ''), null);
 });
 
+test('a whole id names its draft even when it is all digits, which otherwise count as a place in the list', () => {
+  const drafts = [{ id: 'aa11' }, { id: '1234567890' }];
+  assert.equal(draftNamed(drafts, '1234567890')?.id, '1234567890');
+  assert.equal(draftNamed(drafts, '1').id, 'aa11');
+});
+
 test('a draft goes to submit with its receipt, or as a candidate without one, under a stable request id', () => {
   const assets = [{ type: 'Gene' }, { type: 'Capsule' }];
   const receipt = { receiptId: 'r' };
