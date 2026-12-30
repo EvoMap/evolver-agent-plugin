@@ -1136,6 +1136,48 @@ test('a private preview is stored by the Proxy only when published, then offered
   assert.deepEqual(await ports.drafts.read(), []);
 });
 
+test('confirming a displayed draft rejects a same-id replacement before sending or discarding it', async () => {
+  const { ports, requests } = memoryPorts();
+  const run = (args = '') => runCommand(ports, { sessionId: 's1', name: 'evolver-drafts', args });
+  const original = { id: '1', title: 'Draft to review', summary: 'Same text', sessionId: 's1', assets: [DRAFTED.gene, DRAFTED.capsule] };
+  const replacement = { ...original, assets: [DRAFTED.gene, { ...DRAFTED.capsule, asset_id: 'sha256:replacement' }] };
+  await ports.drafts.update(() => [original]);
+  const [reviewed] = (await run()).drafts;
+  await ports.drafts.update(() => [replacement]);
+
+  for (const action of ['publish-exact', 'discard-exact']) {
+    const refused = await run(`${action} ${reviewed.id} ${reviewed.revision}`);
+    assert.equal(refused.ok, false);
+    assert.match(refused.text, /draft changed or is no longer available/i);
+  }
+  assert.deepEqual(requests, []);
+  assert.deepEqual(await ports.drafts.read(), [replacement]);
+  const [current] = (await run()).drafts;
+  assert.notEqual(current.revision, reviewed.revision);
+  assert.equal((await run(`publish-exact 01 ${current.revision}`)).ok, false, 'exact actions refuse an ordinal alias');
+  assert.deepEqual(requests, []);
+  assert.equal((await run(`publish-exact ${current.id} ${current.revision}`)).ok, true);
+  assert.deepEqual(requests.map(({ path, body }) => [path, body.assets]), [['/asset/submit-candidate', replacement.assets]]);
+  assert.deepEqual(await ports.drafts.read(), []);
+});
+
+test('a discard preserves a same-id replacement written before the state update', async () => {
+  const { ports } = memoryPorts();
+  const original = { id: 'shared', title: 'Original', summary: '', sessionId: 's1', assets: [] };
+  const replacement = { ...original, title: 'Replacement' };
+  const update = ports.drafts.update;
+  await update(() => [original]);
+  ports.drafts.update = async (mutate) => {
+    await update(() => [replacement]);
+    return update(mutate);
+  };
+
+  const result = await runCommand(ports, { sessionId: 's1', name: 'evolver-drafts', args: 'discard 1' });
+  assert.equal(result.ok, false);
+  assert.match(result.text, /draft changed or is no longer available/i);
+  assert.deepEqual(await ports.drafts.read(), [replacement]);
+});
+
 test('a failed background range releases the unrun ranges so the same process can retry', async () => {
   const made = await fixedSession({ model: modelAnswering(), distillAnswer: { status: 'stored', gene: DRAFTED.gene } });
   const { ports, requests } = made;

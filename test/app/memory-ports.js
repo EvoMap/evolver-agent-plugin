@@ -1,6 +1,6 @@
 // In-memory ports: the use cases run against these without a filesystem, a process or a network.
 
-import { rangeReferenceOf } from '../../lib/runtime/store/file-stores.js';
+import { draftRevisionOf, rangeReferenceOf } from '../../lib/runtime/store/file-stores.js';
 import { recipeSearchAnswer } from '../helpers/recipe-search.js';
 
 export const ASSET = {
@@ -119,7 +119,7 @@ export function memoryPorts({ assets = [ASSET], recipes = [], stepAssets = [], d
       },
     },
     candidates: { ...table({}), referenceOf: rangeReferenceOf },
-    drafts: table([]),
+    drafts: { ...table([]), revisionOf: draftRevisionOf },
     outcomes: table([]),
     corpus: table([]),
     draftCorrections: {
