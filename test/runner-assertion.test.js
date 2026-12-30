@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -115,7 +115,8 @@ test('invalid and conflicting observations cannot survive clipping or become ord
 });
 
 function rollout(t) {
-  const home = mkdtempSync(join(tmpdir(), 'codex-session-'));
+  // Temporary paths can contain a short Windows alias or a symlink. A trusted fixture needs its real path.
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'codex-session-')));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const dir = join(home, 'sessions', '2026', '01', '21');
   mkdirSync(dir, { recursive: true });
