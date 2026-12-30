@@ -13,6 +13,7 @@ import { transcripts } from '../../runtime/transcripts.js';
 
 const SCRIPT = fileURLToPath(new URL('../../../bin/command.mjs', import.meta.url));
 const POST_FLAG = '--post';
+const JSON_FLAG = '--json';
 // A command run from a terminal belongs to no session; it reads the agent's state as a whole.
 export const TERMINAL_SESSION = 'terminal';
 
@@ -33,7 +34,8 @@ function readAll(stdin) {
  * (a heredoc, which a host's raw substitution cannot break out of). The channel reads its own input: the session is
  * the agent's `commands.sessionOf(env)`, else EVOLVER_SESSION_ID, else none (then a distill acts on the newest
  * range), and the project is the directory the script runs in. `--post <writtenFor>` hands over a Gene the
- * agent's own model wrote. The answer is the agent's `commands.scriptAnswer(result, script)`, printed as text;
+ * agent's own model wrote. `--json` before the command answers `{ ok, text, drafts? }` for a program to read. Any
+ * other answer is the agent's `commands.scriptAnswer(result, script)`, printed as text;
  * `script` carries the session it named (null from a terminal), this script's path, a fresh nonce and the state
  * folder, for an answer that tells the agent how to call the script again.
  */
@@ -42,12 +44,17 @@ function usageOf(agent, name) {
   return [`${name ? `Unknown command ${name}. ` : ''}Usage: node bin/command.mjs ${agent} <command> [arguments]`, ...lines].join('\n');
 }
 
-export async function runCommandScript(agent, name, { argv = [], stdin = process.stdin, stdout = process.stdout, env = process.env, exit = process.exit, profileOf = profileNamed } = {}) {
+const jsonAnswerOf = ({ ok, text, drafts }) => JSON.stringify({ ok, text, ...(drafts && { drafts }) });
+
+export async function runCommandScript(agent, first, { argv: rest = [], stdin = process.stdin, stdout = process.stdout, env = process.env, exit = process.exit, profileOf = profileNamed } = {}) {
+  const isJson = first === JSON_FLAG;
+  const [name, ...argv] = isJson ? rest : [first, ...rest];
   const write = (text) => stdout.write(String(text ?? ''), () => exit(0));
+  const refuse = (text) => write(isJson ? jsonAnswerOf({ ok: false, text }) : text);
   const profile = await profileOf(agent).catch(() => null);
-  if (!profile) return write(`No agent named "${agent}".`);
+  if (!profile) return refuse(`No agent named "${agent}".`);
   const postAt = argv.indexOf(POST_FLAG);
-  if (postAt < 0 && !commandNamed(name)) return write(usageOf(agent, name));
+  if (postAt < 0 && !commandNamed(name)) return refuse(usageOf(agent, name));
   const commandLine = (postAt >= 0 ? argv.slice(0, postAt) : argv).join(' ').trim();
   // stdin is read only where something is written to it: a posted Gene, or the arguments an inline-script host's
   // command file passes in a heredoc. Any other caller, a terminal included, may hold it open and never write.
@@ -62,5 +69,5 @@ export async function runCommandScript(agent, name, { argv = [], stdin = process
   const result = postAt >= 0
     ? await driver.direct(at, { gene: input, writtenFor: argv[postAt + 1] })
     : await driver.direct(at, { command: { name, args: input } });
-  return write(profile.commands.scriptAnswer(result, script));
+  return write(isJson ? jsonAnswerOf(result) : profile.commands.scriptAnswer(result, script));
 }

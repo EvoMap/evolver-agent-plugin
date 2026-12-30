@@ -40,6 +40,10 @@ export function rangeReferenceOf(sessionId, { at, changedAt, turns }) {
   return `v2-${crypto.createHash('sha256').update(JSON.stringify([sessionId, at, changedAt, sources])).digest('base64url')}`;
 }
 
+export function draftRevisionOf(draft) {
+  return crypto.createHash('sha256').update(JSON.stringify(draft)).digest('hex');
+}
+
 export function contentHashOf(file) {
   try {
     return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -271,7 +275,7 @@ export function fileStoresOf({ dir, agent }) {
     notes,
     baseline,
     candidates: { ...rangeStore(file('distill-ranges'), file('distill-pending')), referenceOf: rangeReferenceOf },
-    drafts: tableStore(file('distill-drafts'), []),
+    drafts: { ...tableStore(file('distill-drafts'), []), revisionOf: draftRevisionOf },
     outcomes: tableStore(file('distill-outcomes'), []),
     corpus: tableStore(file('distill-corpus'), []),
     draftCorrections,

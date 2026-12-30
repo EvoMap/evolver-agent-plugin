@@ -28,6 +28,8 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
+      - run: git fetch --depth 1 origin release:refs/remotes/origin/release
+      - run: node scripts/check-orca-version.mjs origin/release
       - run: npm test
       - run: npm run pack
 

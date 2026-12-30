@@ -285,6 +285,17 @@ stamped one from the packed manifest; Antigravity installs from a clone of it. O
 from npm: the same tag publishes `dist/opencode` as `@evomap/evolver-opencode` and `dist/dsh` as `@evomap/dsh-evolver`,
 each skipped when npm already holds that version.
 
+**The Orca panel.** `orca/` is a plugin for the Orca desktop app and no host: it takes part in no turn. Orca's own
+hooks cannot carry recall (they wait 2 s at most, and none fires for a prompt a person types), so the agents Orca runs
+keep their own `evolver-plugin` and the panel only manages those. Its worker asks each agent's CLI for its plugins
+(Codex's app server for its hooks, whose trust a changed plugin loses), then runs the installed plugin's own
+`bin/command.mjs <agent> --json <command>`, which answers `{ ok, text, drafts? }`; so the panel always reads with the
+code that is installed, and a plugin that cannot answer is shown as needing an update. It never signs in, which could
+install the engine. Orca installs the `orca/` folder alone, as it is on the tagged commit: it imports nothing outside
+itself, needs no build, and is the one place on `main` that names a version. Orca's catalog keeps the first bytes it
+lists under a version, so CI refuses a changed `orca/` whose version the `release` branch already holds
+(`scripts/check-orca-version.mjs`).
+
 **Engine.** When no Proxy of `2.0.62` or newer answers, a session start installs or upgrades `@evomap/evolver` under
 `<state>/<host>-engine/` in the background and starts its Proxy, without the self-update service.
 
@@ -295,6 +306,7 @@ each skipped when npm already holds that version.
                        marketplace manifests, where each host reads them
 bin/                   entries: hook.mjs, worker.mjs, command.mjs, mcp.mjs, relay.mjs <host>
 hosts/<host>/          profile.js and its pure readers; dist/ holds what the host installs
+orca/                  the panel for the Orca desktop app, installed as it is
 lib/channels/          how events arrive (hook, script, plugin, relay, mcp, worker)
 lib/agent/             profiles, the canonical events, the driver
 lib/app/               use cases over ports
@@ -303,7 +315,7 @@ lib/*.js, lib/turn/, lib/distill/, lib/session/
                        host-neutral pure rules: recall ranking, Recipe expansion, redaction, reuse
                        reports and their evidence, outbox, injection ledger, follow-up labels, retention,
                        verification, savings, turn summary, distillation and drafts
-scripts/               pack.mjs, publish-tag.sh
+scripts/               pack.mjs, publish-tag.sh, check-orca-version.mjs
 ```
 
 ## Design decisions
@@ -521,7 +533,11 @@ npm run test:kimi
 npm run test:minimax
 npx -p typescript tsc -p .
 npm run validate
+orca plugin test orca && orca plugin check orca
 ```
+
+The panel's own tests run in Orca's kit (`orca plugin test`, Orca 1.4.326), so CI, which has no Orca, runs only its
+worker's, in `test/orca/`. `orca plugin types orca` writes the typings `npx -p typescript tsc -p orca` reads.
 
 `tsconfig.json` reads `.claude/types/claude-code.d.ts`; write it with `/plugin-types` after each Claude Code
 update. `npm run validate` packs `dist/claude-code` and runs `claude plugin validate` on it, which needs Claude Code

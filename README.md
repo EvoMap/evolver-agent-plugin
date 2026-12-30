@@ -202,6 +202,13 @@ injections, undelivered reports), so nothing is lost on the way over.
 - **An MCP client without hooks:** in a checkout, `npm ci` (the server needs the MCP SDK), then register
   `node <checkout>/bin/mcp.mjs mcp-generic` as an stdio MCP server.
 
+## Orca panel
+
+[`orca/`](orca/README.md) is a plugin for [Orca](https://github.com/stablyai/orca), the desktop app that runs several
+agents side by side. Orca is no host: each agent in it recalls, reports and distills through its own `evolver-plugin`.
+The panel installs and updates those plugins, says when Codex needs its hooks trusted again, and lists the drafts to
+publish or discard. To try a checkout, run `orca plugin dev watch orca`, which asks before it loads the plugin.
+
 ## Commands
 
 | Command | What it does |

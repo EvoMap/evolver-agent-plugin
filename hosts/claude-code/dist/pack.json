@@ -1,5 +1,5 @@
 {
-  "entries": ["bin/relay.mjs"],
+  "entries": ["bin/relay.mjs", "bin/command.mjs"],
   "root": {
     ".claude-plugin/plugin.json": "hosts/claude-code/dist/.claude-plugin/plugin.json",
     ".claude-plugin/marketplace.json": "hosts/claude-code/dist/.claude-plugin/marketplace.json",

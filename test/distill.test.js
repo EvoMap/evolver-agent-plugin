@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { draftNamed, draftOf, draftsListText, skipReasonOf, submitRequestOf, withDraft, withoutDraft } from '../lib/distill.js';
+import { draftNamed, draftOf, draftsListText, skipReasonOf, submitRequestOf, withDraft, withoutDraftSnapshot } from '../lib/distill.js';
 import { baseFor, isCurrentRange, settledRange, withClosedRange, withCorrection, withoutExpiredLeftovers, withoutWorkTurn, withWorkTurn } from '../lib/distill/range.js';
 import { corpusEntryOf } from '../lib/distill/corpus.js';
 
@@ -68,7 +68,7 @@ test('drafts are deduplicated by id and retained until explicitly removed', () =
   assert.equal(many[0].id, 'd0');
   const later = 9 * 24 * 60 * 60 * 1000;
   assert.deepEqual(withDraft([draft('old')], draft('new', later)).map((d) => d.id), ['old', 'new']);
-  assert.deepEqual(withoutDraft([draft('a'), draft('b')], 'a').map((d) => d.id), ['b']);
+  assert.deepEqual(withoutDraftSnapshot([draft('a'), draft('b')], draft('a')).map((d) => d.id), ['b']);
 });
 
 test('a draft is named by its list number or a unique id prefix', () => {
@@ -78,6 +78,12 @@ test('a draft is named by its list number or a unique id prefix', () => {
   assert.equal(draftNamed(drafts, 'aa'), null);
   assert.equal(draftNamed(drafts, '9'), null);
   assert.equal(draftNamed(drafts, ''), null);
+});
+
+test('a whole id names its draft even when it is all digits, which otherwise count as a place in the list', () => {
+  const drafts = [{ id: 'aa11' }, { id: '1234567890' }];
+  assert.equal(draftNamed(drafts, '1234567890')?.id, '1234567890');
+  assert.equal(draftNamed(drafts, '1').id, 'aa11');
 });
 
 test('a draft goes to submit with its receipt, or as a candidate without one, under a stable request id', () => {

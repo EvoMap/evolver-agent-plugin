@@ -86,28 +86,25 @@ export function withoutDraftsForTurn(drafts, sessionId, turn, sessionEpoch) {
   return kept.length === drafts.length ? undefined : kept;
 }
 
-export function withoutDraft(drafts, id) {
-  return (Array.isArray(drafts) ? drafts : []).filter((draft) => draft.id !== id);
-}
-
 export function withStoredDraft(drafts, draft, stored) {
   const snapshot = JSON.stringify(draft);
   return drafts.map((row) => JSON.stringify(row) === snapshot ? stored : row);
 }
 
-// A same-id replacement saved while the Proxy was answering differs from the submitted snapshot and stays.
-export function withoutSubmittedDraft(drafts, submitted) {
-  const snapshot = JSON.stringify(submitted);
-  const kept = drafts.filter((draft) => draft.id !== submitted.id || JSON.stringify(draft) !== snapshot);
+// A same-id replacement written after lookup differs from the selected snapshot and stays.
+export function withoutDraftSnapshot(drafts, selected) {
+  const snapshot = JSON.stringify(selected);
+  const kept = drafts.filter((draft) => draft.id !== selected.id || JSON.stringify(draft) !== snapshot);
   return kept.length < drafts.length ? kept : undefined;
 }
 
-// `1` names the first listed draft; anything else is matched as an id prefix
-// so a copied id works too.
+// A whole id names its draft; else `1` names the first listed one, and anything else is matched as an id prefix.
 export function draftNamed(drafts, selector) {
   const wanted = String(selector ?? '').trim();
   if (!wanted) return null;
   const list = Array.isArray(drafts) ? drafts : [];
+  const exact = list.find((draft) => draft.id === wanted);
+  if (exact) return exact;
   if (/^\d+$/.test(wanted)) return list[Number(wanted) - 1] ?? null;
   const matches = list.filter((draft) => draft.id.startsWith(wanted));
   return matches.length === 1 ? matches[0] : null;
