@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { fileStoresOf } from '../../lib/runtime/store/file-stores.js';
 import { agentOverview } from '../../orca/src/agent-overview.mjs';
+import { listCodexHooks } from '../../orca/src/codex-hooks.mjs';
 import { fakeProxy } from '../helpers/fake-proxy.js';
 import { fakeMachine } from './fake-machine.js';
 
@@ -202,6 +203,13 @@ test('a hook listing of another shape is reported, and never ends the worker', a
   }
 });
 
+test('a long hook listing is read whole, as Codex wrote it', async (t) => {
+  const machine = machineOf(t);
+  const hooks = Array.from({ length: 200 }, (_, index) => ({ key: `hook-${index}`, command: "echo $$ $& $' ".padEnd(1_000, '.') }));
+  machine.codexHooks(hooks);
+  assert.deepEqual(await listCodexHooks({ env: machine.env, timeoutMs: 20_000 }), { ok: true, hooks });
+});
+
 test('a home folder that is gone is not taken for an agent that is', async (t) => {
   const machine = machineOf(t);
   machine.lists('claude', []);
@@ -222,6 +230,8 @@ test('a command the plugin could not carry out shows its own reason', async (t) 
   };
   plugin({ ok: false, text: '/evolver-status failed: state is locked' });
   assert.deepEqual(await agentOverview('grok', { env: machine.env }), { state: 'unknown', version: '1.2.3', reason: '/evolver-status failed: state is locked' });
+  plugin({ ok: true, text: JSON.stringify({ settings: {} }) });
+  assert.deepEqual(await agentOverview('grok', { env: machine.env }), { state: 'outdated', version: '1.2.3' }, 'a draft answer without drafts');
   plugin({ ok: true });
   assert.deepEqual(await agentOverview('grok', { env: machine.env }), { state: 'outdated', version: '1.2.3' });
 });

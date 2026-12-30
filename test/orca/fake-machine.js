@@ -11,7 +11,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   const { id, method } = JSON.parse(line);
   console.log('null');
   if (id !== undefined) console.log(JSON.stringify({ id, result: answers[method] }));
-  if (method === 'hooks/list') process.exit(0);
+  if (method === 'hooks/list') break;
 }
 `;
 
@@ -38,7 +38,7 @@ export function fakeMachine(t, { home }) {
     root,
     script,
     lists: (cli, plugins) => script(cli, `console.log(${JSON.stringify(JSON.stringify(plugins))});`),
-    codexAnswers: (listing) => script('codex', CODEX_APP_SERVER.replace('LISTING', JSON.stringify(listing))),
+    codexAnswers: (listing) => script('codex', CODEX_APP_SERVER.replace('LISTING', () => JSON.stringify(listing))),
     codexHooks(hooks) { this.codexAnswers({ data: [{ hooks }] }); },
     packed: (host) => {
       const folder = join(root, 'plugins', host);

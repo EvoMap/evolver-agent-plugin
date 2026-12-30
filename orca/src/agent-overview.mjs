@@ -46,6 +46,7 @@ export async function agentOverview(agent, { env = process.env, platform = proce
   if (unread) return { ...found, ...unread };
   const refused = [status, drafts].find(({ answer }) => !answer.ok);
   if (refused) return { ...found, state: 'unknown', reason: refused.answer.text };
+  if (!Array.isArray(drafts.answer.drafts)) return { ...found, state: 'outdated' };
   const report = JSON.parse(status.answer.text);
   const hookState = promptHookEnabled === false ? 'recall-disabled' : 'ready';
   const recallState = report.settings?.recall === false ? 'recall-disabled-by-settings' : hookState;
