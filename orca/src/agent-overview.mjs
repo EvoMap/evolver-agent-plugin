@@ -45,8 +45,9 @@ export async function agentOverview(agent, { env = process.env, platform = proce
   if (refused) return { ...found, state: 'unknown', reason: refused.answer.text };
   const report = JSON.parse(status.answer.text);
   const hookState = promptHookEnabled === false ? 'recall-disabled' : 'ready';
+  const recallState = report.settings?.recall === false ? 'recall-disabled-by-settings' : hookState;
   return {
-    state: isTrusted ? hookState : 'untrusted',
+    state: isTrusted ? recallState : 'untrusted',
     ...versionOf(found, root, report),
     evolver: evolverOf(report, drafts.answer.drafts),
   };

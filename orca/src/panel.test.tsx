@@ -83,6 +83,18 @@ test('turning off Codex recall still leaves its drafts available', async () => {
   assert.equal(opened.find({ text: 'Lesson c1' }), null)
 })
 
+test('turning off recall in settings explains the setting and leaves drafts available', async () => {
+  const opened = await shown({
+    ...everyAgentIs({ state: 'missing' }),
+    'claude-code': { ...ready([draft('s1')]), state: 'recall-disabled-by-settings' },
+  })
+  assert.notEqual(opened.find({ text: 'Recall off' }), null)
+  assert.match(texts(opened), /Automatic recall is turned off in the Evolver settings/)
+  assert.doesNotMatch(texts(opened), /UserPromptSubmit|cannot be read/)
+  assert.notEqual(opened.find({ text: 'Publish' }), null)
+  assert.notEqual(opened.find({ text: 'Discard' }), null)
+})
+
 test('backing out of a discard keeps the draft', async () => {
   const opened = await shown({ ...everyAgentIs({ state: 'missing' }), grok: ready([draft('a1')]) })
   await opened.press({ text: 'Discard' })

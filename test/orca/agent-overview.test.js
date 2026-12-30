@@ -90,6 +90,18 @@ test('Codex shows its drafts when the prompt hook is disabled or missing', async
   assert.deepEqual(await agentOverview('codex', { env: machine.env }), { state: 'disabled' });
 });
 
+test('the panel shows recall turned off by the effective Evolver settings', async (t) => {
+  const machine = machineOf(t);
+  machine.codexHooks([codexHook(machine.packed('codex'), 'trusted')]);
+  machine.lists('claude', [claudeEntry(machine.packed('claude-code'))]);
+
+  for (const agent of ['codex', 'claude-code']) {
+    const overview = await agentOverview(agent, { env: { ...machine.env, EVOLVER_RECALL: 'off' } });
+    assert.equal(overview.state, 'recall-disabled-by-settings', agent);
+    assert.ok(Array.isArray(overview.evolver.drafts), agent);
+  }
+});
+
 test('an agent without the plugin, with it turned off, or not on this computer says so', async (t) => {
   const machine = machineOf(t);
   assert.deepEqual(await agentOverview('claude-code', { env: machine.env }), { state: 'absent' });

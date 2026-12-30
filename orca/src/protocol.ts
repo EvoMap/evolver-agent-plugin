@@ -15,7 +15,7 @@ export type Evolver = {
 }
 
 export type AgentOverview =
-  | { state: 'ready' | 'untrusted' | 'recall-disabled'; version?: string; evolver: Evolver }
+  | { state: 'ready' | 'untrusted' | 'recall-disabled' | 'recall-disabled-by-settings'; version?: string; evolver: Evolver }
   | { state: 'outdated' | 'disabled'; version?: string }
   | { state: 'absent' | 'missing' | 'unsupported' }
   | { state: 'unknown'; reason: string }
