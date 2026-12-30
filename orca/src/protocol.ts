@@ -4,8 +4,9 @@
 export type AgentId = 'claude-code' | 'codex' | 'grok' | 'antigravity'
 export type SetupStep = 'install' | 'update' | 'trust'
 export type DraftAction = 'publish' | 'discard'
+export type DraftActionRequest = { agent: AgentId; action: DraftAction; id: string; revision: string }
 
-export type Draft = { id: string; title: string; summary: string }
+export type Draft = { id: string; title: string; summary: string; revision?: string }
 
 export type Evolver = {
   engine: { running: boolean; isSignedIn: boolean }
@@ -26,6 +27,6 @@ declare module 'orca' {
   interface PluginRequests {
     'agent.overview': { input: { agent: AgentId }; output: AgentOverview }
     'agent.setup': { input: { agent: AgentId; step: SetupStep }; output: SetupAnswer }
-    'draft.act': { input: { agent: AgentId; action: DraftAction; id: string }; output: { ok: boolean; text: string } }
+    'draft.act': { input: DraftActionRequest; output: { ok: boolean; text: string } }
   }
 }

@@ -6,7 +6,7 @@ import { afterEach, assert, mockHost, mount, test, type TestPanel } from 'orca/t
 import * as panel from './panel'
 import type { AgentId, AgentOverview, Draft } from './protocol'
 
-const draft = (id: string): Draft => ({ id, title: `Lesson ${id}`, summary: `What ${id} taught.` })
+const draft = (id: string): Draft => ({ id, title: `Lesson ${id}`, summary: `What ${id} taught.`, revision: `revision-${id}` })
 const ready = (drafts: Draft[] = [], extra = {}): AgentOverview => ({
   state: 'ready',
   version: '1.2.3',
@@ -55,7 +55,7 @@ test('a draft is published only after a second press, and then leaves the list',
   await opened.press({ text: 'Publish' })
   assert.deepEqual(acted, [])
   await opened.press({ text: 'Publish to the Hub' })
-  assert.deepEqual(acted, [{ agent: 'grok', action: 'publish', id: 'a1' }])
+  assert.deepEqual(acted, [{ agent: 'grok', action: 'publish', id: 'a1', revision: 'revision-a1' }])
   assert.match(texts(opened), /Submitted \\"Lesson a1\\"/)
   assert.equal(opened.find({ text: 'Lesson a1' }), null)
 })
@@ -181,4 +181,31 @@ test('one agent that cannot be checked never hides the others', async () => {
 test('the panel speaks Chinese when Orca does', async () => {
   const opened = await shown(everyAgentIs({ state: 'missing' }), {}, { locale: 'zh-CN' })
   assert.equal(opened.findAll({ text: '安装' }).length, 4)
+})
+
+test('a replacement with the same id needs a new confirmation', async () => {
+  const acted: unknown[] = []
+  const overviews = { ...everyAgentIs({ state: 'missing' }), grok: ready([draft('a1')]) }
+  const opened = await shown(overviews, {
+    'draft.act': (input: unknown) => { acted.push(input); return { ok: true, text: 'Submitted updated lesson.' } },
+  })
+  await opened.press({ text: 'Publish' })
+  assert.notEqual(opened.find({ text: 'Publish to the Hub' }), null)
+  overviews.grok = ready([{ ...draft('a1'), title: 'Updated lesson', revision: 'revision-a2' }])
+  await opened.press({ label: 'Check again' })
+  assert.notEqual(opened.find({ text: 'Updated lesson' }), null)
+  assert.equal(opened.find({ text: 'Publish to the Hub' }), null)
+  assert.deepEqual(acted, [])
+  await opened.press({ text: 'Publish' })
+  await opened.press({ text: 'Publish to the Hub' })
+  assert.deepEqual(acted, [{ agent: 'grok', action: 'publish', id: 'a1', revision: 'revision-a2' }])
+})
+
+test('an older plugin still shows drafts without offering actions', async () => {
+  const oldDraft = { id: 'a1', title: 'Old draft', summary: 'An older plugin wrote this draft.' }
+  const opened = await shown({ ...everyAgentIs({ state: 'missing' }), grok: ready([oldDraft]) })
+  assert.notEqual(opened.find({ text: 'Old draft' }), null)
+  assert.match(texts(opened), /Update evolver-plugin to publish or discard this draft/)
+  assert.equal(opened.find({ text: 'Publish' }), null)
+  assert.equal(opened.find({ text: 'Discard' }), null)
 })

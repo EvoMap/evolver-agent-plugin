@@ -55,9 +55,11 @@ test('--json before the command answers with the outcome and the drafts, for a p
   await drafts.update(() => [{ id: 'abc1234567', title: 'Retry with backoff', summary: 'Cap the attempts.', assets: [{ type: 'Gene' }], sessionId: 's1' }]);
   const json = async (...argv) => JSON.parse(await run('--json', { argv }));
 
-  assert.deepEqual((await json('evolver-drafts')).drafts, [{ id: 'abc1234567', title: 'Retry with backoff', summary: 'Cap the attempts.' }]);
+  const [{ revision, ...draft }] = (await json('evolver-drafts')).drafts;
+  assert.match(revision, /^[0-9a-f]{64}$/);
+  assert.deepEqual(draft, { id: 'abc1234567', title: 'Retry with backoff', summary: 'Cap the attempts.' });
   assert.deepEqual(await json('evolver-drafts', 'discard', 'nope'), { ok: false, text: 'No draft matches "nope".\n\n1 distilled draft waiting for review:\n1. Retry with backoff (abc1234567) — Cap the attempts.\nPublish one to the EvoMap Hub with `/evolver-drafts publish <number>`, or drop it with `/evolver-drafts discard <number>`.' });
-  assert.deepEqual(await json('evolver-drafts', 'discard', 'abc1234567'), { ok: true, text: 'Discarded "Retry with backoff".' });
+  assert.deepEqual(await json('evolver-drafts', 'discard-exact', draft.id, revision), { ok: true, text: 'Discarded "Retry with backoff".' });
   assert.deepEqual(await json('evolver-drafts'), { ok: true, text: 'No distilled drafts are waiting.', drafts: [] });
 });
 

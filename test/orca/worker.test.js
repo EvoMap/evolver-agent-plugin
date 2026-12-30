@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 
@@ -31,13 +31,14 @@ test('a draft is discarded by its id, and a refusal is told apart from a success
   machine.lists('grok', [{ name: 'evolver-plugin', path: machine.packed('grok'), version: '1.2.3' }]);
   const { drafts } = fileStoresOf({ dir: join(proxy.env.HOME, '.evolver', 'state'), agent: 'grok' });
   await drafts.update(() => ['1234567890', 'other'].map((id) => ({ id, title: id, summary: '', assets: [], sessionId: 's' })));
-  const act = (action, id) => actOnDraft({ agent: 'grok', action, id }, { env: machine.env });
+  const [{ id, revision }] = (await agentOverview('grok', { env: machine.env })).evolver.drafts;
+  const act = (action) => actOnDraft({ agent: 'grok', action, id, revision }, { env: machine.env });
 
-  assert.deepEqual(await act('discard', '1234567890'), { ok: true, text: 'Discarded "1234567890".' });
+  assert.deepEqual(await act('discard'), { ok: true, text: 'Discarded "1234567890".' });
   assert.deepEqual((await drafts.read()).map(({ id }) => id), ['other']);
-  const refused = await act('publish', '1234567890');
+  const refused = await act('publish');
   assert.equal(refused.ok, false);
-  assert.equal(refused.text, 'No draft matches "1234567890".');
+  assert.match(refused.text, /draft changed or is no longer available/i);
 });
 
 test('an enabled Codex plugin can discard a draft with its prompt hook turned off', async (t) => {
@@ -82,7 +83,9 @@ test('Codex draft commands use the enabled copy of the plugin', async (t) => {
 test('a draft action needs a known action and a plugin that can take it', async (t) => {
   const machine = fakeMachine(t, { home: proxy.env.HOME });
   await assert.rejects(actOnDraft({ agent: 'grok', action: 'delete', id: 'x' }, { env: machine.env }), /Unknown draft action "delete"/);
-  assert.deepEqual(await actOnDraft({ agent: 'grok', action: 'publish', id: 'x' }, { env: machine.env }), { ok: false, text: 'evolver-plugin cannot take this now (absent).' });
+  const unversioned = await actOnDraft({ agent: 'grok', action: 'publish', id: 'x' }, { env: machine.env });
+  assert.deepEqual(unversioned, { ok: false, text: 'Refresh drafts and review the current version before confirming.' });
+  assert.deepEqual(await actOnDraft({ agent: 'grok', action: 'publish', id: 'x', revision: 'a'.repeat(64) }, { env: machine.env }), { ok: false, text: 'evolver-plugin cannot take this now (absent).' });
 });
 
 test('an action nothing confirmed is not told as a plain refusal', async (t) => {
@@ -91,7 +94,7 @@ test('an action nothing confirmed is not told as a plain refusal', async (t) => 
   mkdirSync(join(root, 'bin'), { recursive: true });
   writeFileSync(join(root, 'bin', 'command.mjs'), "console.error('killed half way'); process.exit(1);");
   machine.lists('grok', [{ name: 'evolver-plugin', path: root, version: '1.2.3' }]);
-  assert.deepEqual(await actOnDraft({ agent: 'grok', action: 'publish', id: 'x' }, { env: machine.env }), {
+  assert.deepEqual(await actOnDraft({ agent: 'grok', action: 'publish', id: 'x', revision: 'a'.repeat(64) }, { env: machine.env }), {
     ok: false, text: 'Evolver did not confirm this (killed half way). See whether the draft is still listed before you try again.',
   });
 });
@@ -141,4 +144,43 @@ test('the worker answers the three requests the panel makes', () => {
   const handled = [];
   activate({ panels: { handle: (name) => handled.push(name) } });
   assert.deepEqual(handled, ['agent.overview', 'agent.setup', 'draft.act']);
+});
+
+test('Orca cannot publish or discard a replacement using the revision it showed before', async (t) => {
+  const machine = fakeMachine(t, { home: proxy.env.HOME });
+  machine.lists('grok', [{ name: 'evolver-plugin', path: machine.packed('grok'), version: '1.2.3' }]);
+  const { drafts } = fileStoresOf({ dir: join(proxy.env.HOME, '.evolver', 'state'), agent: 'grok' });
+  const original = { id: 'shared', title: 'Original', summary: '', assets: [], sessionId: 's' };
+  const replacement = { ...original, title: 'Replacement' };
+  await drafts.update(() => [original]);
+  const [{ id, revision }] = (await agentOverview('grok', { env: machine.env })).evolver.drafts;
+  await drafts.update(() => [replacement]);
+  const submitCount = () => proxy.requests.filter(({ path }) => path.startsWith('/asset/submit')).length;
+  const before = submitCount();
+
+  for (const action of ['publish', 'discard']) {
+    const refused = await actOnDraft({ agent: 'grok', action, id, revision }, { env: machine.env });
+    assert.equal(refused.ok, false);
+    assert.match(refused.text, /draft changed or is no longer available/i);
+  }
+  assert.equal(submitCount(), before);
+  assert.deepEqual(await drafts.read(), [replacement]);
+});
+
+test('a plugin without exact draft actions never receives the legacy publish command', async (t) => {
+  const machine = fakeMachine(t, { home: proxy.env.HOME });
+  const root = join(machine.root, 'older');
+  const calls = join(root, 'actions.jsonl');
+  mkdirSync(join(root, 'bin'), { recursive: true });
+  writeFileSync(join(root, 'bin', 'command.mjs'), `
+    import { appendFileSync } from 'node:fs';
+    const [action] = process.argv.slice(5);
+    appendFileSync(${JSON.stringify(calls)}, JSON.stringify(action) + '\\n');
+    console.log(JSON.stringify({ ok: action === 'publish', text: 'Older plugin action response' }));
+  `);
+  machine.lists('grok', [{ name: 'evolver-plugin', path: root, version: '1.2.3' }]);
+
+  const answer = await actOnDraft({ agent: 'grok', action: 'publish', id: 'shared', revision: 'a'.repeat(64) }, { env: machine.env });
+  assert.equal(answer.ok, false);
+  assert.equal(readFileSync(calls, 'utf8').trim(), JSON.stringify('publish-exact'));
 });

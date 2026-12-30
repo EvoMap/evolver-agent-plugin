@@ -18,6 +18,7 @@ and this panel installs and watches those plugins.
 - Orca 1.4.247 or newer on macOS or Linux. Windows is not supported yet.
 - Node.js 22.13 or newer on the `PATH`.
 - `evolver-plugin` 1.0.27 or newer in each agent; the panel offers the update for an older one.
+  Older bundles that can list drafts still show them. Update the bundle before publishing or discarding from Orca.
 - A workspace on this computer. The panel does not set up agents on SSH, WSL or paired hosts.
 
 The panel checks the local CLI profiles resolved from its environment. An Orca chat may use a different profile.

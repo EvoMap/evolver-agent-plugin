@@ -11,13 +11,15 @@ const ACTIONS: readonly DraftAction[] = ['publish', 'discard']
 
 function DraftButtons({ draft }: { draft: AgentDraft }) {
   const text = messages()
+  const { revision } = draft
+  if (!revision) return <Text muted size="xs">{text.draftNeedsUpdate}</Text>
   const chosen = read(pending)
   const isBusy = read(isActing)
-  if (chosen?.id !== draft.id || chosen.agent !== draft.agent.id) {
+  if (chosen?.id !== draft.id || chosen.agent !== draft.agent.id || chosen.revision !== revision) {
     return (
       <Row gap="xs">
         {ACTIONS.map((action) => (
-          <Button size="xs" variant="outline" disabled={isBusy} onPress={() => set(pending, { agent: draft.agent.id, id: draft.id, action })}>
+          <Button size="xs" variant="outline" disabled={isBusy} onPress={() => set(pending, { agent: draft.agent.id, id: draft.id, action, revision })}>
             {text.act[action]}
           </Button>
         ))}
@@ -26,7 +28,7 @@ function DraftButtons({ draft }: { draft: AgentDraft }) {
   }
   return (
     <Row gap="xs">
-      <Button size="xs" variant="solid" tone={chosen.action === 'discard' ? 'danger' : 'accent'} disabled={isBusy} onPress={confirmPending}>{text.confirm[chosen.action]}</Button>
+      <Button size="xs" variant="solid" tone={chosen.action === 'discard' ? 'danger' : 'accent'} disabled={isBusy} onPress={() => confirmPending(chosen)}>{text.confirm[chosen.action]}</Button>
       <Button size="xs" variant="ghost" disabled={isBusy} onPress={() => set(pending, null)}>{text.cancel}</Button>
     </Row>
   )
