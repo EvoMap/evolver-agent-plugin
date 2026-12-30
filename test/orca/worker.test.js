@@ -39,6 +39,22 @@ test('a draft is discarded by its id, and a refusal is told apart from a success
   assert.equal(refused.text, 'No draft matches "1234567890".');
 });
 
+test('an enabled Codex plugin can discard a draft with its prompt hook turned off', async (t) => {
+  const machine = fakeMachine(t, { home: proxy.env.HOME });
+  const root = machine.packed('codex');
+  const hook = { pluginId: 'evolver-plugin@evomap', sourcePath: join(root, 'hooks', 'hooks.json'), trustStatus: 'trusted' };
+  machine.codexHooks([
+    { ...hook, eventName: 'userPromptSubmit', enabled: false },
+    { ...hook, eventName: 'stop', enabled: true },
+  ]);
+  const { drafts } = fileStoresOf({ dir: join(proxy.env.HOME, '.evolver', 'state'), agent: 'codex' });
+  await drafts.update(() => [{ id: 'keep-on-recall-off', title: 'Retry lesson', summary: '', assets: [], sessionId: 's' }]);
+
+  const answer = await actOnDraft({ agent: 'codex', action: 'discard', id: 'keep-on-recall-off' }, { env: machine.env });
+  assert.deepEqual(answer, { ok: true, text: 'Discarded "keep-on-recall-off".' });
+  assert.deepEqual(await drafts.read(), []);
+});
+
 test('a draft action needs a known action and a plugin that can take it', async (t) => {
   const machine = fakeMachine(t, { home: proxy.env.HOME });
   await assert.rejects(actOnDraft({ agent: 'grok', action: 'delete', id: 'x' }, { env: machine.env }), /Unknown draft action "delete"/);

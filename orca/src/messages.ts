@@ -13,6 +13,7 @@ const english = {
   states: {
     ready: 'Ready',
     untrusted: 'Needs trust',
+    'recall-disabled': 'Recall off',
     outdated: 'Needs an update',
     disabled: 'Turned off',
     absent: 'Not on this computer',
@@ -24,6 +25,7 @@ const english = {
     untrusted: 'Codex runs none of the plugin until you trust its hooks again, which every plugin update asks for.',
     outdated: 'This version of evolver-plugin cannot answer the panel.',
     disabled: 'Turn evolver-plugin on in this agent to use Evolver.',
+    'recall-disabled': 'Open /hooks in the Codex profile you want to use and enable the Evolver UserPromptSubmit hook. If the hook is missing, check the plugin installation.',
   } as Partial<Record<AgentOverview['state'], string>>,
   steps: { install: 'Install', update: 'Update', trust: 'Review hooks' } satisfies Record<SetupStep, string>,
   opened: (agent: string) => `Opened a terminal for ${agent}. Check again once it is done.`,
@@ -44,7 +46,7 @@ const english = {
   showMore: (count: number) => `Show ${count} more`,
   privacy: 'What leaves this computer',
   privacyText:
-    'This panel only talks to Evolver on this computer; publishing a draft sends it to the EvoMap Hub. In each agent, evolver-plugin sends your prompt, with keys and tokens removed, to the Hub to find a strategy, and reports how each reused strategy went. Set EVOLVER_RECALL=off to stop recall and EVOLVER_AUTO_DISTILL=off to stop drafts.',
+    'For recall, evolver-plugin sends your prompt and, when relevant, the task, title, and recent prompts and replies to the local Evolver Proxy after filtering recognized credentials. The Proxy can search the Hub and send reuse reports. Distillation can send a filtered work record to the agent’s model and sends proposed methods to the Proxy. Publishing submits a draft to the EvoMap Hub for review. If auto-publish is enabled, confirmed background drafts can also be submitted automatically. EVOLVER_RECALL=off turns off automatic recall, and EVOLVER_AUTO_DISTILL=off turns off background distillation. Manual search and distillation are still available.',
 }
 
 const chinese: typeof english = {
@@ -55,6 +57,7 @@ const chinese: typeof english = {
   states: {
     ready: '正常',
     untrusted: '待信任',
+    'recall-disabled': '召回已关闭',
     outdated: '需要更新',
     disabled: '已停用',
     absent: '本机没有安装',
@@ -66,6 +69,7 @@ const chinese: typeof english = {
     untrusted: '重新信任之前，Codex 不会运行这个插件。插件每次更新后都需要重新信任。',
     outdated: '当前版本的 evolver-plugin 还不能被面板读取。',
     disabled: '在这个 Agent 里启用 evolver-plugin 后才能使用 Evolver。',
+    'recall-disabled': '在对应的 Codex 配置中打开 /hooks，启用 Evolver 的 UserPromptSubmit 钩子。如果缺少该钩子，请检查插件安装。',
   },
   steps: { install: '安装', update: '更新', trust: '检查 hook' },
   opened: (agent) => `已为 ${agent} 打开终端，完成后请重新检查。`,
@@ -86,7 +90,7 @@ const chinese: typeof english = {
   showMore: (count) => `再显示 ${count} 条`,
   privacy: '哪些内容会离开本机',
   privacyText:
-    '面板只和本机的 Evolver 通信，发布草稿时才会把草稿发送到 EvoMap Hub。在各个 Agent 里，evolver-plugin 会把去掉密钥和令牌的提示发送到 Hub 查找策略，并上报每条策略的复用结果。设置 EVOLVER_RECALL=off 可关闭召回，EVOLVER_AUTO_DISTILL=off 可关闭草稿。',
+    '召回时，evolver-plugin 会过滤可识别的凭据，再将提示发送给本机 Evolver Proxy。请求也可能包含会话任务、标题及最近的提问和回复。Proxy 可向 Hub 查询策略并上报复用结果。提炼时，经过过滤的工作记录可能会发送给 Agent 的模型，提炼出的方法会发送给本机 Proxy。发布草稿会将其提交至 EvoMap Hub 审核。开启自动发布后，后台提炼确认的草稿也可自动提交。设置 EVOLVER_RECALL=off 可关闭自动召回，设置 EVOLVER_AUTO_DISTILL=off 可关闭后台提炼，仍可手动搜索和提炼。',
 }
 
 export const messages = () => (env.locale.toLowerCase().startsWith('zh') ? chinese : english)
