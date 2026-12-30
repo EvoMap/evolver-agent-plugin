@@ -23,8 +23,6 @@ export const pending = atom<DraftActionRequest | null>(null)
 export const isActing = atom(false)
 const draftLimit = atom(DRAFTS_PER_PAGE)
 
-const HIDES_DRAFTS = new Set<AgentOverview['state']>(['outdated', 'disabled', 'unknown'])
-
 const evolverOf = (overview?: AgentOverview): Evolver | null => (overview && 'evolver' in overview ? overview.evolver : null)
 
 export const engine = derived(() => AGENTS.map(({ id }) => evolverOf(read(overviews)[id])).find(Boolean)?.engine ?? null)
@@ -35,7 +33,7 @@ export const nextPageSize = derived(() => Math.min(DRAFTS_PER_PAGE, read(allDraf
 export const isChecked = derived(() => AGENTS.every(({ id }) => read(overviews)[id]))
 export const unreadAgents = derived(() => AGENTS.filter(({ id }) => {
   const overview = read(overviews)[id]
-  return overview ? HIDES_DRAFTS.has(overview.state) : false
+  return overview != null && evolverOf(overview) === null
 }))
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error))

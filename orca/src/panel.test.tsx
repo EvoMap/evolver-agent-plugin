@@ -150,8 +150,26 @@ test('an answer that arrives after a newer one is dropped', async () => {
 
 test('drafts the panel cannot read are never called none', async () => {
   const opened = await shown({ 'claude-code': { state: 'outdated', version: '1.0.26' }, codex: { state: 'unknown', reason: 'no answer' }, grok: ready([]), antigravity: { state: 'missing' } })
-  assert.equal(opened.find({ text: 'No drafts are waiting' }), null)
-  assert.match(texts(opened), /Drafts of Claude Code, Codex cannot be read yet/)
+  assert.equal(/No drafts are waiting/.test(texts(opened)), false)
+  assert.match(texts(opened), /Drafts of Claude Code, Codex, Antigravity cannot be read yet/)
+})
+
+test('unavailable agents do not imply an empty draft list', async () => {
+  const opened = await shown(everyAgentIs({ state: 'unsupported' }))
+  assert.equal(/No drafts are waiting/.test(texts(opened)), false)
+  assert.match(texts(opened), /Drafts of Claude Code, Codex, Grok, Antigravity cannot be read yet/)
+})
+
+test('an empty draft list is shown after every agent can be read', async () => {
+  const opened = await shown(everyAgentIs(ready()))
+  assert.match(texts(opened), /No drafts are waiting/)
+  assert.equal(/cannot be read yet/.test(texts(opened)), false)
+})
+
+test('readable drafts stay visible when an agent is absent', async () => {
+  const opened = await shown({ ...everyAgentIs(ready()), codex: { state: 'absent' }, grok: ready([draft('a1')]) })
+  assert.match(texts(opened), /Drafts of Codex cannot be read yet/)
+  assert.notEqual(opened.find({ text: 'Lesson a1' }), null)
 })
 
 test('a long list opens ten at a time', async () => {

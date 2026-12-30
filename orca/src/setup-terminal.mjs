@@ -25,12 +25,6 @@ const COMMANDS = Object.freeze({
   },
 });
 
-async function isOnThisComputer(orca, workspaceId) {
-  const { workspaces } = await orca.host.call('workspace.list');
-  const workspace = workspaces.find(({ id }) => id === workspaceId);
-  return Boolean(workspace) && (workspace.hostId === null || workspace.hostId === 'local');
-}
-
 /** Opens a terminal in the focused workspace that runs one setup step of an agent, where the person sees it run. */
 export async function openSetupTerminal(orca, { agent, step }) {
   const { label } = AGENT_NAMES.find(({ id }) => id === agent);
@@ -38,7 +32,10 @@ export async function openSetupTerminal(orca, { agent, step }) {
   if (!command) throw new Error(`${label} has no "${step}" step.`);
   const focused = await orca.host.call('workspace.readContext');
   if (!focused?.workspaceId) return { opened: false, reason: 'no_workspace' };
-  if (!await isOnThisComputer(orca, focused.workspaceId)) return { opened: false, reason: 'not_local' };
+  const { workspaces } = await orca.host.call('workspace.list');
+  const workspace = workspaces.find(({ id }) => id === focused.workspaceId);
+  if (!workspace) return { opened: false, reason: 'workspace_unverified' };
+  if (workspace.hostId !== null && workspace.hostId !== 'local') return { opened: false, reason: 'not_local' };
   await orca.host.call('terminal.create', { workspaceId: focused.workspaceId, title: `Evolver · ${label}`, command });
   return { opened: true };
 }

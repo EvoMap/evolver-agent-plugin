@@ -34,6 +34,7 @@ const english = {
   notOpened: {
     no_workspace: 'Open a workspace first: setup runs in a terminal there.',
     not_local: 'Open a workspace on this computer first: setup cannot run on another host.',
+    workspace_unverified: 'Orca could not verify that the focused workspace is on this computer. Switch to another local workspace and try again.',
   } satisfies Record<Extract<SetupAnswer, { opened: false }>['reason'], string>,
   engineRunning: 'Evolver is running and signed in to the EvoMap Hub.',
   engineSignedOut: 'Evolver is running but not signed in. Type /evolver-login in one of the agents.',
@@ -81,6 +82,7 @@ const chinese: typeof english = {
   notOpened: {
     no_workspace: '请先打开一个工作区，安装命令会在它的终端里运行。',
     not_local: '请先打开本机上的工作区，安装命令不能在其他主机上运行。',
+    workspace_unverified: 'Orca 无法确认当前工作区是否位于本机。请切换到另一个本机工作区后重试。',
   },
   engineRunning: 'Evolver 正在运行，已登录 EvoMap Hub。',
   engineSignedOut: 'Evolver 正在运行，但还没有登录。请在任一 Agent 里输入 /evolver-login。',

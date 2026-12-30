@@ -16,11 +16,11 @@ let proxy;
 before(async () => { proxy = await fakeProxy(); });
 after(() => proxy.close());
 
-function orcaIn({ focused = 'w1', workspaces = [{ id: 'w1', hostId: 'local' }] } = {}) {
+function orcaIn({ focused = 'w1', workspaces = [{ id: 'w1', hostId: 'local' }], truncated = false } = {}) {
   const opened = [];
   const answers = {
     'workspace.readContext': () => (focused ? { workspaceId: focused } : null),
-    'workspace.list': () => ({ workspaces, truncated: false }),
+    'workspace.list': () => ({ workspaces, truncated }),
     'terminal.create': (params) => { opened.push(params); return { terminalId: 't1' }; },
   };
   return { opened, host: { call: async (method, params) => answers[method](params) } };
@@ -127,13 +127,25 @@ test('setup never runs on another host, where the agents the panel shows are not
   const rows = [
     ['no_workspace', orcaIn({ focused: null })],
     ['not_local', orcaIn({ workspaces: [{ id: 'w1', hostId: 'ssh:box' }] })],
-    ['not_local', orcaIn({ workspaces: [] })],
+    ['workspace_unverified', orcaIn({ workspaces: [] })],
   ];
   for (const [reason, orca] of rows) {
     assert.deepEqual(await openSetupTerminal(orca, { agent: 'grok', step: 'install' }), { opened: false, reason });
     assert.deepEqual(orca.opened, []);
   }
   assert.deepEqual(await openSetupTerminal(orcaIn({ workspaces: [{ id: 'w1', hostId: null }] }), { agent: 'grok', step: 'install' }), { opened: true });
+});
+
+test('setup distinguishes an unlisted focused workspace from a known remote workspace', async () => {
+  const listedRows = Array.from({ length: 500 }, (_, index) => ({ id: `listed-${index}`, hostId: 'local' }));
+  const setup = { agent: 'codex', step: 'update' };
+  const unlisted = orcaIn({ focused: 'other', workspaces: listedRows, truncated: true });
+  assert.deepEqual(await openSetupTerminal(unlisted, setup), { opened: false, reason: 'workspace_unverified' });
+  assert.deepEqual(unlisted.opened, []);
+
+  const listed = orcaIn({ focused: 'listed-499', workspaces: listedRows, truncated: true });
+  assert.deepEqual(await openSetupTerminal(listed, setup), { opened: true });
+  assert.equal(listed.opened[0].workspaceId, 'listed-499');
 });
 
 test('a step an agent does not have is refused', async () => {

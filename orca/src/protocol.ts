@@ -21,7 +21,7 @@ export type AgentOverview =
   | { state: 'absent' | 'missing' | 'unsupported' }
   | { state: 'unknown'; reason: string }
 
-export type SetupAnswer = { opened: true } | { opened: false; reason: 'no_workspace' | 'not_local' }
+export type SetupAnswer = { opened: true } | { opened: false; reason: 'no_workspace' | 'not_local' | 'workspace_unverified' }
 
 declare module 'orca' {
   interface PluginRequests {
