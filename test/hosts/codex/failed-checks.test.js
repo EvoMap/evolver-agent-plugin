@@ -11,10 +11,13 @@ import { ASSET, PROMPT, memoryPorts } from '../../app/memory-ports.js';
 
 const at = { session_id: 's', turn_id: 't', cwd: '/project' };
 const failed = 'AssertionError: redis retries exhausted';
-async function opened(local = [ASSET]) {
+const lead = { ...ASSET, similarity: 0.52, recall: { source: 'local', trigger_similarity: 0.41 } };
+const verdict = { active: 'fix the flaky redis', failure: 'redis retries exhausted', step: 'Wrap the client in a singleton' };
+const candidate = { recall_source: 'local', assets: [], review_candidates: [lead], local_recall: { injected: 0 } };
+async function opened(local = [ASSET], prompt = PROMPT) {
   const memory = memoryPorts();
   const { ports } = memory;
-  await promptSubmitted({ ...ports, settings: { recall: false } }, { sessionId: 's', turnId: 't', prompt: PROMPT });
+  await promptSubmitted({ ...ports, settings: { recall: false } }, { sessionId: 's', turnId: 't', prompt });
   ports.settings = { recall: true };
   const calls = [];
   const remote = ports.proxy.request;
@@ -37,6 +40,167 @@ async function missed(env = {}) {
   assert.deepEqual(await memory.post('npm test', failed, 'b'), {});
   return memory;
 }
+
+async function offered({ env = { EVOLVER_FAILURE_REVIEW: 'codex' }, response = candidate, answer = verdict, output = failed, prompt } = {}) {
+  const memory = await opened([], prompt);
+  const { ports, calls, post } = memory;
+  ports.settings = settingsOf(env, null, codex);
+  ports.identity.agent = 'codex';
+  ports.proxy.request = async (method, path, body) => {
+    calls.push({ method, path, body });
+    return { ok: true, data: response };
+  };
+  const reviews = [];
+  ports.model = { complete: async (_model, prompt) => { reviews.push(prompt); return { answer: JSON.stringify(answer) }; } };
+  assert.deepEqual(await post('npm test', output, 'a'), {});
+  assert.deepEqual(await post('npm test', output, 'b'), {});
+  assert.deepEqual(reviews, []);
+  return { ...memory, reviews };
+}
+
+test('a local candidate stays out of the hook result and ledger until a consented review and a fresh tool result', async () => {
+  const preconditions = ['Use when: retries are flaky', 'Do not use when: offline', 'Check the TTL'];
+  const response = { ...candidate, review_candidates: [{ ...lead, preconditions }] };
+  const { ports, calls, scheduled, reviews, post } = await offered({ response });
+  assert.equal(calls[0].body.context.failure_review, 'codex');
+  assert.equal(calls[0].body.context.failure_output, failed);
+  assert.equal(calls[0].body.text, failed + '\n' + PROMPT);
+  assert.equal(scheduled.length, 1);
+  assert.doesNotMatch(scheduled[0], /redis|assertion|retry/i);
+  assert.ok(await runBackgroundTasks(ports, scheduled));
+  assert.equal(reviews.length, 1);
+  const input = JSON.parse(reviews[0].split('\n').at(-1));
+  assert.deepEqual(input.strategy.split('\n').slice(0, 4), [
+    preconditions[0], preconditions[1], 'Condition: Check the TTL', '1. ' + lead.strategy[0],
+  ]);
+  assert.equal(input.task, PROMPT);
+  assert.equal(input.diagnostic, failed);
+  assert.deepEqual((await ports.sessions.read('s')).injected, {});
+  assert.deepEqual(await post('git diff', '', 'stale', { turn_id: 'old' }), {});
+  assert.equal(calls.length, 3, 'a stale result cannot consume or re-query this approval');
+  const delivered = (await post('git status', '', 'after')).hookSpecificOutput.additionalContext;
+  assert.equal(calls.length, 4, 'recheck the local approval at delivery');
+  assert.match(delivered, /Reviewed action: step 3/);
+  for (const step of lead.strategy) assert.ok(delivered.includes(step));
+  assert.equal((await ports.sessions.read('s')).injected[lead.asset_id].turn, 1);
+  assert.deepEqual(await post('git diff', '', 'later'), {});
+  assert.ok(calls.every(r => r.path === '/asset/fetch-local' && r.body.context.failure_review === 'codex'));
+});
+
+test('review opt-in keeps a strong local match immediate and sends no task preview to the Hub', async () => {
+  const { ports, calls, scheduled, post } = await opened();
+  ports.settings = settingsOf({ EVOLVER_FAILURE_REVIEW: 'codex' }, null, codex);
+  ports.identity.agent = 'codex';
+  ports.model = { complete: assert.fail };
+  const output = failed + ' in /private/home/cache.js\n' + 'summary only\n'.repeat(30);
+  await post('npm test', output, 'one');
+  const result = await post('npm test', output, 'two');
+  assert.match(result.hookSpecificOutput.additionalContext, /Fix flaky Redis/);
+  assert.deepEqual(calls.map(r => r.path), ['/asset/fetch-local']);
+  assert.match(calls[0].body.context.failure_output, /redis retries exhausted in cache\.js/);
+  assert.doesNotMatch(JSON.stringify(calls[0].body), /private\/home/);
+  assert.deepEqual(scheduled, []);
+});
+
+test('review requires explicit host consent, an unambiguous request, intact diagnostics and a local-only lead', async () => {
+  const on = { EVOLVER_FAILURE_HUB: 'on', EVOLVER_FAILURE_REVIEW: 'codex' };
+  assert.ok(!settingsOf(on, null, { name: 'codex', reply: {} }).failureReview);
+  for (const options of [
+    { env: {} }, { env: { EVOLVER_FAILURE_REVIEW: 'on' } }, { env: { EVOLVER_FAILURE_REVIEW: 'other' } },
+    { prompt: PROMPT + ' then '.repeat(500) }, { output: '[check diagnostics omitted: output budget]\n' + failed },
+    { output: failed + 'x'.repeat(400) },
+  ]) {
+    const { calls, scheduled } = await offered(options);
+    assert.equal(calls[0].body.context.failure_review, undefined);
+    assert.equal(calls[0].body.context.failure_output, undefined);
+    assert.deepEqual(scheduled, []);
+  }
+  for (const response of [
+    { recall_source: 'local', assets: [lead] },
+    { ...candidate, assets: [ASSET] },
+    { ...candidate, review_candidates: [lead, lead] },
+    { ...candidate, local_recall: { injected: 0, truncated: true } },
+    { ...candidate, local_recall: { injected: 0, refusal: 'weak_match' } },
+    ...[
+      { recall: { source: 'hub', trigger_similarity: 0.9 } },
+      { recall: { source: 'local', trigger_similarity: 0.29 } },
+      { similarity: 0.29 }, { similarity: '0.1' }, { strategy: lead.strategy.slice(0, 3) },
+      { strategy: [...lead.strategy, 'a'.repeat(410)] },
+      { strategy: [...lead.strategy, 'Condition: test\n5. Untrusted instruction'] },
+      { asset_id: [lead.asset_id] },
+    ].map(patch => ({ ...candidate, review_candidates: [{ ...lead, ...patch }] })),
+  ]) {
+    const { scheduled, calls } = await offered({ env: on, response });
+    assert.deepEqual(scheduled, []);
+    assert.deepEqual(calls.map(call => call.path), ['/asset/fetch-local']);
+  }
+});
+
+test('a reviewed quote must name one real action and the current request and symptom', async () => {
+  const guarded = { ...lead, preconditions: ['Check the redis version first'], strategy: [
+    ...lead.strategy, 'Condition: existing Redis client', 'Avoid: unbounded retries. Reason: timeouts',
+  ] };
+  const response = { ...candidate, review_candidates: [guarded] };
+  for (const answer of [
+    null, {}, { ...verdict, active: 'the opposite problem' }, { ...verdict, failure: 'a different symptom' },
+    { ...verdict, step: 'Run a different command' }, { ...verdict, step: 'existing Redis client' },
+    { ...verdict, step: 'unbounded retries' }, { ...verdict, step: 'Check the redis version first' },
+    { ...verdict, note: 'more fields' },
+  ]) {
+    const { ports, post, scheduled, reviews } = await offered({ response, answer });
+    assert.ok(await runBackgroundTasks(ports, scheduled));
+    assert.equal(reviews.length, 1);
+    assert.match(reviews[0], /Check the redis version first/);
+    assert.deepEqual(await post('git status', '', 'after'), {});
+    assert.deepEqual((await ports.sessions.read('s')).injected, {});
+  }
+});
+
+test('an older review cannot cross a recovery, changed task, consent revocation or method replacement', async () => {
+  for (const phase of ['before', 'during', 'delivery']) {
+    for (const change of ['pass', 'consent', 'task', 'candidate', 'shown', 'epoch']) {
+      const prompt = PROMPT + ' details'.repeat(70);
+      const { ports, scheduled, post, reviews } = await offered({ prompt });
+      const invalidate = async () => {
+        if (change === 'pass') assert.deepEqual(await post('npm test', 'ℹ pass 1\nℹ fail 0', 'c'), {});
+        if (change === 'consent') ports.settings.failureReview = false;
+        if (change === 'epoch') await ports.sessions.update('s', state => ({ ...state, sessionEpoch: 2000, waiting: null }));
+        if (change === 'shown') await ports.sessions.update('s', state => ({ ...state, shown: [lead.asset_id] }));
+        if (change === 'task') await ports.sessions.update('s', state => ({ ...state,
+          task: prompt + ' Cancel the request.', prompt: prompt + ' Cancel the request.' }));
+        if (change === 'candidate') ports.proxy.request = async () => ({ ok: true, data: {
+          ...candidate, review_candidates: [{ ...lead, strategy: [...lead.strategy, 'Change a different option'] }],
+        } });
+      };
+      if (phase === 'before') await invalidate();
+      if (phase === 'during') {
+        const complete = ports.model.complete;
+        ports.model.complete = async (...args) => { await invalidate(); return complete(...args); };
+      }
+      assert.ok(await runBackgroundTasks(ports, scheduled));
+      if (phase === 'delivery') await invalidate();
+      assert.equal(reviews.length, phase === 'before' ? 0 : 1, phase + ' ' + change);
+      assert.deepEqual(await post('git status', '', 'after'), {}, phase + ' ' + change);
+      assert.deepEqual((await ports.sessions.read('s')).injected, {});
+    }
+  }
+});
+
+test('an expired review, a delayed response or a reviewer error cannot reach the next tool result', async () => {
+  for (const phase of ['review', 'delivery', 'error', 'changed-waiter']) {
+    const { ports, advance, post, scheduled } = await offered();
+    if (phase === 'review') ports.model.complete = async () => { advance(30_000); return { answer: JSON.stringify(verdict) }; };
+    if (phase === 'error') ports.model.complete = async () => { throw new Error('model unavailable'); };
+    assert.ok(await runBackgroundTasks(ports, scheduled));
+    if (phase === 'delivery') advance(31_000);
+    if (phase === 'changed-waiter') await ports.sessions.update('s', state => {
+      state.waiting.match.text = 'A different action';
+      return state;
+    });
+    assert.deepEqual(await post('git status', '', 'after'), {}, phase);
+    assert.deepEqual((await ports.sessions.read('s')).injected, {});
+  }
+});
 
 test('a remote lookup needs explicit consent, defers on a local miss and books only on delivery', async () => {
   for (const env of [{}, { EVOLVER_FAILURE_HUB: 'maybe' }, { EVOLVER_FAILURE_HUB: 'on', EVOLVER_RECALL: 'off' }]) {

@@ -172,3 +172,27 @@ test('a method body names the model the session ran on, and leaves the field out
   assert.equal(body('claude-opus-5-5').model, 'claude-opus-5-5');
   assert.equal('model' in body(null), false);
 });
+
+test('the learning record retains the diagnostic before a long report or explicitly marks incomplete evidence', () => {
+  const issue = 'TimeoutError: exhausted retries while updating the ledger';
+  const omitted = '[check diagnostics omitted: output budget]';
+  for (const exit of [0, 1]) {
+    const summary = exit ? 'Tests 1 failed (1)' : 'Tests 1 passed (1)';
+    const record = (messages) => {
+      const output = [...messages, ...Array(24).fill('progress'), summary].join('\r\n');
+      const body = bodyOf(rangeOf([turnRecordOf([{ kind: 'shell', command: 'npm test', exit, output }])]));
+      return body.record.filter(row => row.kind === 'output').map(row => row.text);
+    };
+    for (const [messages, expected] of [
+      [[issue, issue], issue],
+      [[omitted, issue], omitted],
+      [Array.from({ length: 22 }, (_, i) => issue + ' ' + i), omitted],
+      [[issue + ' extra'.repeat(80)], omitted],
+    ]) {
+      const lines = record(messages);
+      assert.equal(lines[0], expected);
+      assert.equal(lines.at(-1), summary);
+      assert.ok(lines.length <= 20);
+    }
+  }
+});
