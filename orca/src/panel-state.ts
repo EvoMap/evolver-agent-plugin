@@ -33,7 +33,7 @@ export const nextPageSize = derived(() => Math.min(DRAFTS_PER_PAGE, read(allDraf
 export const isChecked = derived(() => AGENTS.every(({ id }) => read(overviews)[id]))
 export const unreadAgents = derived(() => AGENTS.filter(({ id }) => {
   const overview = read(overviews)[id]
-  return overview != null && evolverOf(overview) === null
+  return overview != null && overview.state !== 'absent' && evolverOf(overview) === null
 }))
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error))

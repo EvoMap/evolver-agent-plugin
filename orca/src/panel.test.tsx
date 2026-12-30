@@ -149,7 +149,7 @@ test('an answer that arrives after a newer one is dropped', async () => {
 })
 
 test('drafts the panel cannot read are never called none', async () => {
-  const opened = await shown({ 'claude-code': { state: 'outdated', version: '1.0.26' }, codex: { state: 'unknown', reason: 'no answer' }, grok: ready([]), antigravity: { state: 'missing' } })
+  const opened = await shown({ 'claude-code': { state: 'outdated', version: '1.0.26' }, codex: { state: 'unknown', reason: 'no answer' }, grok: { state: 'absent' }, antigravity: { state: 'missing' } })
   assert.equal(/No drafts are waiting/.test(texts(opened)), false)
   assert.match(texts(opened), /Drafts of Claude Code, Codex, Antigravity cannot be read yet/)
 })
@@ -166,9 +166,16 @@ test('an empty draft list is shown after every agent can be read', async () => {
   assert.equal(/cannot be read yet/.test(texts(opened)), false)
 })
 
+test('absent agents do not hide an empty list from an installed agent', async () => {
+  const opened = await shown({ ...everyAgentIs({ state: 'absent' }), grok: ready() })
+  assert.match(texts(opened), /No drafts are waiting/)
+  assert.equal(/cannot be read yet/.test(texts(opened)), false)
+  assert.equal(opened.findAll({ text: 'Not on this computer' }).length, 3)
+})
+
 test('readable drafts stay visible when an agent is absent', async () => {
   const opened = await shown({ ...everyAgentIs(ready()), codex: { state: 'absent' }, grok: ready([draft('a1')]) })
-  assert.match(texts(opened), /Drafts of Codex cannot be read yet/)
+  assert.equal(/cannot be read yet/.test(texts(opened)), false)
   assert.notEqual(opened.find({ text: 'Lesson a1' }), null)
 })
 
