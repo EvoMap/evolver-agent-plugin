@@ -226,11 +226,36 @@ test('a replacement with the same id needs a new confirmation', async () => {
   assert.deepEqual(acted, [{ agent: 'grok', action: 'publish', id: 'a1', revision: 'revision-a2' }])
 })
 
-test('an older plugin still shows drafts without offering actions', async () => {
+test('an older plugin offers an update while draft actions stay unavailable', async () => {
   const oldDraft = { id: 'a1', title: 'Old draft', summary: 'An older plugin wrote this draft.' }
-  const opened = await shown({ ...everyAgentIs({ state: 'missing' }), grok: ready([oldDraft]) })
+  const overviews = { ...everyAgentIs({ state: 'missing' }), grok: ready([oldDraft]) }
+  const setups: unknown[] = []
+  const opened = await shown(overviews, {
+    'agent.setup': (input: unknown) => { setups.push(input); return { opened: true } },
+  })
   assert.notEqual(opened.find({ text: 'Old draft' }), null)
   assert.match(texts(opened), /Update evolver-plugin to publish or discard this draft/)
   assert.equal(opened.find({ text: 'Publish' }), null)
   assert.equal(opened.find({ text: 'Discard' }), null)
+  assert.notEqual(opened.find({ text: 'Update' }), null)
+  await opened.press({ text: 'Update' })
+  assert.deepEqual(setups, [{ agent: 'grok', step: 'update' }])
+
+  overviews.grok = ready([{ ...oldDraft, revision: 'revision-a1' }])
+  await opened.press({ label: 'Check again' })
+  assert.equal(opened.find({ text: 'Update' }), null)
+  assert.notEqual(opened.find({ text: 'Publish' }), null)
+  assert.notEqual(opened.find({ text: 'Discard' }), null)
+})
+
+test('an untrusted agent with multiple older drafts offers both trust and a single update', async () => {
+  const olderDrafts = [
+    { id: 'a1', title: 'First draft', summary: 'An older plugin wrote this draft.' },
+    { id: 'a2', title: 'Second draft', summary: 'An older plugin wrote this draft.' },
+  ]
+  const overview = ready(olderDrafts)
+  assert.ok('evolver' in overview)
+  const opened = await shown({ ...everyAgentIs({ state: 'absent' }), codex: { ...overview, state: 'untrusted' } })
+  assert.equal(opened.findAll({ text: 'Update' }).length, 1)
+  assert.notEqual(opened.find({ text: 'Review hooks' }), null)
 })

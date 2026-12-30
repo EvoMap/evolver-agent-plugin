@@ -27,6 +27,8 @@ function AgentCard({ agent }: { agent: Agent }) {
   const text = messages()
   const overview = read(overviews)[agent.id]
   const step = overview && NEXT_STEPS[overview.state]
+  const steps: SetupStep[] = step ? [step] : []
+  if (overview && 'evolver' in overview && overview.evolver.drafts.some(({ revision }) => !revision)) steps.push('update')
   return (
     <Card>
       <Stack gap="xs">
@@ -35,7 +37,9 @@ function AgentCard({ agent }: { agent: Agent }) {
           <Badge tone={overview ? TONES[overview.state] ?? 'neutral' : 'neutral'}>{overview ? text.states[overview.state] : text.checking}</Badge>
         </Row>
         {overview ? detailsOf(overview).map((detail) => <Text muted size="xs">{detail}</Text>) : null}
-        {step ? <Row><Button size="xs" onPress={() => openSetup(agent, step)}>{text.steps[step]}</Button></Row> : null}
+        {steps.length ? <Row gap="xs">{steps.map((step) => (
+          <Button key={step} size="xs" onPress={() => openSetup(agent, step)}>{text.steps[step]}</Button>
+        ))}</Row> : null}
       </Stack>
     </Card>
   )
