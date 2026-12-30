@@ -40,7 +40,8 @@ async function listedByCodexHooks(options) {
   if (!listed.ok) return listed;
   const hooks = listed.hooks.filter(({ pluginId }) => nameOf(pluginId) === PLUGIN);
   if (hooks.length === 0) return { state: 'missing' };
-  const active = hooks.find(({ enabled }) => enabled);
+  const active = hooks.find(({ enabled, pluginId }) => enabled && pluginId === `${PLUGIN}@evomap`) ??
+    hooks.find(({ enabled }) => enabled);
   if (!active) return { state: 'disabled' };
   if (typeof active.sourcePath !== 'string' || !active.sourcePath) return unknown('codex listed an enabled Evolver hook without its source path.');
   const root = dirname(dirname(active.sourcePath));

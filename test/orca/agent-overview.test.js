@@ -90,6 +90,19 @@ test('Codex shows its drafts when the prompt hook is disabled or missing', async
   assert.deepEqual(await agentOverview('codex', { env: machine.env }), { state: 'disabled' });
 });
 
+test('Codex prefers the enabled EvoMap plugin over another marketplace with the same name', async (t) => {
+  const machine = machineOf(t);
+  const archive = join(machine.root, 'archived-codex');
+  mkdirSync(archive);
+  const other = codexHook(archive, 'untrusted', { pluginId: 'evolver-plugin@archive-local' });
+  const official = codexHook(machine.packed('codex'), 'trusted');
+
+  machine.codexHooks([other, official]);
+  const overview = await agentOverview('codex', { env: machine.env });
+  assert.equal(overview.state, 'ready');
+  assert.equal(overview.version, '1.2.3');
+});
+
 test('the panel shows recall turned off by the effective Evolver settings', async (t) => {
   const machine = machineOf(t);
   machine.codexHooks([codexHook(machine.packed('codex'), 'trusted')]);
