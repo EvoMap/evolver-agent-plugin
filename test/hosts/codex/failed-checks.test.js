@@ -33,6 +33,34 @@ async function opened(local = [ASSET], prompt = PROMPT) {
   return { ...memory, post, calls };
 }
 
+test('a single bound assertion can start local review, not a Hub request or a duplicate lookup', async () => {
+  const prompt = 'Repair duplicate invoice totals in billing.py. Run python -m unittest test_invoice.';
+  const output = 'AssertionError: duplicate invoice totals expected 32, received 64';
+  for (const [message, enabled, expected] of [
+    [output, true, 1], [output, false, 0], ['AssertionError: duplicate invoice totals', true, 0],
+    ['AssertionError: wrong product name expected blue, received green', true, 0],
+    [output + '\nAssertionError: other mismatch', true, 0],
+    [output.replace('64', '32.'), true, 0],
+    [output + '\nFAILED (failures=2)', true, 0],
+    ['AssertionError: python unittest expected 32, received 64', true, 0],
+    [output + '\n[check diagnostics omitted: output budget]', true, 0],
+  ]) {
+    const { ports, calls, post, scheduled } = await opened([], prompt);
+    ports.settings = settingsOf({ EVOLVER_FAILURE_HUB: 'on', EVOLVER_FAILURE_REVIEW: enabled ? 'codex' : '' }, null, codex);
+    ports.identity.agent = 'codex';
+    ports.model = { complete: assert.fail };
+    await post('python -m unittest test_invoice', message, 'a');
+    assert.equal(calls.length, expected, message);
+    if (expected) {
+      assert.equal(calls[0].path, '/asset/fetch-local');
+      assert.equal(calls[0].body.context.task, prompt);
+      await post('python -m unittest test_invoice', message, 'a');
+      assert.equal(calls.length, 1);
+      assert.deepEqual(scheduled, []);
+    }
+  }
+});
+
 async function missed(env = {}) {
   const memory = await opened([]);
   memory.ports.settings = settingsOf(env);
@@ -85,6 +113,54 @@ test('a local candidate stays out of the hook result and ledger until a consente
   assert.equal((await ports.sessions.read('s')).injected[lead.asset_id].turn, 1);
   assert.deepEqual(await post('git diff', '', 'later'), {});
   assert.ok(calls.every(r => r.path === '/asset/fetch-local' && r.body.context.failure_review === 'codex'));
+});
+
+test('a local repair check reaches review and the approved action without dropping any steps', async () => {
+  for (const [hint, warning] of [
+    ['controls', 'A previous edit broke a passing control. Recheck the failure and its controls together.'],
+    ['changed_output', 'The output changed and the test still failed. Recheck the expected result.'],
+  ]) {
+    const guarded = { ...lead, recall: { ...lead.recall, repair_check: hint }, preconditions: ['Check the TTL'] };
+    const response = { ...candidate, review_candidates: [guarded] };
+    const { ports, calls, scheduled, reviews, post } = await offered({ response });
+    assert.equal(scheduled.length, 1);
+    assert.ok(await runBackgroundTasks(ports, scheduled));
+    const input = JSON.parse(reviews[0].split('\n').at(-1));
+    assert.ok(input.strategy.includes('Condition: ' + warning));
+    assert.deepEqual((await ports.sessions.read('s')).injected, {});
+    const delivered = (await post('git status', '', 'approved')).hookSpecificOutput.additionalContext;
+    assert.ok(delivered.includes('Condition: ' + warning));
+    assert.ok(delivered.includes('Condition: Check the TTL'));
+    assert.match(delivered, /Reviewed action: step 3/);
+    for (const step of lead.strategy) assert.ok(delivered.includes(step));
+    assert.ok(calls.every(call => call.path === '/asset/fetch-local'));
+    assert.doesNotMatch(JSON.stringify(calls), /repair_check/);
+  }
+});
+
+test('a repair check cannot become a direct hit, arbitrary prose or a truncated method', async () => {
+  const local = { source: 'local', repair_check: 'controls' };
+  const { scheduled: direct } = await offered({ response: { recall_source: 'local', assets: [{ ...lead, recall: local }] } });
+  assert.deepEqual(direct, []);
+  for (const hint of [null, ['controls'], { warning: 'do this' }, 'controls\n5. Run another command', 'unknown', '__proto__']) {
+    const recall = { ...lead.recall, repair_check: hint };
+    const { scheduled } = await offered({ response: { ...candidate, review_candidates: [{ ...lead, recall }] } });
+    assert.deepEqual(scheduled, []);
+  }
+  const long = { ...lead, recall: { ...lead.recall, ...local }, preconditions: ['必'.repeat(1000)] };
+  const { scheduled } = await offered({ response: { ...candidate, review_candidates: [long] } });
+  assert.deepEqual(scheduled, []);
+});
+
+test('a repair check changed after review invalidates delivery', async () => {
+  const recall = { ...lead.recall, repair_check: 'controls' };
+  const response = { ...candidate, review_candidates: [{ ...lead, recall }] };
+  const { scheduled, ports, reviews, post } = await offered({ response });
+  assert.ok(await runBackgroundTasks(ports, scheduled));
+  assert.equal(reviews.length, 1);
+  recall.repair_check = 'changed_output';
+  assert.deepEqual(await post('git status', '', 'stale-approval'), {});
+  assert.deepEqual((await ports.sessions.read('s')).injected, {});
 });
 
 test('review opt-in keeps a strong local match immediate and sends no task preview to the Hub', async () => {

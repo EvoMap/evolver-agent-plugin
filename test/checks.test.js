@@ -8,6 +8,7 @@ test('every check command maps onto the four kinds the Hub accepts', () => {
   assert.equal(checkKindOf('npm run lint'), 'lint');
   assert.equal(checkKindOf('claude plugin validate .'), 'lint');
   assert.equal(checkKindOf('node --test test/*.test.js'), 'test');
+  assert.equal(checkKindOf('python3 -m unittest tests.test_totals'), 'test');
   assert.equal(checkKindOf('cargo build --release'), 'build');
   assert.equal(checkKindOf('make'), 'build');
 });
