@@ -51,7 +51,7 @@ test('an enabled Codex plugin can discard a draft with its prompt hook turned of
   await drafts.update(() => [{ id: 'keep-on-recall-off', title: 'Retry lesson', summary: '', assets: [], sessionId: 's' }]);
 
   const answer = await actOnDraft({ agent: 'codex', action: 'discard', id: 'keep-on-recall-off' }, { env: machine.env });
-  assert.deepEqual(answer, { ok: true, text: 'Discarded "keep-on-recall-off".' });
+  assert.deepEqual(answer, { ok: true, text: 'Discarded "Retry lesson".' });
   assert.deepEqual(await drafts.read(), []);
 });
 
