@@ -51,7 +51,8 @@ test('an enabled Codex plugin can discard a draft with its prompt hook turned of
   const { drafts } = fileStoresOf({ dir: join(proxy.env.HOME, '.evolver', 'state'), agent: 'codex' });
   await drafts.update(() => [{ id: 'keep-on-recall-off', title: 'Retry lesson', summary: '', assets: [], sessionId: 's' }]);
 
-  const answer = await actOnDraft({ agent: 'codex', action: 'discard', id: 'keep-on-recall-off' }, { env: machine.env });
+  const [{ id, revision }] = (await agentOverview('codex', { env: machine.env })).evolver.drafts;
+  const answer = await actOnDraft({ agent: 'codex', action: 'discard', id, revision }, { env: machine.env });
   assert.deepEqual(answer, { ok: true, text: 'Discarded "Retry lesson".' });
   assert.deepEqual(await drafts.read(), []);
 });
@@ -72,7 +73,8 @@ test('Codex draft commands use the enabled copy of the plugin', async (t) => {
   const overview = await agentOverview('codex', { env: machine.env });
   assert.equal(overview.state, 'recall-disabled');
   assert.deepEqual(overview.evolver.drafts.map(({ id }) => id), ['active-copy-draft']);
-  const answer = await actOnDraft({ agent: 'codex', action: 'discard', id: 'active-copy-draft' }, { env: machine.env });
+  const [{ id, revision }] = overview.evolver.drafts;
+  const answer = await actOnDraft({ agent: 'codex', action: 'discard', id, revision }, { env: machine.env });
   assert.deepEqual(answer, { ok: true, text: 'Discarded "Active copy".' });
   assert.deepEqual(await drafts.read(), []);
 });

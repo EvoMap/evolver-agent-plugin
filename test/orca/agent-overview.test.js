@@ -83,7 +83,7 @@ test('Codex shows its drafts when the prompt hook is disabled or missing', async
     machine.codexHooks(hooks);
     const overview = await agentOverview('codex', { env: machine.env });
     assert.equal(overview.state, 'recall-disabled');
-    assert.deepEqual(overview.evolver.drafts, [draft]);
+    assert.deepEqual(overview.evolver.drafts.map(({ id, title, summary }) => ({ id, title, summary })), [draft]);
   }
 
   machine.codexHooks([disabledPrompt]);
