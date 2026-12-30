@@ -70,7 +70,7 @@ test('turning off Codex recall still leaves its drafts available', async () => {
   const acted: unknown[] = []
   const reviewed = draft('c1')
   const overviews: Record<AgentId, AgentOverview> = {
-    ...everyAgentIs({ state: 'missing' }),
+    ...everyAgentIs(ready()),
     codex: recallOff('recall-disabled', [reviewed]),
   }
   const opened = await shown(overviews, {
@@ -94,7 +94,7 @@ test('turning off Codex recall still leaves its drafts available', async () => {
 
 test('turning off recall in settings explains the setting and leaves drafts available', async () => {
   const opened = await shown({
-    ...everyAgentIs({ state: 'missing' }),
+    ...everyAgentIs(ready()),
     'claude-code': recallOff('recall-disabled-by-settings', [draft('s1')]),
   })
   assert.notEqual(opened.find({ text: 'Recall off' }), null)
