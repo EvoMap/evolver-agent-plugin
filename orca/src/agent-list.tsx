@@ -28,7 +28,8 @@ function AgentCard({ agent }: { agent: Agent }) {
   const overview = read(overviews)[agent.id]
   const step = overview && NEXT_STEPS[overview.state]
   const steps: SetupStep[] = step ? [step] : []
-  if (overview && 'evolver' in overview && overview.evolver.drafts.some(({ revision }) => !revision)) steps.push('update')
+  const needsDraftUpdate = overview && 'evolver' in overview && overview.evolver.drafts.some(({ revision }) => !revision)
+  if (needsDraftUpdate && step !== 'update') steps.push('update')
   return (
     <Card>
       <Stack gap="xs">

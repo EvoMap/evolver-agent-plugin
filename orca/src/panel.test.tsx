@@ -259,3 +259,10 @@ test('an untrusted agent with multiple older drafts offers both trust and a sing
   assert.equal(opened.findAll({ text: 'Update' }).length, 1)
   assert.notEqual(opened.find({ text: 'Review hooks' }), null)
 })
+
+test('an outdated overview with older draft data still offers a single update', async () => {
+  const overview = ready([{ id: 'a1', title: 'Old draft', summary: 'An older plugin wrote this draft.' }])
+  const outdated = { ...overview, state: 'outdated' as const }
+  const opened = await shown({ ...everyAgentIs({ state: 'absent' }), grok: outdated })
+  assert.equal(opened.findAll({ text: 'Update' }).length, 1)
+})
