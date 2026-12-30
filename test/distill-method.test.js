@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { methodsAnswerOf, sendableOf } from '../lib/distill/method.js';
+import { methodTitleOf, methodsAnswerOf, sendableOf } from '../lib/distill/method.js';
 
 const RECORD = [
   { kind: 'prompt', text: 'fix the flaky redis retries' },
@@ -24,12 +24,24 @@ const METHOD = { gene: GENE, capsule: CAPSULE };
 const FULL_STEP = 's'.repeat(400);
 
 test('a method the Proxy would refuse is named by its field; a command or check that never ran is dropped, not the method', () => {
+  assert.equal(methodTitleOf({ gene: { title: RECORD[2].text }, capsule: { failures: [{ ref: 'R3', quote: RECORD[2].text }] } }), '');
   const rows = [
     ['a sound method', {}, {}, { method: METHOD }],
     ['one signal and a short summary', { signals: GENE.signals.slice(0, 1), summary: 'Retry more.' }, {}, { method: { gene: { ...GENE, signals: GENE.signals.slice(0, 1), summary: 'Retry more.' }, capsule: CAPSULE } }],
     ['no signal', { signals: [] }, {}, { field: 'method.gene.signals' }],
     ['an empty summary', { summary: ' ' }, {}, { field: 'method.gene.summary' }],
     ['two steps', { strategy: GENE.strategy.slice(0, 2) }, {}, { field: 'method.gene.strategy' }],
+    ['condition clipped mid-sentence by recall', { preconditions: ['例'.repeat(100)], avoid: [] }, {}, { field: 'method.gene.strategy' }],
+    ['no citation for a failure reason', { failure_reasons: ['The retry limit was unchanged.'] }, {}, { field: 'method.capsule.failures' }],
+    ['noncanonical line number', { failure_reasons: ['The retry limit was unchanged.'] },
+      { failures: [{ ref: 'R03', quote: RECORD[2].text }] }, { field: 'method.capsule.failures' }],
+    ['a different failure at the cited line', { failure_reasons: ['The retry limit was unchanged.'] },
+      { failures: [{ ref: 'R3', quote: 'Timeout' }] }, { field: 'method.capsule.failures' }],
+    ['a private failure used as a public reason', { failure_reasons: [RECORD[2].text] },
+      { failures: [{ ref: 'R3', quote: RECORD[2].text }] }, { field: 'method.gene' }],
+    ['a private diagnostic embedded in a signal',
+      { failure_reasons: ['The retry limit was unchanged.'], signals: [`Watch for ${RECORD[2].text.toLowerCase().replace('max ↵', 'ｍａｘ   ')} here`] },
+      { failures: [{ ref: 'R3', quote: RECORD[2].text }] }, { field: 'method.gene' }],
     ['nine full steps, within what recall injects', { strategy: Array(9).fill(FULL_STEP), avoid: [] }, {}, { method: { gene: { ...GENE, strategy: Array(9).fill(FULL_STEP), avoid: [] }, capsule: CAPSULE } }],
     ['ten full steps, past what recall injects', { strategy: Array(10).fill(FULL_STEP) }, {}, { field: 'method.gene.strategy' }],
     ['a short case', {}, { case: 'Lifted the limit.' }, { method: { gene: GENE, capsule: { ...CAPSULE, case: 'Lifted the limit.' } } }],

@@ -14,6 +14,7 @@ const server = createServer((request, response) => {
     const client = Object.fromEntries(Object.entries(request.headers).filter(([name]) => name.startsWith('x-evomap-client-')));
     requests.postMessage({ method: request.method, path: request.url, body: parsed, ...(Object.keys(client).length > 0 && { client }) });
     const answer = request.url === '/asset/fetch' ? { assets: fetched(parsed) }
+      : request.url === '/asset/fetch-local' ? { assets: fetched(parsed), recall_source: 'local' }
       : request.url === '/recipe/search' ? recipeSearchAnswer(recipes, parsed)
       : request.url === '/proxy/status' ? status
         : request.url === '/conversation/distill' ? distillAnswer

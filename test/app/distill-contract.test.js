@@ -40,3 +40,27 @@ test('a session that fixed a failing check sends methods the Proxy\'s intake acc
   assert.equal(unchecked.method.capsule.check, null, 'a check the record never ran is no check');
   assert.deepEqual(checked.execution.trace.map(({ command }) => command), ['npm test', 'npm test'], 'both runs name the check a verifier can run again');
 });
+
+test('a failure reason travels with the exact failed output and never with a passing line', async () => {
+  const methods = (prompt) => {
+    const { gene, capsule } = methodFor(prompt);
+    const [, ref, quote] = /^(R\d+) output: (MaxRetriesPerRequestError:.+)$/m.exec(prompt);
+    const grounded = { ...gene, preconditions: ['A dropped connection can be retried safely.'],
+      avoid: ['Keeping a low retry limit'], failure_reasons: ['The request stops before reconnection.'] };
+    return [
+      { gene: grounded, capsule: { ...capsule, failures: [{ ref, quote }] } },
+      { gene: grounded, capsule: { ...capsule, failures: [{ ref: 'R10', quote: 'ℹ pass 3' }] } },
+    ];
+  };
+  const made = memoryPorts({ distillAnswer: DRAFTED, model: modelAnswering(methodsAnswer(methods)) });
+  await fixTurn(made.ports, 's1');
+  await sessionEnded(made.ports, { sessionId: 's1', projectDir: '/proj' });
+  const [outcome] = await distillDue(made.ports);
+  assert.deepEqual(outcome.results.map(({ status }) => status), ['drafted', 'rejected']);
+  const bodies = made.requests.filter(({ path }) => path === '/conversation/distill').map(({ body }) => body);
+  assert.equal(bodies.length, 1);
+  const { method, record } = bodies[0];
+  assert.equal(checkKeyMethod(method, record).ok, true);
+  assert.deepEqual(method.gene.failure_reasons, ['The request stops before reconnection.']);
+  assert.equal(method.capsule.failures[0].ref, 'R7');
+});

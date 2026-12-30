@@ -103,6 +103,30 @@ const posted = (path) => proxy.requests.filter((request) => request.path === pat
 const reportOf = (taskId) => posted('/asset/reuse-result').find((report) => report.task_id === taskId);
 const codexRuns = () => (existsSync(env.FAKE_CODEX_LOG) ? readFileSync(env.FAKE_CODEX_LOG, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []);
 
+test('separate packed Codex hook processes deliver a local hit beyond the default half-second wait', async () => {
+  const local = await fakeProxy({ delays: { '/asset/fetch-local': 650 } });
+  const base = { session_id: 'failure-session', turn_id: 'failure-turn', cwd: project };
+  async function run(event, payload) {
+    const child = promisify(execFile)(process.execPath, [join(plugin, 'bin', 'hook.mjs'), 'codex', event], {
+      env: { ...local.env, PLUGIN_ROOT: plugin, EVOLVER_RECALL: 'on', EVOLVER_FAILURE_HUB: 'off' },
+      timeout: hooks[event][0].hooks[0].timeout * 1000,
+    });
+    child.child.stdin.end(JSON.stringify({ ...base, ...payload }));
+    return JSON.parse((await child).stdout);
+  }
+  try {
+    await run('UserPromptSubmit', { prompt: 'Inspect this failing cache test' });
+    const check = { tool_name: 'Bash', tool_input: { command: 'go test ./...' }, tool_response: '--- FAIL: TestRedisTTL (0.01s)' };
+    assert.deepEqual(await run('PostToolUse', { ...check, tool_use_id: 'first' }), {});
+    const { hookSpecificOutput } = await run('PostToolUse', { ...check, tool_use_id: 'second' });
+    assert.equal(hookSpecificOutput?.hookEventName, 'PostToolUse');
+    assert.match(hookSpecificOutput.additionalContext, /Fix flaky Redis/);
+    assert.deepEqual(local.requests.filter(r => r.body?.context?.trigger === 'check_failed').map(r => r.path), ['/asset/fetch-local']);
+  } finally {
+    await closeWhenSettled(local);
+  }
+});
+
 test('the Windows hook command preserves its script path and event in cmd and PowerShell', { skip: process.platform !== 'win32' }, async () => {
   const { command_windows: command } = hooks.UserPromptSubmit[0].hooks[0];
   const powershell = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');

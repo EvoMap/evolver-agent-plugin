@@ -34,6 +34,8 @@ export default defineProfile({
     agentVersion: (payload, context) => /"cli_version":"([^"]+)"/.exec(context.transcriptHead())?.[1] ?? null,
   },
   reply: {
+    toolResultContext: true,
+    failureRecall: 'repeated-local',
     // A blocked prompt reaches no model and opens no turn; Codex shows the reason to the person.
     command: (result) => ({ decision: 'block', reason: result.text }),
     // Codex shows a Stop hook's systemMessage to the person only.
@@ -48,7 +50,7 @@ export default defineProfile({
   },
   commands: { entry: 'intercept', parse: (payload, hostEvent, { prompt }) => promptCommandOf(prompt) },
   // UserPromptSubmit also answers the evolver-* commands, which may run the evolver CLI for ten minutes.
-  budgets: { prompt: 660_000 },
+  budgets: { prompt: 660_000, toolResult: 5_000 },
   owner: { ancestor: /^codex/i },
   isolateWindowsHandles: true,
   useDesktopEngine: true,
