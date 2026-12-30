@@ -3,9 +3,9 @@
 
 import { defineCheck } from 'orca/testing'
 
-import type { AgentId, AgentOverview } from './protocol'
+import type { AgentId, AgentOverview, Draft } from './protocol'
 
-const evolver = (drafts: { id: string; title: string; summary: string }[] = [], engine = { running: true, isSignedIn: true }) => ({
+const evolver = (drafts: Draft[] = [], engine = { running: true, isSignedIn: true }) => ({
   engine,
   lastDistillation: 'Last distillation: stored "Keep patched vendor files when merging Go modules", 1 h ago.',
   publishesByItself: false,
@@ -13,8 +13,8 @@ const evolver = (drafts: { id: string; title: string; summary: string }[] = [], 
 })
 
 const DRAFTS = [
-  { id: 'a1', title: 'Include the lockfile in the CI cache key', summary: 'A cache keyed on the branch alone restores stale modules after a dependency bump. Hash the lockfile into the key and restore by prefix.' },
-  { id: 'a2', title: 'Reproduce before changing the retry logic', summary: 'Three of four retry fixes hid the real timeout. Reproduce it with a slowed upstream first, then change one limit at a time.' },
+  { id: 'a1', revision: 'revision-a1', title: 'Include the lockfile in the CI cache key', summary: 'A cache keyed on the branch alone restores stale modules after a dependency bump. Hash the lockfile into the key and restore by prefix.' },
+  { id: 'a2', revision: 'revision-a2', title: 'Reproduce before changing the retry logic', summary: 'Three of four retry fixes hid the real timeout. Reproduce it with a slowed upstream first, then change one limit at a time.' },
 ]
 
 const answering = (overviews: Record<AgentId, AgentOverview>) => ({

@@ -5,7 +5,7 @@ import { atom, derived, plugin, read, set, update, type Tone } from 'orca'
 
 import { AGENT_NAMES } from './agent-names.mjs'
 import { messages } from './messages'
-import type { AgentId, AgentOverview, Draft, DraftAction, Evolver, SetupStep } from './protocol'
+import type { AgentId, AgentOverview, Draft, DraftActionRequest, Evolver, SetupStep } from './protocol'
 
 const OVERVIEW_TIMEOUT_MS = 45_000
 const ACTION_TIMEOUT_MS = 120_000
@@ -14,13 +14,12 @@ const DRAFTS_PER_PAGE = 10
 export type Agent = { id: AgentId; label: string }
 export type AgentDraft = Draft & { agent: Agent }
 type Notice = { tone: Tone; text: string }
-type PendingAction = { agent: AgentId; id: string; action: DraftAction }
 
 export const AGENTS = AGENT_NAMES as readonly Agent[]
 
 export const overviews = atom<Partial<Record<AgentId, AgentOverview>>>({})
 export const notice = atom<Notice | null>(null)
-export const pending = atom<PendingAction | null>(null)
+export const pending = atom<DraftActionRequest | null>(null)
 export const isActing = atom(false)
 const draftLimit = atom(DRAFTS_PER_PAGE)
 
@@ -53,6 +52,7 @@ async function checkAgent(agent: AgentId): Promise<void> {
 }
 
 export async function checkAll(): Promise<void> {
+  set(pending, null)
   set(overviews, {})
   set(notice, null)
   await Promise.all(AGENTS.map(({ id }) => checkAgent(id)))
@@ -71,7 +71,7 @@ export async function openSetup(agent: Agent, step: SetupStep): Promise<void> {
 
 export const showMoreDrafts = () => update(draftLimit, (limit) => limit + DRAFTS_PER_PAGE)
 
-async function outcomeOf(chosen: PendingAction): Promise<Notice> {
+async function outcomeOf(chosen: DraftActionRequest): Promise<Notice> {
   try {
     const { ok, text } = await plugin.request('draft.act', chosen, { timeoutMs: ACTION_TIMEOUT_MS })
     return { tone: ok ? 'success' : 'danger', text }
@@ -80,9 +80,8 @@ async function outcomeOf(chosen: PendingAction): Promise<Notice> {
   }
 }
 
-export async function confirmPending(): Promise<void> {
-  const chosen = read(pending)
-  if (!chosen || read(isActing)) return
+export async function confirmPending(chosen: DraftActionRequest): Promise<void> {
+  if (read(pending) !== chosen || read(isActing)) return
   set(isActing, true)
   set(notice, await outcomeOf(chosen))
   await checkAgent(chosen.agent)

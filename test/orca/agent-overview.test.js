@@ -30,7 +30,9 @@ test('an installed plugin shows its version, the engine and its waiting drafts',
   assert.deepEqual(overview.evolver.engine, { running: true, isSignedIn: true });
   assert.equal(overview.evolver.lastDistillation, 'No distillation has run yet.');
   assert.equal(overview.evolver.publishesByItself, false);
-  assert.deepEqual(overview.evolver.drafts, [{ id: 'd1', title: 'Retry with backoff', summary: 'Cap the attempts.' }]);
+  const [{ revision, ...draft }] = overview.evolver.drafts;
+  assert.match(revision, /^[0-9a-f]{64}$/);
+  assert.deepEqual(draft, { id: 'd1', title: 'Retry with backoff', summary: 'Cap the attempts.' });
 });
 
 test('Grok and Antigravity are read from what their own listings report', async (t) => {
