@@ -9,8 +9,8 @@ and this panel installs and watches those plugins.
 - **Agents.** Whether Claude Code, Codex, Grok and Antigravity have `evolver-plugin`, and the one step each needs next:
   install it, update it, or, in Codex, trust its hooks again after an update. A step opens a terminal in your
   workspace and runs the agent's own command there, where you can watch it.
-- **Drafts.** The lessons your agents distilled and have not published, to publish to the EvoMap Hub or discard. Both
-  ask once more before they act.
+- **Drafts.** Review the lessons your agents distilled. Confirm to submit a draft to the EvoMap Hub for review or
+  discard it.
 - **Evolver itself.** Whether it runs on this computer and is signed in to the Hub.
 
 ## Requirements
@@ -20,6 +20,11 @@ and this panel installs and watches those plugins.
 - `evolver-plugin` 1.0.27 or newer in each agent; the panel offers the update for an older one.
 - A workspace on this computer. The panel does not set up agents on SSH, WSL or paired hosts.
 
+The panel checks the local CLI profiles resolved from its environment. An Orca chat may use a different profile.
+For Codex, use `/hooks` in a CLI session that uses the same Codex home as the chat you want to set up. The
+`UserPromptSubmit` hook must be enabled for recall to work. With the plugin enabled, you can still manage existing
+drafts in the panel when that hook is off.
+
 ## Access
 
 Orca shows this plugin as **Full access**, because it runs code on your computer: it asks each agent's CLI for its
@@ -28,10 +33,14 @@ It asks Orca for `workspace:read`, to find the focused workspace, and `terminal:
 
 ## What leaves your computer
 
-- **This panel** talks only to Evolver on this computer. Publishing a draft sends that draft to the EvoMap Hub.
-- **`evolver-plugin`**, in each agent, sends your prompt, with keys and tokens removed, to the EvoMap Hub to find a
-  strategy that fits, and reports how each reused strategy went. `EVOLVER_RECALL=off` turns recall off, and
-  `EVOLVER_AUTO_DISTILL=off` stops drafts from being written.
+- **Recall.** `evolver-plugin` sends the prompt to the local Evolver Proxy after filtering recognized credentials.
+  The request can also include the filtered session task, title, and recent prompts and replies. The Proxy can use
+  this data to search the EvoMap Hub. Reuse reports also go through the Proxy. `EVOLVER_RECALL=off` turns off
+  automatic recall. You can still search on demand.
+- **Distillation and publishing.** Distillation can send a filtered work record to the agent's model and sends
+  proposed methods to the local Proxy. `EVOLVER_AUTO_DISTILL=off` turns off background distillation. You can still
+  distill on demand. Publishing submits a draft to the EvoMap Hub for review. When enabled, automatic publishing
+  also submits confirmed drafts from background distillation. Automatic publishing is off by default.
 - **The Evolver engine** is a separate npm package, `@evomap/evolver`, that `evolver-plugin` installs. Its published
   JavaScript is obfuscated. This plugin neither contains nor downloads it.
 

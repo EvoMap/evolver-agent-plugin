@@ -15,7 +15,7 @@ after(() => proxy.close());
 
 const machineOf = (t) => fakeMachine(t, { home: proxy.env.HOME });
 const claudeEntry = (installPath, extra = {}) => ({ id: 'evolver-plugin@evolver-agent-plugin', version: '1.2.3', enabled: true, installPath, ...extra });
-const codexHook = (root, trustStatus, extra = {}) => ({ pluginId: 'evolver-plugin@evomap', sourcePath: join(root, 'hooks', 'hooks.json'), trustStatus, enabled: true, ...extra });
+const codexHook = (root, trustStatus, extra = {}) => ({ pluginId: 'evolver-plugin@evomap', sourcePath: join(root, 'hooks', 'hooks.json'), eventName: 'userPromptSubmit', trustStatus, enabled: true, ...extra });
 
 test('an installed plugin shows its version, the engine and its waiting drafts', async (t) => {
   const machine = machineOf(t);
@@ -67,6 +67,51 @@ test('Codex runs no hook it has not trusted since the plugin changed, so the age
     const overview = await agentOverview('codex', { env: machine.env });
     assert.equal(overview.state, state, statuses.join());
     assert.equal(overview.version, '1.2.3');
+  }
+});
+
+test('Codex shows its drafts when the prompt hook is disabled or missing', async (t) => {
+  const machine = machineOf(t);
+  const root = machine.packed('codex');
+  const stop = codexHook(root, 'trusted', { eventName: 'stop' });
+  const disabledPrompt = codexHook(root, 'trusted', { enabled: false });
+  const draft = { id: 'd1', title: 'Retry with backoff', summary: 'Cap the attempts.' };
+  const { drafts } = fileStoresOf({ dir: join(proxy.env.HOME, '.evolver', 'state'), agent: 'codex' });
+  await drafts.update(() => [{ ...draft, assets: [], sessionId: 's' }]);
+
+  for (const hooks of [[stop, disabledPrompt], [stop]]) {
+    machine.codexHooks(hooks);
+    const overview = await agentOverview('codex', { env: machine.env });
+    assert.equal(overview.state, 'recall-disabled');
+    assert.deepEqual(overview.evolver.drafts.map(({ id, title, summary }) => ({ id, title, summary })), [draft]);
+  }
+
+  machine.codexHooks([disabledPrompt]);
+  assert.deepEqual(await agentOverview('codex', { env: machine.env }), { state: 'disabled' });
+});
+
+test('Codex prefers the enabled EvoMap plugin over another marketplace with the same name', async (t) => {
+  const machine = machineOf(t);
+  const archive = join(machine.root, 'archived-codex');
+  mkdirSync(archive);
+  const other = codexHook(archive, 'untrusted', { pluginId: 'evolver-plugin@archive-local' });
+  const official = codexHook(machine.packed('codex'), 'trusted');
+
+  machine.codexHooks([other, official]);
+  const overview = await agentOverview('codex', { env: machine.env });
+  assert.equal(overview.state, 'ready');
+  assert.equal(overview.version, '1.2.3');
+});
+
+test('the panel shows recall turned off by the effective Evolver settings', async (t) => {
+  const machine = machineOf(t);
+  machine.codexHooks([codexHook(machine.packed('codex'), 'trusted')]);
+  machine.lists('claude', [claudeEntry(machine.packed('claude-code'))]);
+
+  for (const agent of ['codex', 'claude-code']) {
+    const overview = await agentOverview(agent, { env: { ...machine.env, EVOLVER_RECALL: 'off' } });
+    assert.equal(overview.state, 'recall-disabled-by-settings', agent);
+    assert.ok(Array.isArray(overview.evolver.drafts), agent);
   }
 });
 

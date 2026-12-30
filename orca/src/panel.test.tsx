@@ -60,6 +60,50 @@ test('a draft is published only after a second press, and then leaves the list',
   assert.equal(opened.find({ text: 'Lesson a1' }), null)
 })
 
+function recallOff(state: 'recall-disabled' | 'recall-disabled-by-settings', drafts: Draft[] = []): AgentOverview {
+  const overview = ready(drafts)
+  assert.ok('evolver' in overview)
+  return { ...overview, state }
+}
+
+test('turning off Codex recall still leaves its drafts available', async () => {
+  const acted: unknown[] = []
+  const reviewed = draft('c1')
+  const overviews: Record<AgentId, AgentOverview> = {
+    ...everyAgentIs(ready()),
+    codex: recallOff('recall-disabled', [reviewed]),
+  }
+  const opened = await shown(overviews, {
+    'draft.act': (input: unknown) => {
+      acted.push(input)
+      overviews.codex = recallOff('recall-disabled')
+      return { ok: true, text: 'Discarded Lesson c1.' }
+    },
+  })
+  assert.notEqual(opened.find({ text: 'Recall off' }), null)
+  assert.match(texts(opened), /\/hooks.*UserPromptSubmit/)
+  assert.equal(/cannot be read/.test(texts(opened)), false)
+  assert.notEqual(opened.find({ text: 'Publish' }), null)
+  await opened.press({ text: 'Discard' })
+  await opened.press({ text: 'Discard for good' })
+  assert.deepEqual(acted, [{
+    agent: 'codex', action: 'discard', id: 'c1', ...('revision' in reviewed && { revision: reviewed.revision }),
+  }])
+  assert.equal(opened.find({ text: 'Lesson c1' }), null)
+})
+
+test('turning off recall in settings explains the setting and leaves drafts available', async () => {
+  const opened = await shown({
+    ...everyAgentIs(ready()),
+    'claude-code': recallOff('recall-disabled-by-settings', [draft('s1')]),
+  })
+  assert.notEqual(opened.find({ text: 'Recall off' }), null)
+  assert.match(texts(opened), /Automatic recall is turned off in the Evolver settings/)
+  assert.equal(/UserPromptSubmit|cannot be read/.test(texts(opened)), false)
+  assert.notEqual(opened.find({ text: 'Publish' }), null)
+  assert.notEqual(opened.find({ text: 'Discard' }), null)
+})
+
 test('backing out of a discard keeps the draft', async () => {
   const opened = await shown({ ...everyAgentIs({ state: 'missing' }), grok: ready([draft('a1')]) })
   await opened.press({ text: 'Discard' })

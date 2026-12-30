@@ -36,7 +36,7 @@ export async function agentOverview(agent, { env = process.env, platform = proce
   if (!AGENT_NAMES.some(({ id }) => id === agent)) throw new Error(`Unknown agent "${agent}".`);
   if (platform === 'win32') return { state: 'unsupported' };
   const options = { env, timeoutMs };
-  const { root, isTrusted, ...found } = await installedPluginOf(agent, options);
+  const { root, isTrusted, promptHookEnabled, ...found } = await installedPluginOf(agent, options);
   if (found.state !== 'installed') return found;
   const [status, drafts] = await Promise.all(['evolver-status', 'evolver-drafts'].map((command) => runEvolverCommand({ agent, root }, [command], options)));
   const unread = [status, drafts].find(({ answer }) => !answer);
@@ -44,8 +44,10 @@ export async function agentOverview(agent, { env = process.env, platform = proce
   const refused = [status, drafts].find(({ answer }) => !answer.ok);
   if (refused) return { ...found, state: 'unknown', reason: refused.answer.text };
   const report = JSON.parse(status.answer.text);
+  const hookState = promptHookEnabled === false ? 'recall-disabled' : 'ready';
+  const recallState = report.settings?.recall === false ? 'recall-disabled-by-settings' : hookState;
   return {
-    state: isTrusted ? 'ready' : 'untrusted',
+    state: isTrusted ? recallState : 'untrusted',
     ...versionOf(found, root, report),
     evolver: evolverOf(report, drafts.answer.drafts),
   };

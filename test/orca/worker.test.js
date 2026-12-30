@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 
 import { fileStoresOf } from '../../lib/runtime/store/file-stores.js';
+import { agentOverview } from '../../orca/src/agent-overview.mjs';
 import { actOnDraft } from '../../orca/src/draft-action.mjs';
 import { openSetupTerminal } from '../../orca/src/setup-terminal.mjs';
 import activate from '../../orca/src/worker.mjs';
@@ -37,6 +38,45 @@ test('a draft is discarded by its id, and a refusal is told apart from a success
   const refused = await act('publish', '1234567890');
   assert.equal(refused.ok, false);
   assert.equal(refused.text, 'No draft matches "1234567890".');
+});
+
+test('an enabled Codex plugin can discard a draft with its prompt hook turned off', async (t) => {
+  const machine = fakeMachine(t, { home: proxy.env.HOME });
+  const root = machine.packed('codex');
+  const hook = { pluginId: 'evolver-plugin@evomap', sourcePath: join(root, 'hooks', 'hooks.json'), trustStatus: 'trusted' };
+  machine.codexHooks([
+    { ...hook, eventName: 'userPromptSubmit', enabled: false },
+    { ...hook, eventName: 'stop', enabled: true },
+  ]);
+  const { drafts } = fileStoresOf({ dir: join(proxy.env.HOME, '.evolver', 'state'), agent: 'codex' });
+  await drafts.update(() => [{ id: 'keep-on-recall-off', title: 'Retry lesson', summary: '', assets: [], sessionId: 's' }]);
+
+  const [{ id, revision }] = (await agentOverview('codex', { env: machine.env })).evolver.drafts;
+  const answer = await actOnDraft({ agent: 'codex', action: 'discard', id, revision }, { env: machine.env });
+  assert.deepEqual(answer, { ok: true, text: 'Discarded "Retry lesson".' });
+  assert.deepEqual(await drafts.read(), []);
+});
+
+test('Codex draft commands use the enabled copy of the plugin', async (t) => {
+  const machine = fakeMachine(t, { home: proxy.env.HOME });
+  const root = machine.packed('codex');
+  const legacyRoot = join(machine.root, 'retired-codex');
+  const retired = { sourcePath: join(legacyRoot, 'hooks', 'hooks.json'), eventName: 'userPromptSubmit', trustStatus: 'untrusted', enabled: false };
+  machine.codexHooks([
+    { ...retired, pluginId: 'evolver-plugin@legacy' },
+    { ...retired, pluginId: 'evolver-plugin@evomap' },
+    { pluginId: 'evolver-plugin@evomap', sourcePath: join(root, 'hooks', 'hooks.json'), eventName: 'stop', trustStatus: 'trusted', enabled: true },
+  ]);
+  const { drafts } = fileStoresOf({ dir: join(proxy.env.HOME, '.evolver', 'state'), agent: 'codex' });
+  await drafts.update(() => [{ id: 'active-copy-draft', title: 'Active copy', summary: '', assets: [], sessionId: 's' }]);
+
+  const overview = await agentOverview('codex', { env: machine.env });
+  assert.equal(overview.state, 'recall-disabled');
+  assert.deepEqual(overview.evolver.drafts.map(({ id }) => id), ['active-copy-draft']);
+  const [{ id, revision }] = overview.evolver.drafts;
+  const answer = await actOnDraft({ agent: 'codex', action: 'discard', id, revision }, { env: machine.env });
+  assert.deepEqual(answer, { ok: true, text: 'Discarded "Active copy".' });
+  assert.deepEqual(await drafts.read(), []);
 });
 
 test('a draft action needs a known action and a plugin that can take it', async (t) => {

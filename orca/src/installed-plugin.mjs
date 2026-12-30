@@ -40,11 +40,20 @@ async function listedByCodexHooks(options) {
   if (!listed.ok) return listed;
   const hooks = listed.hooks.filter(({ pluginId }) => nameOf(pluginId) === PLUGIN);
   if (hooks.length === 0) return { state: 'missing' };
-  return pluginStateOf([{
-    root: dirname(dirname(hooks[0].sourcePath)),
-    isEnabled: hooks.some(({ enabled }) => enabled),
-    isTrusted: !hooks.some(({ trustStatus }) => AWAITS_TRUST.has(trustStatus)),
-  }]);
+  const active = hooks.find(({ enabled, pluginId }) => enabled && pluginId === `${PLUGIN}@evomap`) ??
+    hooks.find(({ enabled }) => enabled);
+  if (!active) return { state: 'disabled' };
+  if (typeof active.sourcePath !== 'string' || !active.sourcePath) return unknown('codex listed an enabled Evolver hook without its source path.');
+  const root = dirname(dirname(active.sourcePath));
+  const activeHooks = hooks.filter(({ pluginId, sourcePath }) =>
+    pluginId === active.pluginId && typeof sourcePath === 'string' && dirname(dirname(sourcePath)) === root);
+  // Draft commands can run even when the hook that recalls strategies is turned off.
+  return {
+    state: 'installed',
+    root,
+    isTrusted: !activeHooks.some(({ trustStatus }) => AWAITS_TRUST.has(trustStatus)),
+    promptHookEnabled: activeHooks.some(({ enabled, eventName }) => enabled && eventName === 'userPromptSubmit'),
+  };
 }
 
 const FINDERS = Object.freeze({
@@ -55,7 +64,7 @@ const FINDERS = Object.freeze({
 });
 
 /**
- * Where an agent keeps evolver-plugin: `{ state: 'installed', root, isTrusted, version? }`, or `{ state }` with
+ * Where an agent keeps evolver-plugin: `{ state: 'installed', root, isTrusted, promptHookEnabled?, version? }`, or `{ state }` with
  * `absent`, `missing`, `disabled` or `unknown`.
  */
 export async function installedPluginOf(agent, options) {

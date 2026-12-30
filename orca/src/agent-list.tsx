@@ -7,7 +7,9 @@ import { messages } from './messages'
 import { AGENTS, openSetup, overviews, type Agent } from './panel-state'
 import type { AgentOverview, SetupStep } from './protocol'
 
-const TONES: Partial<Record<AgentOverview['state'], Tone>> = { ready: 'success', untrusted: 'warning', outdated: 'warning', unknown: 'danger' }
+const TONES: Partial<Record<AgentOverview['state'], Tone>> = {
+  ready: 'success', untrusted: 'warning', 'recall-disabled': 'warning', 'recall-disabled-by-settings': 'warning', outdated: 'warning', unknown: 'danger',
+}
 const NEXT_STEPS: Partial<Record<AgentOverview['state'], SetupStep>> = { missing: 'install', outdated: 'update', untrusted: 'trust' }
 
 function detailsOf(overview: AgentOverview): string[] {
