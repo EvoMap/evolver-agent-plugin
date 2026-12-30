@@ -15,7 +15,7 @@ and this panel installs and watches those plugins.
 
 ## Requirements
 
-- Orca 1.4.247 or newer on macOS or Linux. Windows is not supported yet.
+- Orca 1.4.259 or newer on macOS or Linux. Windows is not supported yet.
 - Node.js 22.13 or newer on the `PATH`.
 - `evolver-plugin` 1.0.27 or newer in each agent; the panel offers the update for an older one.
 - A workspace on this computer. The panel does not set up agents on SSH, WSL or paired hosts.
