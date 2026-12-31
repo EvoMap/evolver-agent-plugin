@@ -38,7 +38,7 @@ const turnPayload = ({ cwd, sessionId, messageId }) => ({ cwd, sessionId, turnId
 
 export function optInVerification(cmd, env, currentTurn, connect = createPluginChannel) {
   const files = testFilesOf(env.EVOLVER_COMMAND_CODE_TEST_FILES);
-  if (!files.length || typeof cmd.addTool !== 'function' || isHeadlessRun(env)) return null;
+  if (!files.length || typeof cmd.addTool !== 'function' || typeof cmd.on !== 'function' || isHeadlessRun(env)) return null;
   const testEnv = Object.fromEntries(Object.entries(env).filter(([key]) => CHILD_ENV.has(key.toUpperCase())));
 
   const channel = connect({
@@ -46,6 +46,7 @@ export function optInVerification(cmd, env, currentTurn, connect = createPluginC
     env: { ...env, EVOLVER_AUTO_DISTILL: 'off', EVOLVER_AUTO_PUBLISH: 'off' },
     overrides: { confirmTurnCompletion: true },
   });
+  let waiting, settlement;
 
   function liveTurn({ state }, ctx) {
     const turn = currentTurn();
@@ -64,10 +65,10 @@ export function optInVerification(cmd, env, currentTurn, connect = createPluginC
       },
     },
     readOnly: false,
-    async run({ input, toolCallId, signal, permissionMode }) {
+    async run({ input, signal, permissionMode }) {
       const turn = currentTurn();
-      const call = turn?.checks?.get(toolCallId);
-      if (!call || signal !== turn.signal || signal.aborted || !permissionMode || permissionMode === 'plan'
+      const call = turn?.check;
+      if (!call || signal !== turn.signal || signal.aborted || permissionMode === 'plan'
         || call.testFile !== input?.testFile || call.started) return { ok: false, error: BAD_FILE };
       call.started = true;
       const file = fileIn(turn.cwd, call.testFile);
@@ -81,7 +82,8 @@ export function optInVerification(cmd, env, currentTurn, connect = createPluginC
       }
       call.exit = result.code;
       const verdict = result.code === 0 ? 'passed' : 'failed';
-      return { ok: true, content: [{ type: 'text', text: `Test ${verdict} (exit code ${result.code}).` }] };
+      call.output = `Test ${verdict} (exit code ${result.code}).`;
+      return { ok: true, content: [{ type: 'text', text: call.output }] };
     },
   });
 
@@ -94,20 +96,25 @@ export function optInVerification(cmd, env, currentTurn, connect = createPluginC
       }
       const { input, toolCallId } = event;
       if (!turn || isHeadlessRun(env, turn.cwd)) return { block: true, additionalContext: BAD_FILE };
-      turn.checks ??= new Map();
-      if (typeof toolCallId !== 'string' || !toolCallId.trim() || turn.checks.has(toolCallId)
+      if (turn.check) {
+        turn.unverified = true;
+        return { block: true, additionalContext: 'Only one verification is supported per turn.' };
+      }
+      if (typeof toolCallId !== 'string' || !toolCallId.trim()
         || !files.includes(input?.testFile) || Object.keys(input).length !== 1) {
         turn.unverified = true;
         return { block: true, additionalContext: BAD_FILE };
       }
-      turn.checks.set(toolCallId, { testFile: input.testFile });
+      turn.check = { toolCallId, testFile: input.testFile };
     },
     afterToolCall(event, ctx) {
       if (event.toolName !== NAME) return;
       const turn = liveTurn(event, ctx);
       if (!turn) return;
-      const call = turn.checks?.get(event.toolCallId);
-      if (!call || call.confirmed || event.isError || call.testFile !== event.input?.testFile || !Number.isInteger(call.exit)) {
+      const call = turn.check;
+      if (!call || call.toolCallId !== event.toolCallId || call.confirmed || event.isError
+        || call.testFile !== event.input?.testFile || !Number.isInteger(call.exit)
+        || event.result?.length !== 1 || event.result[0]?.type !== 'text' || event.result[0].text !== call.output) {
         turn.unverified = true;
         return;
       }
@@ -115,29 +122,38 @@ export function optInVerification(cmd, env, currentTurn, connect = createPluginC
     },
   });
 
+  cmd.on('run_end', ({ result }) => {
+    if (!waiting || waiting.result !== result) return;
+    const { turn, state, signal } = waiting;
+    waiting = undefined;
+    const answer = result.finalText?.trim() ?? '';
+    const call = turn.check;
+    const aborted = signal.aborted || result.stopReason === 'interrupted';
+    const completed = !aborted && result.stopReason === 'end_turn' && state.sessionId === turn.sessionId
+      && !turn.steered && !turn.unverified && answer && state.messages.at(-1)?.role === 'assistant' && call?.confirmed;
+    const notes = completed ? [{
+      kind: 'shell', command: `node --test ${call.testFile}`, callId: call.toolCallId, exit: call.exit,
+    }] : null;
+    settlement = turn.recipe.then(() => channel.handle('terminal', {
+      ...turnPayload(turn), delivered: turn.delivered === true, notes,
+      reason: completed ? 'answer' : aborted ? 'aborted' : 'error',
+      answer: completed ? answer : '',
+    }));
+    return settlement;
+  });
+
   return {
     async recall(turn) {
       // A workdir marker can identify an Evolver child even when the host strips its environment.
-      if (isHeadlessRun(env, turn.cwd)) return '';
+      await settlement;
+      if (currentTurn() !== turn || turn.signal.aborted || isHeadlessRun(env, turn.cwd)) return '';
       turn.opened = true;
       return (await channel.handle('prompt', { ...turnPayload(turn), prompt: turn.prompt })).strategy ?? '';
     },
-    async finish(turn, state, result, ctx) {
+    stageCompletion(turn, state, result, ctx) {
       if (!turn.opened) return;
-      await turn.recipe;
-      const answer = result?.finalText?.trim() ?? '';
-      const checks = [...turn.checks ?? []];
-      const completed = ctx.signal.aborted === false && result?.stopReason === 'end_turn'
-        && state.sessionId === turn.sessionId && !turn.steered && !turn.unverified && answer
-        && (state.messages.at(-1)?.role === 'assistant') && checks.length && checks.every(([, call]) => call.confirmed);
-      const notes = completed ? checks.map(([callId, { testFile, exit }]) => ({
-        kind: 'shell', command: `node --test ${testFile}`, callId, exit,
-      })) : null;
-      await channel.handle('terminal', {
-        ...turnPayload(turn), delivered: turn.delivered === true, notes,
-        reason: completed ? 'answer' : ctx.signal.aborted || result?.stopReason === 'interrupted' ? 'aborted' : 'error',
-        answer: completed ? answer : '',
-      });
+      // Other onRunEnd hooks are still running. Esc can abort this turn until the host emits run_end.
+      waiting = { turn, state, result, signal: ctx.signal };
     },
   };
 }

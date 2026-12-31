@@ -6,7 +6,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import install from '../../../hosts/commandcode/dist/evolver.ts';
+import install from '../../../hosts/commandcode/dist/evolver.mjs';
 import { createPluginChannel } from '../../../lib/channels/plugin/adapter.js';
 import { fileStoresOf } from '../../../lib/runtime/store/file-stores.js';
 import { PROMPT, RECIPE, RECIPE_STEPS } from '../../app/memory-ports.js';
@@ -35,7 +35,13 @@ async function fixture(t, enabled = true) {
   const session = {};
   let tool;
   const hooks = {};
-  install({ session, hooks: (next) => Object.assign(hooks, next), addTool: (module) => { tool = module; } }, {
+  const listeners = new Map();
+  install({
+    session,
+    hooks: (next) => Object.assign(hooks, next),
+    on: (event, listener) => listeners.set(event, listener),
+    addTool: (module) => { tool = module; },
+  }, {
     env: { ...proxy.env, EVOLVER_COMMAND_CODE_TEST_FILES: enabled ? JSON.stringify([PASS, FAIL]) : '' },
     connect(options) {
       channel = createPluginChannel(options);
@@ -57,19 +63,23 @@ async function fixture(t, enabled = true) {
       observeOtherTool() {
         hooks.beforeToolCall({ state, toolCallId: 'edit', toolName: 'write', input: {} }, ctx);
       },
-      async execute(testFile, { beforeId = 'check', handlerId = beforeId, afterId = handlerId, permissionMode = 'default' } = {}) {
+      async execute(testFile, { beforeId = 'check', afterId = beforeId, wrongSignal = false, permissionMode } = {}) {
         const input = { testFile };
         const payload = { toolName: 'evolver_verify', state, input };
         const pre = hooks.beforeToolCall({ ...payload, toolCallId: beforeId }, ctx);
         if (pre?.block) return { ok: false, error: pre.additionalContext };
-        const reply = await tool.run({ input, toolCallId: handlerId, signal, permissionMode });
+        const reply = await tool.run({ input, signal: wrongSignal ? new AbortController().signal : signal,
+          ...(permissionMode && { permissionMode }) });
         hooks.afterToolCall({ ...payload, toolCallId: afterId, isError: !reply.ok, result: reply.content }, ctx);
         return reply;
       },
-      async end({ reason = 'end_turn', abort = false } = {}) {
+      async end({ reason = 'end_turn', abort = false, abortBeforeRunEnd = false } = {}) {
         if (abort) controller.abort();
         const final = { ...state, messages: [...messages, { role: 'assistant', content: [{ type: 'text', text: FINAL }] }] };
-        await hooks.onRunEnd({ state: final, result: { stopReason: reason, finalText: FINAL } }, ctx);
+        const result = { stopReason: reason, finalText: FINAL };
+        await hooks.onRunEnd({ state: final, result }, ctx);
+        if (abortBeforeRunEnd) controller.abort();
+        await listeners.get('run_end')?.({ type: 'run_end', result });
         await channel?.idle();
       },
     };
@@ -114,24 +124,39 @@ test('Esc after a verified test pass does not deliver a report or add a candidat
   assert.equal(await outbox.some(() => true), false);
 });
 
-test('a mismatched toolCallId, late cancellation or plan mode cannot attach test evidence', async (t) => {
-  for (const scenario of ['handler ID', 'completion ID', 'late abort', 'plan mode', 'unapproved file']) {
+test('unmatched callbacks and cancelled runs cannot attach test evidence', async (t) => {
+  for (const scenario of ['handler signal', 'completion ID', 'aborted hook', 'Esc before run_end', 'plan mode', 'unapproved file']) {
     await t.test(scenario, async (t) => {
       const { begin, reports, pending, outbox } = await fixture(t);
       const run = await begin('unverified');
       const input = scenario === 'unapproved file' ? '../pass.test.cjs' : PASS;
       const reply = await run.execute(input, {
-        ...(scenario === 'handler ID' && { handlerId: 'another-call' }),
+        ...(scenario === 'handler signal' && { wrongSignal: true }),
         ...(scenario === 'completion ID' && { afterId: 'another-call' }),
         ...(scenario === 'plan mode' && { permissionMode: 'plan' }),
       });
-      assert.equal(reply.ok, scenario === 'completion ID' || scenario === 'late abort');
-      await run.end({ abort: scenario === 'late abort' });
+      assert.equal(reply.ok, ['completion ID', 'aborted hook', 'Esc before run_end'].includes(scenario));
+      await run.end({ abort: scenario === 'aborted hook', abortBeforeRunEnd: scenario === 'Esc before run_end' });
       assert.deepEqual(reports(), []);
       assert.deepEqual(await pending(), {});
       assert.equal(await outbox.some(() => true), false);
     });
   }
+});
+
+test('a parallel verification batch cannot report a misleading last verdict', async (t) => {
+  const { begin, reports, pending, outbox } = await fixture(t);
+  const run = await begin('parallel');
+  const [failed, passed] = await Promise.all([
+    run.execute(FAIL, { beforeId: 'slow-check' }),
+    run.execute(PASS, { beforeId: 'fast-check' }),
+  ]);
+  assert.match(failed.content[0].text, /exit code 1/i);
+  assert.equal(passed.ok, false);
+  await run.end();
+  assert.deepEqual(reports(), []);
+  assert.deepEqual(await pending(), {});
+  assert.equal(await outbox.some(() => true), false);
 });
 
 test('the adapter registers no verification tool by default', async (t) => {

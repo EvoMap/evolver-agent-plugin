@@ -27,7 +27,7 @@ JSON array of approved project-relative Node test files, for example `["test/ret
 with the host's Node executable under the host's normal tool permissions. It inherits a limited child
 environment. Select trusted test files because Node tests execute project code with the user's privileges.
 
-Use a dedicated verification turn. The mod records verified reuse and candidate evidence after an
-uninterrupted native completion with matching tool receipts. The experiment withholds evidence when another
-tool ran in the same turn. Distillation and publication are disabled. The handler's `toolCallId` works in
-1.100.4 and is outside the documented Mod API contract.
+Use a dedicated turn with one verification. The Mod API's before and after hooks match that call by
+`toolCallId`. The mod records reuse and candidate evidence once Command Code emits an uninterrupted
+`run_end`. Esc before that event, an unmatched result, or another tool call leaves the turn unverified.
+Distillation and publication are disabled.

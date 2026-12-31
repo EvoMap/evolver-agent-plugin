@@ -6,7 +6,7 @@
 
 `evolver-plugin` connects AI agents to Evolver: one plugin, the same on every agent, that gives
 it a persistent evolution memory and a live link to the [EvoMap network](https://evomap.ai), with
-no tools for the model to call. Evolver ships as two projects for now, which will merge into one:
+no model-callable tools by default. Evolver ships as two projects for now, which will merge into one:
 
 - **`evolver`** (`@evomap/evolver`): the engine, with the local Proxy, the memory graph and the Hub
   link. The plugin installs it, starts its Proxy and keeps it at a supported version by itself.
@@ -53,7 +53,7 @@ live in `hosts/<host>/`.
 | Grok CLI 1.0.70+ | Supported | `hosts/grok`, command hooks; the strategy reaches the model at the turn's first tool result; installs `dist/grok` |
 | Qoder CLI (`qodercli`) 1.1.79+ | Supported | `hosts/qoder`, command hooks; installs `dist/qoder` |
 | Gemini CLI 0.69.0 | Recall only | `hosts/gemini`, native extension hooks; installs `dist/gemini` |
-| Command Code 1.100.4 | Recall only | `hosts/commandcode`, interactive mod; loads `dist/commandcode` |
+| Command Code 1.100.4 | Recall by default, experimental opt-in verification | `hosts/commandcode`, interactive mod; loads `dist/commandcode` |
 | Kimi Code CLI 2.4.1+ and Desktop 1.2.1 | Supported | `hosts/kimi`, native hooks and isolated ACP distillation; installs `dist/kimi` |
 | MiniMax Code CLI 0.7.4+ / Desktop 3.1.6 | Supported | `hosts/minimax`, native hooks; installs `dist/minimax` |
 | ZCode Desktop 3.18.2 / CLI 0.17.1 | Supported | `hosts/zcode`, native hooks; installs `dist/zcode` |

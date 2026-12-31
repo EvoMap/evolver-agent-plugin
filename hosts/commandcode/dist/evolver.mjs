@@ -85,7 +85,7 @@ export default function evolverCommandCode(cmd, { env = process.env, connect } =
       reset();
       if (!verification) return;
       turn.steered ||= state.messages[latestPromptIndex(state.messages)]?.meta?.messageId !== turn.messageId;
-      return verification.finish(turn, state, result, ctx);
+      verification.stageCompletion(turn, state, result, ctx);
     },
   });
 }
