@@ -17,4 +17,17 @@ The mod filters recognized credentials from the current prompt before requesting
 The mod adds recalled context only to that prompt's model requests, including requests after a tool call.
 Saved messages are left intact. Set `EVOLVER_RECALL=off` before launch to disable recall.
 
-Reuse reporting, candidate creation, distillation and publication are disabled.
+By default the mod provides recall only.
+
+## Experimental verification
+
+In an isolated profile with a mock Evolver Proxy, set `EVOLVER_COMMAND_CODE_TEST_FILES` before launch to a
+JSON array of approved project-relative Node test files, for example `["test/retry.test.cjs"]`. This exposes
+`evolver_verify` on Command Code 1.100.4. It takes `{ "testFile": "test/retry.test.cjs" }` and runs that file
+with the host's Node executable under the host's normal tool permissions. It inherits a limited child
+environment. Select trusted test files because Node tests execute project code with the user's privileges.
+
+Use a dedicated verification turn. The mod records verified reuse and candidate evidence after an
+uninterrupted native completion with matching tool receipts. The experiment withholds evidence when another
+tool ran in the same turn. Distillation and publication are disabled. The handler's `toolCallId` works in
+1.100.4 and is outside the documented Mod API contract.

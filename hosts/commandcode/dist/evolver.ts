@@ -4,6 +4,7 @@
 import { isAbsolute } from 'node:path';
 
 import { createRecallPreview } from '../../../lib/channels/plugin/recall-preview.js';
+import { optInVerification } from './verification.mjs';
 
 const latestPromptIndex = (messages) => messages.findLastIndex((message) =>
   message.role === 'user' && (!Array.isArray(message.content)
@@ -20,6 +21,7 @@ function promptText(content) {
 export default function evolverCommandCode(cmd, { env = process.env } = {}) {
   const recall = createRecallPreview('commandcode', env);
   let input, active;
+  const verification = optInVerification(cmd, env, () => active);
 
   function reset() {
     input = undefined;
@@ -60,20 +62,30 @@ export default function evolverCommandCode(cmd, { env = process.env } = {}) {
         || ctx?.session !== turn.session || state.sessionId !== turn.sessionId) return messages;
       const index = latestPromptIndex(messages);
       const user = messages[index];
-      if (user?.meta?.messageId !== turn.messageId || promptText(user.content) !== turn.prompt) return messages;
+      if (user?.meta?.messageId !== turn.messageId || promptText(user.content) !== turn.prompt) {
+        turn.steered = true;
+        return messages;
+      }
 
       // Keep the Recipe in this model request copy, including after tool calls in the same run.
-      turn.recipe ??= recall({ prompt: turn.prompt, cwd: turn.cwd, signal: AbortSignal.any([signal, turn.controller.signal]) });
+      turn.recipe ??= verification ? verification.recall(turn)
+        : recall({ prompt: turn.prompt, cwd: turn.cwd, signal: AbortSignal.any([signal, turn.controller.signal]) });
       const recipe = await turn.recipe;
       if (active !== turn || signal.aborted || !recipe) return messages;
+      turn.delivered = true;
       const content = typeof user.content === 'string'
         ? [user.content, recipe].join('\n\n')
         : [...user.content, { type: 'text', text: recipe }];
       return messages.map((message, at) => at === index ? { ...message, content } : message);
     },
 
-    onRunEnd(_result, ctx) {
-      if (active && ctx?.signal === active.signal) reset();
+    onRunEnd({ state, result }, ctx) {
+      const turn = active;
+      if (!turn || ctx?.signal !== turn.signal) return;
+      reset();
+      if (!verification) return;
+      turn.steered ||= state.messages[latestPromptIndex(state.messages)]?.meta?.messageId !== turn.messageId;
+      return verification.finish(turn, state, result, ctx);
     },
   });
 }
