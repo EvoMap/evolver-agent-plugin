@@ -6,7 +6,7 @@ and this panel installs and watches those plugins.
 
 ## What the panel does
 
-- **Agents.** Whether Claude Code, Codex, Grok and Antigravity have `evolver-plugin`, and the one step each needs next:
+- **Agents.** Whether Claude Code, Codex, Grok and Antigravity have `evolver-plugin`, and the setup actions each needs:
   install it, update it, or, in Codex, trust its hooks again after an update. A step opens a terminal in your
   workspace and runs the agent's own command there, where you can watch it.
 - **Drafts.** Review the lessons your agents distilled. Confirm to submit a draft to the EvoMap Hub for review or

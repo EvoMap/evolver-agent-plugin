@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "evolver",
   "name": "Evolver",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Set up Evolver for the coding agents you run in Orca, and review what they learned.",
   "author": { "name": "EvoMap", "url": "https://evomap.ai" },
   "repository": "https://github.com/EvoMap/evolver-agent-plugin",

@@ -32,8 +32,11 @@ test('packing with a version stamps it into every manifest a packed host reads',
 
 test('only a pushed vX.Y.Z tag publishes, after the tests: pack at its version, publish, then the GitHub Release', () => {
   assert.match(workflow, /tags: \['v\*'\]/);
-  assert.match(workflow, /needs: \[test, windows-minimax, macos-zcode, windows-kimi\]\r?\n\s+if: startsWith\(github\.ref, 'refs\/tags\/v'\)/);
-  const kimi = workflow.slice(workflow.indexOf('  windows-kimi:'), workflow.indexOf('  publish:'));
+  assert.match(workflow, /needs: \[test, windows-minimax, macos-zcode, windows-kimi, orca-panel\]\r?\n\s+if: startsWith\(github\.ref, 'refs\/tags\/v'\)/);
+  const orca = workflow.slice(workflow.indexOf('  orca-panel:'), workflow.indexOf('  publish:'));
+  assert.match(orca, /runs-on: ubuntu-24\.04/);
+  assert.match(orca, /"\$orca" plugin check orca\r?\n\s+"\$orca" plugin test orca/);
+  const kimi = workflow.slice(workflow.indexOf('  windows-kimi:'), workflow.indexOf('  orca-panel:'));
   assert.match(kimi, /if: startsWith\(github\.ref, 'refs\/tags\/v'\) \|\| github\.event_name == 'pull_request' \|\| github\.event_name == 'workflow_dispatch'/);
   assert.match(kimi, /runs-on: windows-latest/);
   assert.match(kimi, /node: \[22, 26\]/);
