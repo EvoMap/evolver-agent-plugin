@@ -37,7 +37,8 @@ published again under the same request id. Automatic distillation never publishe
 
 ## Hosts
 
-Shared plugin logic lives in `lib/`. Each host keeps its adapter and install files in `hosts/<host>/`.
+The plugin is the access layer: shared logic lives in `lib/`, and each host is a profile in
+`hosts/<host>/` that says where it differs, plus what the host installs.
 
 | Host | Status | Adapter |
 |---|---|---|
@@ -46,13 +47,13 @@ Shared plugin logic lives in `lib/`. Each host keeps its adapter and install fil
 | Cursor | Supported | `hosts/cursor`, command hooks; installs the repo root |
 | Antigravity | Supported | `hosts/antigravity`, command hooks; installs the repo root or `dist/antigravity` |
 | OpenCode 1.19.4+ | Supported | `hosts/opencode`, an in-process plugin; installs `@evomap/evolver-opencode` from npm |
+| Kilo Code CLI 7.11.3 on Windows | Recall only | `hosts/kilo`, an in-process plugin; loads `dist/kilo/server.mjs` |
 | Any MCP client without hooks (Kiro, openclaw, …) | Supported | `hosts/mcp-generic`, `node bin/mcp.mjs mcp-generic` over stdio |
 | Codex | Supported | `hosts/codex`, command hooks; installs `dist/codex` |
 | DeepSeek Harness (dsh) | Supported | `hosts/dsh`, an in-process cordis plugin; installs `dist/dsh` |
 | Grok CLI 1.0.70+ | Supported | `hosts/grok`, command hooks; the strategy reaches the model at the turn's first tool result; installs `dist/grok` |
 | Qoder CLI (`qodercli`) 1.1.79+ | Supported | `hosts/qoder`, command hooks; installs `dist/qoder` |
 | Gemini CLI 0.69.0 | Recall only | `hosts/gemini`, native extension hooks; installs `dist/gemini` |
-| Kilo Code CLI 7.11.3 on Windows | Recall only | `hosts/kilo`, an in-process plugin; loads `dist/kilo/server.mjs` |
 | Kimi Code CLI 2.4.1+ and Desktop 1.2.1 | Supported | `hosts/kimi`, native hooks and isolated ACP distillation; installs `dist/kimi` |
 | MiniMax Code CLI 0.7.4+ / Desktop 3.1.6 | Supported | `hosts/minimax`, native hooks; installs `dist/minimax` |
 | ZCode Desktop 3.18.2 / CLI 0.17.1 | Supported | `hosts/zcode`, native hooks; installs `dist/zcode` |
@@ -146,8 +147,6 @@ injections, undelivered reports), so nothing is lost on the way over.
 - **Gemini CLI 0.69.0:** use the [Gemini extension guide](hosts/gemini/dist/README.md) to build and install
   `dist/gemini` with native extension hooks. Recipe recall is available for text prompts. Reuse reporting
   and candidate creation are disabled.
-- Follow the [Kilo adapter guide](hosts/kilo/dist/README.md) to build `dist/kilo` for **Kilo Code CLI 7.11.3
-  on Windows** and load it from Kilo's `plugin` config.
 - **Kimi Code on Windows and macOS:** close Kimi, run `node scripts/install-kimi.mjs install` from a checkout, then start a new CLI or Desktop session. Desktop uses the installed Kimi CLI to create drafts.
   `--home PATH` selects the profile root; use the same absolute `KIMI_CODE_HOME` when starting Kimi. Close Kimi before
   install/update/remove. The installer stages `dist/kimi`, registers its native `kimi.plugin.json` bundle and
@@ -186,6 +185,8 @@ injections, undelivered reports), so nothing is lost on the way over.
   run `node bin/hook.mjs antigravity <event>` from the plugin folder, so they need Node.js 22.13 or newer on `PATH`.
   Its commands run from a terminal: `node <installed plugin>/bin/command.mjs antigravity evolver-status` (or
   `evolver-search <text>`, `evolver-distill`, `evolver-drafts publish 1`, …).
+- Follow the [Kilo adapter guide](hosts/kilo/dist/README.md) to build `dist/kilo` for **Kilo Code CLI 7.11.3
+  on Windows** and load it from Kilo's `plugin` config.
 - **OpenCode:** `opencode plugin @evomap/evolver-opencode -g` (drop `-g` for the current project only), then restart
   OpenCode. Each release publishes `dist/opencode` to npm as `@evomap/evolver-opencode`, so OpenCode installs and
   updates it by name. Remove the old `evolver-opencode-plugin` first, or every reuse is reported twice. To try an
