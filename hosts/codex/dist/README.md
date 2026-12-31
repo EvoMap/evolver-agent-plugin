@@ -69,6 +69,67 @@ in a git repository and open the claim link it prints while signed in to [evomap
 Codex hands a `Bash` hook the command's bare output, not its exit code, so a check fails on failure output, a
 timeout or an `Exit code:` header that says so. A patch counts as an edit once Codex says it applied.
 
+### Optional local pytest evidence
+
+For a project that uses pytest, add the packaged `runners` directory to the test process's
+`PYTHONPATH` and append `pytest_behavior` to its comma-separated `PYTEST_PLUGINS`. Limit these
+settings to the project. Use Python 3.10+ with pytest assertion rewriting enabled.
+Enable Codex failure review with `EVOLVER_FAILURE_REVIEW=codex` in the hook environment.
+The host must supply a numeric exit status. A failure inferred from output alone cannot qualify.
+
+Name the file to edit and the exact standalone verification command in the task.
+Run that command before and after the repair. For example, a project might use
+`python -m pytest -qq --tb no --no-summary tests/test_format.py::test_render`.
+This collects evidence during the existing test run. The default mode requires a single parametrized
+test with 2–12 cases, a failing input and a passing control. If more than one parameter
+can vary, set `EVOLVER_PYTEST_AXIS` to the input being compared. For an expected-output
+parameter with a nonstandard name, also set `EVOLVER_PYTEST_ORACLE`.
+
+To track regressions between different tests in one file, keep the plugin enabled,
+unset both parameter settings and set `EVOLVER_PYTEST_CONTROLS=1` in the test process.
+Run the same 2–12 selected cases in the same order before each edit and after the final fix.
+For example, use `python -m pytest -qq --tb no --no-summary tests/test_format.py::test_trim tests/test_format.py::test_keep`.
+This mode binds the test file, selected node IDs and typed parameters together. It can
+record a single failed comparison alongside passing controls, or a fully passing run.
+Skipped, ambiguous or incomplete groups supply no evidence. A different failing assertion
+gets its own fingerprint, even if the compared values are unchanged. A sibling observation
+only supports that exact group of checks.
+
+The reporter prints a test label and local fingerprints. Treat logs as private.
+Skipped tests, incomplete grids, changed controls and ambiguous comparisons cannot
+support a new match. A later run must repeat the original observations. Extending to
+another input requires at least two previous paired contexts. The result is eligible
+for local review only. Remove the pytest plugin setting to stop collection.
+
+### Optional differential checks with pytest
+
+Use two disposable, trusted checkouts with the same environment and public tests. Each
+variant runs real test code, including fixtures and their side effects. Keep the source
+request, patch and test output private. These checks run only when explicitly requested.
+
+1. Add the packaged `runners` directory to `PYTHONPATH` and `pytest_boundaries` to
+   `PYTEST_PLUGINS` for these processes. Point `EVOLVER_PROBE_DIR` at a fresh private
+   directory outside both trees. Save the original task as `request.txt` and the
+   production-only unified diff as `change.diff` there, both in UTF-8.
+2. In the pre-change checkout, run
+   `python -m pytest -q --tb=no --no-summary --evolver-probes record tests`.
+   The runner varies one literal keyword per case in up to 12 plain test functions or
+   variants selected using the request and changed lines. It never evaluates either
+   input as code. It keeps only pairs where both the original and the variant pass.
+   Rejected variants still produce a failing process exit. Inspect the result before
+   proceeding. The local `baseline.json` holds digests only. No passing pairs means
+   no usable baseline.
+3. In the edited checkout, run the ordinary regression tests separately. Then run
+   `python -m pytest -q --tb=no --no-summary --evolver-probes check tests`
+   with the same inputs and selection. A change to a selected test, request or stored
+   diff requires a new baseline. After edits repeat the ordinary tests and the probes.
+   Use a single pytest process. Do not combine with other evidence collectors.
+
+These commands run a subset. A changed result calls for review of the intended
+behavior. An unchanged result cannot establish coverage of the edited lines. The
+local distillation gate can withhold a session for an unresolved probe. A probe
+alone cannot verify a repair or count toward reuse.
+
 ### Older Codex versions
 
 Codex ignores the events it does not know, and the plugin falls back:

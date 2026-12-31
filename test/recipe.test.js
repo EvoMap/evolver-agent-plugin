@@ -41,6 +41,12 @@ function proxy({ recipes = [RECIPE], stepAssets = STEP_ASSETS, gene = GENE, judg
 
 const recalled = (proxyFetch, options = {}) => recallStrategy(proxyFetch, PROMPT, { context: CONTEXT, ...options });
 
+test('a required recipe step cannot silently lose its applicability condition', async () => {
+  const required = { ...STEP_ASSETS[0], strategy: ['Condition: ' + 'long'.repeat(120), ...STEP_ASSETS[0].strategy] };
+  const { proxyFetch } = proxy({ stepAssets: [required, STEP_ASSETS[1]] });
+  assert.deepEqual((await recalled(proxyFetch)).ids, [GENE.asset_id]);
+});
+
 test('a relevant Recipe is expanded in step order and preferred over a single strategy', async () => {
   const { proxyFetch, calls, stepFetches } = proxy();
   const traces = [];

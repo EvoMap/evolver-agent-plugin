@@ -390,6 +390,21 @@ test('engine reminders, markup and links are not matched, and a bare reminder re
   assert.equal(calls.length, 0);
 });
 
+test('conditions and failure lessons cannot make a short method eligible or lose their ending to a token cut', async () => {
+  const steps = ['Identify the queue.', 'Measure its load.', 'Cap the retries.', 'Validate: Rerun the check.'];
+  const condition = 'Condition: Retries are safe.';
+  const lesson = 'Avoid: Replaying every write. Reason: Duplicate deliveries can change state.';
+  const recall = strategy => recallStrategy(stubProxy({ assets: [{ asset_id: 'sha256:guarded', strategy }] }).proxyFetch, 'check the retry queue');
+  for (const strategy of [
+    [condition, ...steps.slice(0, 2), lesson],
+    [condition + 'long'.repeat(100), ...steps, lesson],
+    [condition, ...steps, lesson + 'long'.repeat(100)],
+    [...steps, ...Array(14).fill(lesson + 'wide'.repeat(72))],
+  ]) assert.deepEqual((await recall(strategy)).ids, []);
+  const match = await recall([condition, ...steps, lesson]);
+  assert.ok(match.text.includes(condition) && match.text.includes(lesson));
+});
+
 test('a strategy longer than its budget keeps its opening and safety lines and names what it left out', async () => {
   const long = [...Array.from({ length: 12 }, (step, index) => `${'x'.repeat(380)} step ${index}.`), 'Safety boundary: never touch prod.'];
   const { proxyFetch } = stubProxy({ assets: [{ asset_id: 'sha256:long', asset_type: 'Gene', similarity: 0.99, strategy: long }] });
