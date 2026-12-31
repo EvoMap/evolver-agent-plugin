@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
 import { pack, packedHosts, packSpecOf } from '../scripts/pack.mjs';
@@ -64,6 +64,9 @@ for (const [host, contract] of Object.entries(CONTRACT)) {
     for (const entry of contract.entries) assert.ok(existsSync(join(folder, entry)), `${entry} at the folder root`);
     if (host === 'commandcode') {
       assert.deepEqual(manifest.commandcode.mods, ['./hosts/commandcode/dist/evolver.ts']);
+      const entry = join(folder, manifest.commandcode.mods[0]);
+      assert.ok(existsSync(entry), 'Command Code resolves the declared mod from the packed manifest directory');
+      assert.ok(existsSync(join(dirname(entry), 'evolver.mjs')), 'the mod entry includes its JavaScript implementation');
     }
     if (host === 'gemini') {
       const { hooks } = JSON.parse(readFileSync(join(folder, 'hooks/hooks.json'), 'utf8'));
