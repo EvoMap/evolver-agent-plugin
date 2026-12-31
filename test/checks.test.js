@@ -42,6 +42,22 @@ test('different checks stay different, and a logical or is not an output pipe', 
   assert.equal(checkEvidenceOf([{ command: 'npm run lint | tail -3', failed: true }, { command: 'npm test | tail -3', failed: false }]).fail_then_pass, false);
 });
 
+test('check matching preserves whitespace and operators inside quoted arguments', () => {
+  assert.equal(checkIdentityOf('node  --test "case  spacing.cjs" 2>&1 | tail -9'), 'node --test "case  spacing.cjs"');
+  assert.equal(checkIdentityOf('pytest "case | tail.py" > "test log.txt"'), 'pytest "case | tail.py"');
+  for (const runner of ['node --test', 'pytest']) {
+    const checks = [
+      { command: runner + ' "case  spacing.js"', failed: true },
+      { command: runner + ' "case spacing.js"', failed: false },
+    ];
+    assert.equal(checkEvidenceOf(checks).fail_then_pass, false);
+  }
+  assert.equal(checkEvidenceOf([
+    { command: 'pytest "tests/case spacing.py::test_one"', failed: true },
+    { command: 'pytest "tests/case spacing.py"', failed: false },
+  ]).fail_then_pass, true);
+});
+
 test('a failed check whose output names a deprecated endpoint, unknown flag, missing export or missing path yields a sanitized stale signal', () => {
   assert.equal(staleSignalOf({ command: 'npm test', failed: false, output: 'error: unknown option --legacy' }), null);
   assert.equal(staleSignalOf({ command: 'npm test', failed: true, output: 'AssertionError: expected 1 to equal 2' }), null);
