@@ -1,0 +1,12 @@
+{
+  "name": "evolver-plugin",
+  "version": "1.0.0",
+  "description": "Recipe recall for interactive Command Code sessions.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "repository": "https://github.com/EvoMap/evolver-agent-plugin",
+  "commandcode": {
+    "mods": ["./hosts/commandcode/dist/evolver.ts"]
+  }
+}
