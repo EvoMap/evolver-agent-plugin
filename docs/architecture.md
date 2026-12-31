@@ -375,6 +375,24 @@ scripts/               pack.mjs, publish-tag.sh, check-orca-version.mjs
   task: an offline replay of 53 SWE runs fired on 15 failed
   checks, and judged with the task and the failure together the Gene distilled for the task ranked first in all 14
   pools that held it.
+- **Choice on a PrivateHub.** The public Hub's own model judges a recall and answers whole assets. A PrivateHub ranks by
+  words and answers summaries, so the judgement is made on the agent's side (`lib/asset-choice.js`,
+  `lib/app/recall-choice.js`), over at most five candidates in the Hub's order. Only a recall that brought an asset
+  without steps asks `/proxy/status`, and only `hub_source: phub_active` turns the choice on: `hub_mode` says `public`
+  for a PrivateHub too. Any other recall keeps the rules above and sends no request more.
+  - *A model beside the conversation picks* where the host gives the plugin one (`payload.choiceModel`: Claude Code's
+    `haiku`; the session's own model on OpenCode, dsh, Step Code and Cline). It sees the prompt, the task, the recent
+    turns and the numbered summaries, and answers a number or 0. The chosen asset alone is fetched by id and
+    injected. A failed, slow or unreadable answer injects nothing. dsh names no model before its first answer, so a
+    session's first prompt there is offered candidates instead.
+  - *The agent picks* everywhere else, since a CLI model takes about 20 s to answer once. The prompt carries one line
+    per candidate and the file its steps are in (`<state>/<agent>-offers/`), because a sandboxed agent (Codex) can read
+    that folder but neither reach the Proxy nor write state. An MCP client gets ids and opens one with
+    `evolver_search`.
+  - An offer is no injection. An offered asset is booked, and so reported, once a tool result shows the marker line of
+    its body, or the closing `Evolver reuse:` line names it (`| asset: <ref>`), which covers hosts whose reads the
+    plugin does not see. An offered asset is not offered again in the session, though the agent may still open it.
+  - Steps of an asset nobody has reviewed yet are given with a line saying so.
 - **Estimated savings.** Claude Code's turn summary claims a saving only when the turn's last check passed, and never
   more than the fresh tokens (input, cache writes, output) the turn spent: evolver-core's estimator prices deriving a
   whole approach from scratch, which put ~72k against single questions that cost 5k.

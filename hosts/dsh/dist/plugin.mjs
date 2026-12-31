@@ -50,6 +50,7 @@ export function apply(ctx, config) {
   const dirs = new Map();
   const started = new Map();
   const commandPrompts = new Map();
+  const previousAssistants = new Map();
   const dshVersion = dshRuntimeVersion();
 
   const fieldsOf = (session) => {
@@ -82,7 +83,7 @@ export function apply(ctx, config) {
   async function promptStep(agent, turn, messages) {
     startSession('agent/created', agent);
     turns.open(agent.session.id, turn);
-    const answer = await raise('agent/pre-step', agent.session, { turn, messages, command: commandOf(messages) });
+    const answer = await raise('agent/pre-step', agent.session, { turn, messages, command: commandOf(messages), previousAssistant: previousAssistants.get(agent.session.id) });
     if (answer.late) keepLate(agent.session.id, turn, answer.late);
     return answer.strategy ? strategyMessage(answer.strategy) : null;
   }
@@ -114,7 +115,10 @@ export function apply(ctx, config) {
   });
 
   ctx.on('session/event', (session, { type, data = {} } = {}) => {
-    if (type === 'assistant/message') turns.noteAssistant(session.id, data.turn, data.message);
+    if (type === 'assistant/message') {
+      turns.noteAssistant(session.id, data.turn, data.message);
+      previousAssistants.set(session.id, data.message);
+    }
     if (type !== 'turn/end') return;
     const { lastAssistant, answer } = turns.close(session.id, data.turn);
     raise('turn/end', session, { turn: data.turn, reason: data.reason, lastAssistant, answer });
@@ -124,6 +128,7 @@ export function apply(ctx, config) {
     raise('session/disposed', session);
     started.delete(session.id);
     turns.forget(session.id);
+    previousAssistants.delete(session.id);
     dirs.delete(session.id);
   });
 

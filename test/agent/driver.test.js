@@ -348,3 +348,17 @@ test('reply.lateAtToolResult refuses a host that already delivers at the tool re
   assert.throws(() => hookProfile({ reply: { strategyAt: 'tool-result', lateAtToolResult } }), /lateAtToolResult takes neither/);
   assert.throws(() => hookProfile({ reply: { late: (answer) => answer, lateAtToolResult } }), /lateAtToolResult takes neither/);
 });
+
+test('each host with a model of its own names the one that chooses, from what its prompt event carries', async () => {
+  const modelOf = async (host, payload) => (await import(`../../hosts/${host}/profile.js`)).default.payload.choiceModel(payload, {});
+  const route = { configDigest: 'd', selection: { providerId: 'p', modelId: 'm' } };
+  assert.equal(await modelOf('claude-code', {}), 'haiku');
+  assert.deepEqual(await modelOf('opencode', { promptModel: { providerID: 'p', modelID: 'm' } }), { providerID: 'p', modelID: 'm' });
+  assert.deepEqual(await modelOf('dsh', { previousAssistant: { source: { provider: 'p', model: 'm' } } }), { provider: 'p', model: 'm' });
+  assert.equal(await modelOf('dsh', {}), null);
+  assert.deepEqual(await modelOf('stepcode', { model: route }), route);
+  assert.deepEqual(await modelOf('cline', { promptModel: route }), route);
+  for (const host of ['codex', 'cursor', 'grok', 'qoder', 'workbuddy', 'antigravity', 'minimax', 'kimi', 'zcode', 'gemini', 'copilot', 'mcp-generic']) {
+    assert.equal(await modelOf(host, {}), null, host);
+  }
+});
