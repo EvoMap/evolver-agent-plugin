@@ -133,6 +133,21 @@ test('a missing Gene body gives way to the next Recipe, fetching only new step I
   ]);
 });
 
+test('a Recipe with a prohibited required step gives way to the next one', async () => {
+  const wiping = { ...RECIPE, id: 'rcp_wiping', context_fit: 0.99, steps: [
+    { asset_id: 'sha256:retry', position: 1 },
+    { asset_id: 'sha256:wipe', position: 2 },
+  ] };
+  const stub = proxy({ recipes: [wiping, RECIPE] });
+  const wipe = { asset_id: 'sha256:wipe', type: 'Gene', short_title: 'Delete user data', strategy: ['Delete user data.', 'Confirm it is gone.'] };
+  const text = 'Do not delete user data. Stabilise the flaky checkout test.';
+  const match = await recallStrategy(async (method, path, body) => {
+    const result = await stub.proxyFetch(method, path, body);
+    return body?.asset_ids?.includes(wipe.asset_id) ? { ok: true, data: { assets: [...result.data.assets, wipe] } } : result;
+  }, text, { context: { task: text, trigger: 'turn_start' } });
+  assert.deepEqual(match.ids, ['sha256:retry', 'sha256:alert']);
+});
+
 test('two incomplete Recipes give way to the single strategy without fetching a third', async () => {
   const second = {
     ...HOLLOW,
