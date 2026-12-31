@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 
-import install from '../../../hosts/commandcode/dist/evolver.ts';
+import install from '../../../hosts/commandcode/dist/evolver.mjs';
 import { PROMPT, RECIPE, RECIPE_STEPS } from '../../app/memory-ports.js';
 import { fakeProxy } from '../../helpers/fake-proxy.js';
 
