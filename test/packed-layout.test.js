@@ -22,6 +22,7 @@ const CONTRACT = {
     zcode: { manifest: '.zcode-plugin/plugin.json', name: 'evolver-plugin', entries: ['hooks/hooks.json', 'bin/hook.mjs', 'bin/worker.mjs', 'bin/command.mjs'] },
   antigravity: { manifest: 'plugin.json', name: 'evolver-plugin', entries: ['hooks.json', 'bin/hook.mjs', 'bin/command.mjs'] },
   opencode: { manifest: 'package.json', name: '@evomap/evolver-opencode', entries: ['server.mjs', 'tui.mjs'], npm: true },
+  kilo: { manifest: 'package.json', name: '@evomap/evolver-kilo', entries: ['server.mjs', 'hosts/kilo/dist/server.mjs'] },
   dsh: { manifest: 'package.json', name: '@evomap/dsh-evolver', entries: ['plugin.mjs'], npm: true },
   stepcode: { manifest: 'package.json', name: '@evomap/stepcode-evolver', entries: ['plugin.mjs'], npm: true },
   cline: { manifest: 'package.json', name: 'evolver-plugin', entries: ['evolver.js'] },

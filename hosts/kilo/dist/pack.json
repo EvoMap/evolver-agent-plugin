@@ -1,0 +1,11 @@
+{
+  "entries": [
+    "hosts/kilo/dist/server.mjs"
+  ],
+  "root": {
+    "server.mjs": "hosts/kilo/dist/root/server.mjs",
+    "package.json": "hosts/kilo/dist/package.json",
+    "README.md": "hosts/kilo/dist/README.md",
+    "LICENSE": "LICENSE"
+  }
+}
