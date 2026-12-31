@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { runBackgroundTasks } from '../../lib/app/background.js';
 import search from '../../lib/app/commands/search.js';
 import { promptSubmitted, recallForToolResult, takeWaitingStrategy } from '../../lib/app/prompt.js';
 import { adoptOpenedOffers } from '../../lib/app/recall-choice.js';
@@ -171,4 +172,57 @@ test('an asset the recall brought whole is offered from what it brought, beside 
   assert.match(injection, /4 stored procedures/);
   assert.deepEqual(fetchedIds(requests), HITS.map(({ asset_id: id }) => id));
   assert.match(await ports.offers.read(ASSET.asset_id), /maxRetriesPerRequest/);
+});
+
+const offeredTurn = async () => {
+  const made = setup();
+  await promptSubmitted(made.ports, { sessionId: 's', prompt: PROMPT, waitMs: 5_000 });
+  return made;
+};
+const JUDGED = `Done.\nEvolver reuse: positive | path: shorter | tokens: saved | quality: better | asset: ${'2'.repeat(12)} — it fit`;
+
+test('offers that cannot be saved leave the prompt its turn, with nothing offered', async () => {
+  const { ports, sessions } = setup();
+  ports.offers.save = async () => { throw new Error('EACCES'); };
+  const { turn, injection } = await promptSubmitted(ports, { sessionId: 's', prompt: PROMPT, waitMs: 5_000 });
+  assert.deepEqual([turn, injection, sessions.get('s').offered], [1, '', []]);
+});
+
+test('an offer that cannot be booked costs neither the turn\'s end nor its other reports', async () => {
+  const { ports, queued } = await offeredTurn();
+  await ports.sessions.update('s', (stored) => ({ ...stored, injected: { [idOf('1')]: { turn: 1, injectedAt: ports.clock.now(), strategyText: 'x' } } }));
+  ports.offers.read = async () => { throw new Error('EIO'); };
+  await adoptOpenedOffers(ports, { sessionId: 's', seen: () => 'evolver-asset 222222222222' });
+  assert.ok(await turnEnded(ports, answered({ answer: JUDGED })));
+  assert.deepEqual(queued.map(({ report }) => report.asset_id), [idOf('1')]);
+});
+
+test('an offer opened as its turn gives way to the next is booked into neither', async () => {
+  const { ports, sessions } = await offeredTurn();
+  const read = ports.offers.read;
+  const body = await read(idOf('2'));
+  ports.offers.read = async (id) => {
+    await ports.sessions.update('s', (stored) => ({ ...stored, turn: stored.turn + 1 }));
+    return read(id);
+  };
+  await adoptOpenedOffers(ports, { sessionId: 's', seen: () => body });
+  assert.deepEqual(sessions.get('s').injected ?? {}, {});
+});
+
+test('bodies that miss the prompt are offered ahead, and land in the background', async () => {
+  const { ports, scheduled, sessions } = setup();
+  const request = ports.proxy.request;
+  const landed = Promise.withResolvers();
+  ports.proxy.request = async (method, path, body) => {
+    if (body?.asset_ids) await landed.promise;
+    return request(method, path, body);
+  };
+  const { injection } = await promptSubmitted(ports, { sessionId: 's', prompt: PROMPT, waitMs: 5_000 });
+  assert.match(injection, /3 stored procedures[\s\S]*still being fetched/);
+  assert.equal(sessions.get('s').offered.length, 3);
+  assert.equal(await ports.offers.read(idOf('2')), '');
+  landed.resolve();
+  assert.equal(await runBackgroundTasks(ports, scheduled.filter((task) => task.startsWith('offers:'))), true);
+  assert.match(await ports.offers.read(idOf('2')), /1\. Set maxRetriesPerRequest to null/);
+  assert.match(await ports.offers.read(idOf('3')), /Nobody has reviewed this one yet/);
 });

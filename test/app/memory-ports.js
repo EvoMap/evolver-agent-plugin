@@ -148,7 +148,8 @@ export function memoryPorts({ assets = [ASSET], recipes = [], stepAssets = [], d
     model,
     offers: {
       by: 'file',
-      save: async (saved) => { for (const { id, text } of saved) offered.set(id, text); return new Map(saved.map(({ id }) => [id, `/state/offers/${id}.md`])); },
+      save: async (saved) => { for (const { id, text } of saved) offered.set(id, text); },
+      where: (id) => `/state/offers/${id}.md`,
       read: async (id) => offered.get(id) ?? '',
     },
     owner: { current: () => owner, self: () => 7, isGone: (pid) => gone.has(pid) },

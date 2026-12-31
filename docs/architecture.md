@@ -383,11 +383,12 @@ scripts/               pack.mjs, publish-tag.sh, check-orca-version.mjs
   - *A model beside the conversation picks* where the host gives the plugin one (`payload.choiceModel`: Claude Code's
     `haiku`; the session's own model on OpenCode, dsh, Step Code and Cline). It sees the prompt, the task, the recent
     turns and the numbered summaries, and answers a number or 0. The chosen asset alone is fetched by id and
-    injected. A failed, slow or unreadable answer injects nothing. dsh names no model before its first answer, so a
-    session's first prompt there is offered candidates instead.
+    injected. A failed, slow or unreadable answer injects nothing. A prompt whose host names no model is offered
+    candidates instead.
   - *The agent picks* everywhere else, since a CLI model takes about 20 s to answer once. The prompt carries one line
     per candidate and the file its steps are in (`<state>/<agent>-offers/`), because a sandboxed agent (Codex) can read
-    that folder but neither reach the Proxy nor write state. An MCP client gets ids and opens one with
+    that folder but neither reach the Proxy nor write state. Bodies that have not landed when the prompt must answer
+    are saved by a background worker (`offers:`), and the list says so. An MCP client gets ids and opens one with
     `evolver_search`.
   - An offer is no injection. An offered asset is booked, and so reported, once a tool result shows the marker line of
     its body, or the closing `Evolver reuse:` line names it (`| asset: <ref>`), which covers hosts whose reads the
