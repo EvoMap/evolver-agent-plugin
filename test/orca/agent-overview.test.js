@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -46,6 +46,18 @@ test('Grok and Antigravity are read from what their own listings report', async 
     assert.equal(overview.state, 'ready', agent);
     assert.equal(overview.version, '1.2.3', agent);
   }
+});
+
+test('Grok names the checkout its marketplace install lives in, and the plugin is read from inside it', async (t) => {
+  const machine = machineOf(t);
+  const checkout = join(machine.root, 'grok-checkout');
+  mkdirSync(join(checkout, 'dist'), { recursive: true });
+  renameSync(machine.packed('grok'), join(checkout, 'dist', 'grok'));
+  machine.lists('grok', [{ name: 'without-a-path' }, { name: 'evolver-plugin', path: checkout, version: '1.2.3', status: 'installed' }]);
+
+  const overview = await agentOverview('grok', { env: machine.env });
+  assert.equal(overview.state, 'ready');
+  assert.equal(overview.version, '1.2.3');
 });
 
 test('a plugin installed from the source, which names no release, shows no version', async (t) => {

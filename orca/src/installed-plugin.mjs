@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 EvoMap
 
-import { dirname } from 'node:path';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 import { runCli, unknown } from './cli.mjs';
 import { listCodexHooks } from './codex-hooks.mjs';
@@ -56,10 +57,17 @@ async function listedByCodexHooks(options) {
   };
 }
 
+// Grok clones the whole repository for a marketplace plugin in a subfolder, and lists the clone as the plugin's path.
+function grokRootOf(path) {
+  if (!path) return path;
+  const packed = join(path, 'dist', 'grok');
+  return existsSync(packed) ? packed : path;
+}
+
 const FINDERS = Object.freeze({
   'claude-code': listedBy('claude', ({ id, version, enabled, installPath }) => ({ name: nameOf(id), version, isEnabled: enabled, root: installPath })),
   codex: listedByCodexHooks,
-  grok: listedBy('grok', ({ name, version, path }) => ({ name, version, isEnabled: true, root: path })),
+  grok: listedBy('grok', ({ name, version, path }) => ({ name, version, isEnabled: true, root: grokRootOf(path) })),
   antigravity: listedBy('agy', ({ name, version, enabled, path }) => ({ name, version, isEnabled: enabled, root: path })),
 });
 
