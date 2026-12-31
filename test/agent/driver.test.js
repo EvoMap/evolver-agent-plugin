@@ -5,6 +5,7 @@ import { createDriver } from '../../lib/agent/driver.js';
 import { defineProfile } from '../../lib/agent/profile.js';
 import mcpGeneric from '../../hosts/mcp-generic/profile.js';
 import { PROMPT, memoryPorts } from '../app/memory-ports.js';
+import { readdirSync } from 'node:fs';
 
 const HOOK_EVENTS = { SessionStart: 'sessionStart', UserPromptSubmit: 'prompt', PreToolUse: 'beforeEdit', PostToolUse: 'toolResult', Stop: 'turnEnd', SessionEnd: 'sessionEnd' };
 const evidence = {
@@ -385,4 +386,27 @@ test('reply.lateAtToolResult refuses a host that already delivers at the tool re
   const lateAtToolResult = () => true;
   assert.throws(() => hookProfile({ reply: { strategyAt: 'tool-result', lateAtToolResult } }), /lateAtToolResult takes neither/);
   assert.throws(() => hookProfile({ reply: { late: (answer) => answer, lateAtToolResult } }), /lateAtToolResult takes neither/);
+});
+
+test('each host with a model of its own names the one that chooses, from what its prompt event carries', async () => {
+  const modelOf = async (host, payload) => (await import(`../../hosts/${host}/profile.js`)).default.payload.choiceModel(payload, {});
+  const route = { configDigest: 'd', selection: { providerId: 'p', modelId: 'm' } };
+  assert.equal(await modelOf('claude-code', {}), 'haiku');
+  assert.deepEqual(await modelOf('opencode', { promptModel: { providerID: 'p', modelID: 'm' } }), { providerID: 'p', modelID: 'm' });
+  assert.deepEqual(await modelOf('dsh', { route: { provider: 'p', model: 'm', reasoningEffort: 'low' } }), { provider: 'p', model: 'm' });
+  assert.equal(await modelOf('dsh', {}), null);
+  assert.deepEqual(await modelOf('stepcode', { model: route }), route);
+  assert.deepEqual(await modelOf('cline', { promptModel: route }), route);
+  for (const host of ['codex', 'cursor', 'grok', 'qoder', 'workbuddy', 'antigravity', 'minimax', 'kimi', 'zcode', 'gemini', 'copilot', 'mcp-generic']) {
+    assert.equal(await modelOf(host, {}), null, host);
+  }
+});
+
+test('every host offers candidates in a way it declares, and none that recalls again in the background has a choosing model', async () => {
+  const hosts = readdirSync(new URL('../../hosts/', import.meta.url), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map(({ name }) => name);
+  for (const host of hosts) {
+    const { default: profile } = await import(`../../hosts/${host}/profile.js`);
+    assert.equal(profile.offersBy, profile.channel === 'mcp' ? 'tool' : 'file', host);
+    if (profile.reply.lateAtToolResult) assert.equal(profile.payload.choiceModel({ model: 'm' }, {}), null, host);
+  }
 });

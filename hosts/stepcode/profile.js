@@ -31,6 +31,7 @@ export default defineProfile({
     prompt: (payload) => text(payload.prompt),
     projectDir: (payload) => isAbsolute(text(payload.cwd)) ? payload.cwd : null,
     model: (payload) => payload.model ?? null,
+    choiceModel: (payload) => payload.model ?? null,
     isIgnored: (payload, { hostEvent }) => !isAbsolute(text(payload.cwd)) || (TURN_EVENTS.has(hostEvent) && !id(payload.turnId)),
   },
   reply: {

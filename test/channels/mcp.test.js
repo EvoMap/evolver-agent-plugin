@@ -124,3 +124,17 @@ test('evolver_login answers the link and code, and tells the agent to show them 
   const answer = textOf(await call(client, 'evolver_login'));
   assert.match(answer, /^To sign in to the EvoMap Hub, open https:\/\/hub\.test\/device\?user_code=FAKE-CODE and enter the code FAKE-CODE\./);
 });
+
+test('on a PrivateHub a recall offers ids, evolver_search opens one, and the report covers it alone', async (t) => {
+  const summaryOf = (digit, summary) => ({ asset_id: `sha256:${digit.repeat(64)}`, title: 'gene_repair', summary });
+  const hits = [summaryOf('1', 'Rotate the signing key'), summaryOf('2', 'Bound the redis retries')];
+  const hub = await fakeProxy({ assets: hits, stepAssets: hits.map((hit) => ({ ...hit, strategy: [`Do it: ${hit.summary}`] })), status: { running: true, hub_source: 'phub_active' } });
+  t.after(() => closeProxyWhenSettled(hub));
+  const client = await connected(t, hub.env);
+  const offered = textOf(await call(client, 'evolver_recall', { task: PROMPT }));
+  assert.match(offered, new RegExp(`2\\. Bound the redis retries\\n\\s+${hits[1].asset_id}`));
+  assert.match(textOf(await call(client, 'evolver_search', { query: hits[1].asset_id })), /1\. Do it: Bound the redis retries/);
+  await call(client, 'evolver_report', { turn_id: turnIdOf(offered), outcome: 'success', summary: 'Done.', checks: [{ command: 'npm test', exit: 0 }] });
+  for (let waited = 0; waited < 100 && !hub.requests.some(({ path }) => path === '/asset/reuse-result'); waited += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(hub.requests.filter(({ path }) => path === '/asset/reuse-result').map(({ body }) => body.asset_id), [hits[1].asset_id]);
+});
