@@ -1,0 +1,9 @@
+{
+  "entries": ["hosts/pi/dist/plugin.mjs"],
+  "root": {
+    "plugin.mjs": "hosts/pi/dist/root/plugin.mjs",
+    "package.json": "hosts/pi/dist/package.json",
+    "README.md": "hosts/pi/dist/README.md",
+    "LICENSE": "LICENSE"
+  }
+}

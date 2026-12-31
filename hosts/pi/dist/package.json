@@ -1,0 +1,14 @@
+{
+  "name": "@evomap/pi-evolver",
+  "version": "1.0.0",
+  "description": "Recipe recall and native verification evidence for Pi CLI.",
+  "type": "module",
+  "main": "./plugin.mjs",
+  "exports": { ".": "./plugin.mjs", "./package.json": "./package.json" },
+  "files": ["plugin.mjs", ".evolver-packed", "hosts/", "lib/", "README.md", "LICENSE"],
+  "keywords": ["pi-package", "pi", "evomap", "evolver"],
+  "repository": { "type": "git", "url": "git+https://github.com/EvoMap/evolver-agent-plugin.git", "directory": "hosts/pi/dist" },
+  "license": "MIT",
+  "engines": { "node": ">=22.13.0" },
+  "pi": { "extensions": ["./plugin.mjs"] }
+}

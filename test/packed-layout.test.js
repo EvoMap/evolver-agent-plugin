@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 
 import { pack, packedHosts, packSpecOf } from '../scripts/pack.mjs';
 
@@ -25,6 +26,7 @@ const CONTRACT = {
   dsh: { manifest: 'package.json', name: '@evomap/dsh-evolver', entries: ['plugin.mjs'], npm: true },
   stepcode: { manifest: 'package.json', name: '@evomap/stepcode-evolver', entries: ['plugin.mjs'], npm: true },
   cline: { manifest: 'package.json', name: 'evolver-plugin', entries: ['evolver.js'] },
+  pi: { manifest: 'package.json', name: '@evomap/pi-evolver', entries: ['plugin.mjs', 'hosts/pi/dist/plugin.mjs', 'hosts/pi/profile.js'], npm: true },
 };
 const REPOSITORY = /^(?:git\+)?https:\/\/github\.com\/EvoMap\/evolver-agent-plugin(?:\.git)?$/i;
 
@@ -50,7 +52,7 @@ test('the packed ZCode Desktop marketplace installs the plugin at the bundle roo
 });
 
 for (const [host, contract] of Object.entries(CONTRACT)) {
-  test(`${host}: the packed folder passes its installer layout checks`, (t) => {
+  test(`${host}: the packed folder passes its installer layout checks`, async (t) => {
     const out = mkdtempSync(join(tmpdir(), `evolver-layout-${host}-`));
     t.after(() => rmSync(out, { recursive: true, force: true }));
     const folder = join(out, host);
@@ -73,5 +75,9 @@ for (const [host, contract] of Object.entries(CONTRACT)) {
     for (const path of [...contract.entries, '.evolver-packed']) assert.ok(isShipped(manifest.files, path), `${path} is in files, so a package manager installs it`);
     assert.ok(Object.values(manifest.exports ?? {}).every((target) => !target.startsWith('./hosts/')), 'exports name the root entries');
     assert.ok(Object.keys(packSpecOf(host).root).some((target) => target === contract.entries[0]));
+    if (host === 'pi') {
+      assert.deepEqual(manifest.pi?.extensions, ['./plugin.mjs']);
+      assert.equal(typeof (await import(pathToFileURL(join(folder, 'plugin.mjs')).href)).default, 'function');
+    }
   });
 }
