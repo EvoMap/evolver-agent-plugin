@@ -105,3 +105,46 @@ test('unsegmented CJK text or no text sends no signals', () => {
   assert.deepEqual(recallSignalsOf('修复内存泄漏'), []);
   assert.deepEqual(recallSignalsOf(undefined), []);
 });
+
+test('a reference inside a more specific request does not borrow an unrelated topic', async () => {
+  const context = { task: 'Campaign', trigger: 'turn_start', recent_turns: recentTurnsOf([{ prompt: 'Instagram marketing captions' }]) };
+  for (const [text, expected] of [
+    ['检查这个函数出现的编译器内存错误', []],
+    ['请继续检查这个编译器错误', []],
+    ['请帮忙检查这个表', []],
+    ['请重新测试那个库', []],
+    ['Check this X', ['check']],
+    ['Review this 7', ['review']],
+    ['Review this API', ['review']],
+    ['Check this hook for SQL', ['check', 'hook']],
+    ['Review this api', ['review']],
+    ['请检查这个函数的 LLVM 编译错误', ['llvm']],
+    ['检查这个LLVM编译错误', ['llvm']],
+    ['检查LLVM的这个编译错误', ['llvm']],
+    ['Review gateway for this API', ['review', 'gateway']],
+    ['Review this API gateway', ['review', 'gateway']],
+    ['Check this function for compiler memory errors', ['check', 'function', 'compiler', 'memory', 'errors']],
+  ]) {
+    const requests = await recallRequests(text, context);
+    const body = requests['/asset/fetch'];
+    assert.deepEqual(body.signals ?? [], expected, text);
+    assert.equal(body.text, text);
+    assert.deepEqual(requests['/recipe/search'], { q: text, context, limit: 5 });
+  }
+});
+
+test('a bare reference and a single explicit object can still borrow a recent topic', async () => {
+  const context = { task: 'Work', trigger: 'turn_start', recent_turns: recentTurnsOf([{ prompt: 'Evolver plugin' }]) };
+  for (const [text, expected] of [
+    ['请继续核对这个。', ['evolver']],
+    ['Check this.', ['check', 'evolver']],
+    ['请重新运行这个hook', ['hook', 'evolver']],
+    ['Please use that hook', ['hook', 'evolver']],
+    ['Run that same hook', ['hook', 'evolver']],
+    ['Use that hook, please.', ['hook', 'evolver']],
+    ['Use that hook again', ['hook', 'evolver']],
+    ['请重新运行这个hook吧', ['hook', 'evolver']],
+    ['请用上面的hook', ['hook', 'evolver']],
+    ['请重新运行这个hook，谢谢。', ['hook', 'evolver']],
+  ]) assert.deepEqual((await recallRequests(text, context))['/asset/fetch'].signals, expected, text);
+});
