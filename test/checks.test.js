@@ -58,6 +58,16 @@ test('check matching preserves whitespace and operators inside quoted arguments'
   ]).fail_then_pass, true);
 });
 
+test('a check inside a shell -c argument is matched without its output pipes', () => {
+  const recovered = (failing, passing) => checkEvidenceOf([{ command: failing, failed: true }, { command: passing, failed: false }]).fail_then_pass;
+  for (const shell of ['bash -lc', 'sh -c', '/bin/zsh -l -c', 'docker exec app bash -c']) {
+    assert.equal(recovered(`${shell} 'npm test 2>&1 | tail -20'`, `${shell} 'npm test 2>&1 | tail -5'`), true, shell);
+    assert.equal(recovered(`${shell} "cd /p && npm test | tail -20"`, `${shell} "cd /p && npm test" 2>&1 | tail -5`), true, shell);
+    assert.equal(recovered(`${shell} 'npm test | tail -20'`, `${shell} 'npm run lint | tail -20'`), false, shell);
+  }
+  assert.equal(recovered("bash -lc 'pytest \"case  a.py\" | tail -3'", "bash -lc 'pytest \"case a.py\" | tail -3'"), false);
+});
+
 test('a failed check whose output names a deprecated endpoint, unknown flag, missing export or missing path yields a sanitized stale signal', () => {
   assert.equal(staleSignalOf({ command: 'npm test', failed: false, output: 'error: unknown option --legacy' }), null);
   assert.equal(staleSignalOf({ command: 'npm test', failed: true, output: 'AssertionError: expected 1 to equal 2' }), null);
