@@ -226,3 +226,18 @@ test('bodies that miss the prompt are offered ahead, and land in the background'
   assert.match(await ports.offers.read(idOf('2')), /1\. Set maxRetriesPerRequest to null/);
   assert.match(await ports.offers.read(idOf('3')), /Nobody has reviewed this one yet/);
 });
+
+test('a candidate the Hub refuses is left out, and the others are still offered', async () => {
+  const { ports } = setup();
+  const request = ports.proxy.request;
+  ports.proxy.request = async (method, path, body) => (body?.asset_ids?.includes(idOf('1')) ? { ok: false, status: 400, error: 'hub 404' } : request(method, path, body));
+  const { injection } = await promptSubmitted(ports, { sessionId: 's', prompt: PROMPT, waitMs: 5_000 });
+  assert.match(injection, /2 stored procedures/);
+  assert.doesNotMatch(injection, /Rotate the signing key/);
+});
+
+test('a session that cannot be read when a tool finishes books nothing and throws nothing', async () => {
+  const { ports } = await offeredTurn();
+  ports.sessions.read = async () => { throw new Error('EIO'); };
+  await adoptOpenedOffers(ports, { sessionId: 's', seen: () => 'evolver-asset 222222222222' });
+});
