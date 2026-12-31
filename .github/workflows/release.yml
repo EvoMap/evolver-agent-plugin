@@ -92,12 +92,36 @@ jobs:
       - run: npm run test:kimi
       - run: npm run pack
 
+  orca-panel:
+    # Orca's panel tools execute the checked-out plugin. Keep this on a disposable GitHub runner.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+      - name: Validate and test the Orca panel
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/orca-ide_1.4.326_amd64.deb"
+          curl --fail --location --silent --show-error --retry 3 --max-time 120 \
+            'https://github.com/stablyai/orca/releases/download/v1.4.326/orca-ide_1.4.326_amd64.deb' \
+            --output "$archive"
+          printf '%s  %s\n' 'd6cbbfd9d2450255ed8390331945f597a504662572e049b277b6c03d08b52efa' "$archive" | sha256sum --check --strict
+          dpkg-deb --extract "$archive" "$RUNNER_TEMP/orca-panel"
+          orca="$RUNNER_TEMP/orca-panel/opt/Orca/resources/bin/orca-ide"
+          "$orca" plugin check orca
+          "$orca" plugin test orca
+
   # A release is a tag vX.Y.Z a maintainer pushes on main; nothing on main names a version. The tag's version is
   # stamped into every packed manifest, and the release branch, which the hosts install from (Claude Code, WorkBuddy,
   # Grok and Qoder through their marketplaces, Codex at --ref, Antigravity, OpenCode and DeepSeek Harness from a
   # clone), moves one commit on, with the tag re-pointed there. A push made with this workflow's token starts no run.
   publish:
-    needs: [test, windows-minimax, macos-zcode, windows-kimi]
+    needs: [test, windows-minimax, macos-zcode, windows-kimi, orca-panel]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: [self-hosted, Linux, X64, evox-gcp]
     timeout-minutes: 10
