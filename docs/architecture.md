@@ -68,8 +68,8 @@ State lives in `~/.evolver/state/` (WorkBuddy and MiniMax: their plugin data fol
 
 - **Recall injects nothing.** Hub text recall usually takes 3–11 s and sometimes fails with a Hub 504, which the
   Proxy relays as HTTP 400. The Hub judges fit against the session's task. The plugin may skip a strategy whose
-  name suggests a different action or service (see **Current request**). It removes engine reminders, markup and
-  links from the prompt before recall and shortens long strategies to fit the budget.
+  name suggests a different action or service (see **Current request**) or only matches an ambiguous word (see
+  **Ambiguous follow-ups**). It strips engine reminders, markup and links and shortens long strategies to fit the budget.
 - **Every reuse is reported twice.** A host's earlier Evolver plugin is enabled too: `evolver-mods` or
   `evolver-agent-plugin` on Claude Code, `evolver@evomap` on Codex, `evolver@evomap-workbuddy` on WorkBuddy,
   `evolver-antigravity-plugin`, `evolver-opencode-plugin`, or the npm `@evomap/dsh-evolver` in a dsh profile. The earlier `evolver-agent-plugin` 0.1.0 on Claude Code
@@ -320,6 +320,13 @@ scripts/               pack.mjs, publish-tag.sh, check-orca-version.mjs
 
 ## Design decisions
 
+- **Ambiguous follow-ups.** A short turn-start reference such as “use that hook” can match a different domain
+  on that word alone. If the latest user message provides other clues, the plugin skips single strategies that
+  repeat the sole topic word without any of those clues. A request that names a specific action (“secure that
+  endpoint”) is left alone, since a strategy may word the same action differently. One that only says to run or look
+  at the object (“test that hook”) needs the strategy to describe that action. A positive precondition can supply a clue, while a “Do not use when”
+  exclusion cannot. The plugin tries the next candidate and may show none. This
+  leaves translations with no literal match, local strategies, assigned trials and judged Recipes alone.
 - **Task fit.** Every recall carries the session's task as `context` for the Hub to judge fit. The plugin avoids
   a general word-overlap threshold. Counting shared words dropped relevant Chinese results and strategies
   written in a different language from the prompt. Before
@@ -346,9 +353,11 @@ scripts/               pack.mjs, publish-tag.sh, check-orca-version.mjs
   then fetched by id through `/asset/fetch`, billed per asset as any fetch is, and shown in
   order under one heading each, within 2000 tokens: a step that needs less than an even share keeps all its lines,
   and a longer one is shortened as a single strategy is. Gene steps require a readable strategy from this fetch.
-  Only Capsule steps may fall back to Recipe parameters. Missing optional steps are omitted. A Recipe missing a
-  required step, left with fewer than two, or with a step whose first line does not fit its share gives way to
-  a single strategy. The recall's trace says which (`passed_over`) and how many steps were
+  Only Capsule steps may fall back to Recipe parameters. Missing optional steps are omitted. When the best Recipe
+  lacks a required step or has fewer than two readable steps, recall can try the next ranked Recipe before the Recipe
+  cutoff. It fetches only step IDs it did not already request and skips this extra lookup if the first request failed.
+  When no Recipe is ready or the best Recipe's first lines do not fit their shares, recall can use a single strategy.
+  The recall's trace says why a Recipe was passed over (`passed_over`) and how many steps were
   shortened (`shortened`). Each step is booked in the injection
   ledger under its own asset id and its own text, read as a single strategy of the step's name, so every report
   (turn end, correction, retention) and the turn summary go step by step; the Recipe's id is never reported. A
@@ -383,7 +392,11 @@ scripts/               pack.mjs, publish-tag.sh, check-orca-version.mjs
   with this context. For text recall the plugin takes up to eight `signals` from Unicode words and identifiers
   in the prompt, normalised to NFC, with error names first. Unsegmented CJK runs stay in the query text.
   A short prompt that points back to an earlier turn and names at most one topic can add one signal from the most
-  recent user prompt left in the cleaned context. The Proxy also uses these signals for local matching. The original
+  recent user prompt left in the cleaned context. An unsegmented phrase or a short identifier after a reference
+  can name a new subject even when it yields no signal. In that case the plugin keeps the current prompt’s own
+  signals. An object can be as short as one ideograph or digit. In a short English imperative, a leading
+  action and a final time modifier do not by themselves supply a second topic. The Proxy also uses these
+  signals for local matching. The original
   query and Recipe search stay unchanged. The text recall also carries `project_dir`, the session's project directory,
   for the Proxy to recognise the project by, so its local project notes and project-bound Genes can be recalled. A
   prompt's opening is often its boilerplate, and an error line alone names no
