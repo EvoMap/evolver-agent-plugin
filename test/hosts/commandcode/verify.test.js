@@ -4,10 +4,10 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 
 import install from '../../../hosts/commandcode/dist/evolver.ts';
+import { createPluginChannel } from '../../../lib/channels/plugin/adapter.js';
 import { fileStoresOf } from '../../../lib/runtime/store/file-stores.js';
 import { PROMPT, RECIPE, RECIPE_STEPS } from '../../app/memory-ports.js';
 import { fakeProxy } from '../../helpers/fake-proxy.js';
@@ -18,8 +18,16 @@ const FINAL = 'Verified the Redis retry fixture.';
 const passingPath = '/asset/reuse-result';
 
 async function fixture(t, enabled = true) {
-  const proxy = await fakeProxy({ assets: [], recipes: [RECIPE], stepAssets: RECIPE_STEPS });
-  t.after(() => proxy.closeAsync());
+  const proxy = await fakeProxy({
+    assets: [], recipes: [RECIPE], stepAssets: RECIPE_STEPS,
+    delays: { [passingPath]: 150 },
+  });
+  let channel;
+  t.after(async () => {
+    await channel?.idle();
+    channel?.close();
+    await proxy.closeAsync();
+  });
   const stores = fileStoresOf({ dir: join(proxy.env.HOME, '.evolver', 'state'), agent: 'commandcode' });
   for (const [name, code] of [[PASS, 0], [FAIL, 1]]) {
     writeFileSync(join(proxy.env.HOME, name), `require('node:test')('fixture', () => { if (${code}) throw new Error('failed'); });\n`);
@@ -29,6 +37,10 @@ async function fixture(t, enabled = true) {
   const hooks = {};
   install({ session, hooks: (next) => Object.assign(hooks, next), addTool: (module) => { tool = module; } }, {
     env: { ...proxy.env, EVOLVER_COMMAND_CODE_TEST_FILES: enabled ? JSON.stringify([PASS, FAIL]) : '' },
+    connect(options) {
+      channel = createPluginChannel(options);
+      return channel;
+    },
   });
   hooks.onSessionStart();
 
@@ -58,6 +70,7 @@ async function fixture(t, enabled = true) {
         if (abort) controller.abort();
         const final = { ...state, messages: [...messages, { role: 'assistant', content: [{ type: 'text', text: FINAL }] }] };
         await hooks.onRunEnd({ state: final, result: { stopReason: reason, finalText: FINAL } }, ctx);
+        await channel?.idle();
       },
     };
   }
@@ -68,7 +81,7 @@ async function fixture(t, enabled = true) {
 
 test('an opted-in run reports its own test verdict only after native completion', async (t) => {
   for (const [testFile, exit] of [[PASS, 0], [FAIL, 1]]) await t.test(testFile, async (t) => {
-    const { begin, reports, pending, tool } = await fixture(t);
+    const { begin, reports, pending, tool, outbox } = await fixture(t);
     assert.equal(tool.schema.name, 'evolver_verify');
     assert.equal(tool.readOnly, false);
     const run = await begin('verified');
@@ -77,8 +90,8 @@ test('an opted-in run reports its own test verdict only after native completion'
     assert.deepEqual(await pending(), {}, 'tool success does not create a candidate');
     await run.end();
     await run.end();
-    const deadline = Date.now() + 5_000;
-    while (reports().length < 2 && Date.now() < deadline) await delay(30);
+    assert.equal(await outbox.some((entry) => Boolean(entry.sentAt)), true, 'the Proxy acknowledged a report');
+    assert.equal(await outbox.some((entry) => !entry.sentAt), false, 'all reports drained');
     assert.equal(reports().length, 2, 'each Recipe step is reported once');
     assert.ok(reports().every(({ body }) => body.outcome === (exit === 0 ? 'success' : 'failed')
       && body.evidence.check.passed === (exit === 0)));
@@ -104,7 +117,7 @@ test('Esc after a verified test pass does not deliver a report or add a candidat
 test('a mismatched toolCallId, late cancellation or plan mode cannot attach test evidence', async (t) => {
   for (const scenario of ['handler ID', 'completion ID', 'late abort', 'plan mode', 'unapproved file']) {
     await t.test(scenario, async (t) => {
-      const { begin, reports, pending } = await fixture(t);
+      const { begin, reports, pending, outbox } = await fixture(t);
       const run = await begin('unverified');
       const input = scenario === 'unapproved file' ? '../pass.test.cjs' : PASS;
       const reply = await run.execute(input, {
@@ -116,6 +129,7 @@ test('a mismatched toolCallId, late cancellation or plan mode cannot attach test
       await run.end({ abort: scenario === 'late abort' });
       assert.deepEqual(reports(), []);
       assert.deepEqual(await pending(), {});
+      assert.equal(await outbox.some(() => true), false);
     });
   }
 });

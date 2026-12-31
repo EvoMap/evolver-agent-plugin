@@ -18,10 +18,10 @@ function promptText(content) {
   return '';
 }
 
-export default function evolverCommandCode(cmd, { env = process.env } = {}) {
+export default function evolverCommandCode(cmd, { env = process.env, connect } = {}) {
   const recall = createRecallPreview('commandcode', env);
   let input, active;
-  const verification = optInVerification(cmd, env, () => active);
+  const verification = optInVerification(cmd, env, () => active, connect);
 
   function reset() {
     input = undefined;

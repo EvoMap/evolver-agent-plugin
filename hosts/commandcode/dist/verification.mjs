@@ -36,12 +36,12 @@ function fileIn(cwd, testFile) {
 
 const turnPayload = ({ cwd, sessionId, messageId }) => ({ cwd, sessionId, turnId: messageId });
 
-export function optInVerification(cmd, env, currentTurn) {
+export function optInVerification(cmd, env, currentTurn, connect = createPluginChannel) {
   const files = testFilesOf(env.EVOLVER_COMMAND_CODE_TEST_FILES);
   if (!files.length || typeof cmd.addTool !== 'function' || isHeadlessRun(env)) return null;
   const testEnv = Object.fromEntries(Object.entries(env).filter(([key]) => CHILD_ENV.has(key.toUpperCase())));
 
-  const channel = createPluginChannel({
+  const channel = connect({
     profile,
     env: { ...env, EVOLVER_AUTO_DISTILL: 'off', EVOLVER_AUTO_PUBLISH: 'off' },
     overrides: { confirmTurnCompletion: true },
