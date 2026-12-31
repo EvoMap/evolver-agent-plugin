@@ -160,6 +160,8 @@ test('a specific action and its object can support a follow-up without an older 
     ['The orders page takes eight seconds to load', 'Optimize this query', 'Optimize a slow SQL query with an index'],
     ['Lint fails on every pull request', 'Debug that workflow', 'Debug a GitHub Actions workflow with step logs'],
     ['I added a Flask endpoint for uploads', 'Dockerize this project', 'Dockerize a Python project with a slim image'],
+    ['The docs are updated', 'Ship this container', 'Publish a container image from CI'],
+    ['The invoices list is done', 'Secure that endpoint', 'Add authentication to an HTTP endpoint'],
   ]) await t.test(text, async () => {
     const asset = { short_title: title, asset_id: 'method',
       strategy: ['Confirm the requested scope.', 'Record the initial state.', 'Apply the method.', 'Verify the result.'] };
@@ -174,7 +176,7 @@ test('generic actions or a verb only in signals do not support an ambiguous subj
   for (const [text, title, signals_match] of [
     ['Use that hook', 'Use a hook in a social media video', ['use', 'hook']],
     ['Check that pipeline', 'Check a data pipeline for duplicates', ['check', 'pipeline']],
-    ['Deploy that service', 'Analyze a service for bottlenecks', ['deploy', 'service']],
+    ['Inspect that service', 'Analyze a service for bottlenecks', ['inspect', 'service']],
   ]) {
     const asset = { ...social, short_title: title, signals_match };
     const proxy = async () => ({ ok: true, data: { assets: [asset] } });

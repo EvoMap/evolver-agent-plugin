@@ -322,8 +322,9 @@ scripts/               pack.mjs, publish-tag.sh, check-orca-version.mjs
 
 - **Ambiguous follow-ups.** A short turn-start reference such as “use that hook” can match a different domain
   on that word alone. If the latest user message provides other clues, the plugin skips single strategies that
-  repeat the sole topic word without any of those clues. A specific action in the current request can also support
-  a match when the strategy describes it. A positive precondition can supply a clue, while a “Do not use when”
+  repeat the sole topic word without any of those clues. A request that names a specific action (“secure that
+  endpoint”) is left alone, since a strategy may word the same action differently. One that only says to run or look
+  at the object (“test that hook”) needs the strategy to describe that action. A positive precondition can supply a clue, while a “Do not use when”
   exclusion cannot. The plugin tries the next candidate and may show none. This
   leaves translations with no literal match, local strategies, assigned trials and judged Recipes alone.
 - **Task fit.** Every recall carries the session's task as `context` for the Hub to judge fit. The plugin avoids
