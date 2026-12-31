@@ -115,3 +115,9 @@ test('unsegmented CJK text or no text sends no signals', () => {
   assert.deepEqual(recallSignalsOf('修复内存泄漏'), []);
   assert.deepEqual(recallSignalsOf(undefined), []);
 });
+
+test('a request that only states a prohibition still looks up its own words', async () => {
+  const text = 'Never expose API keys in the logs';
+  const context = { task: text, trigger: 'turn_start' };
+  assert.deepEqual((await recallRequests(text, context))['/asset/fetch'].signals, ['expose', 'keys', 'logs']);
+});

@@ -52,6 +52,20 @@ test('standalone prevention goals retain the matching strategy', async (t) => {
   }
 });
 
+test('a strategy that guards against the prohibited work is kept, alone or beside another task', async (t) => {
+  for (const [text, title, signals] of [
+    ['Never expose API keys in the logs', 'Redact API keys from logs', ['api keys', 'logs']],
+    ['不要在日志里打印用户密码', '日志中脱敏用户密码', ['日志', '密码']],
+    ['别让构建缓存失效', '保持构建缓存命中', ['构建缓存', '缓存']],
+    ['Add request logging, but never log passwords or API keys', 'Redact passwords and API keys from request logs', ['passwords', 'api keys']],
+    ['Fix the checkout flow. Never charge a customer twice', 'Prevent double charges with idempotency keys', ['charge', 'customer']],
+    ['给接口加上日志，不要打印用户密码', '日志中脱敏用户密码', ['用户密码', '打印']],
+  ]) await t.test(text, async () => {
+    const candidate = { ...ASSET, short_title: title, summary: title, signals_match: signals };
+    assert.deepEqual(await choose(text, [candidate]), [candidate.asset_id]);
+  });
+});
+
 test('standalone restrictions still block the prohibited operation', async () => {
   for (const [text, action] of [
     ['Do not delete audit records', 'Delete audit records'],
@@ -193,9 +207,10 @@ test('extra object details cannot rescue a prohibited operation ahead of the req
 
 test('indirect restrictions keep the alternative, including a goal with a restricted means', async () => {
   const other = { ...ASSET, summary: 'Compute delivery times.', signals_match: ['delivery times'] };
-  for (const clause of ['Please avoid trying to inspect', 'Tránh việc kiểm tra', '请避免检查']) {
+  for (const [clause, action] of [['Please avoid trying to inspect', 'Inspect'], ['Tránh việc kiểm tra', 'Kiểm tra'], ['请避免检查', '检查']]) {
     const text = clause + ' audit history and signature records. Compute delivery times.';
-    assert.deepEqual(await choose(text, [{ ...audit, similarity: 0.99 }, other]), [other.asset_id], text);
+    const avoided = { ...audit, similarity: 0.99, summary: action + ' audit history and signature records.' };
+    assert.deepEqual(await choose(text, [avoided, other]), [other.asset_id], text);
   }
   assert.deepEqual(await choose('Avoid using a script to inspect audit history and signature records.', [audit]), ['audit']);
 });

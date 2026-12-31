@@ -363,8 +363,10 @@ scripts/               pack.mjs, publish-tag.sh, check-orca-version.mjs
   not by itself disqualify the requested method. Quoted restrictions
   are text unless the person asks to follow them. Two distinct signals outside a quotation can support a
   renewed request, even if its wording differs.
-  A prohibited action phrase or two distinct signals supported only by the excluded work can rule out a Gene,
-  a Recipe or a step. A missing required step still invalidates the chain. This check uses the current prompt
+  A Gene, a Recipe or a step is ruled out when it describes doing the prohibited work itself. Sharing its words is
+  not enough, since a method that guards against that work (“never log passwords” → “redact passwords from logs”)
+  shares them too. Two distinct signals decide only for a quotation, a wish to do less of something, or an asset
+  without a title or summary. A missing required step still invalidates the chain. This check uses the current prompt
   and the returned evidence. Soft preferences, nested quotations and paraphrases can remain ambiguous.
   Manual search, failed checks and trial control receipts keep their existing paths.
 - **Task context.** Every recall sends `context` beside `text`: an object the Hub defines and the Proxy forwards
