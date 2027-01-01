@@ -7,9 +7,9 @@ to it and keeps the engine installed and running). They will merge into one.
 
 ## Commands
 
-The plugin registers no tools: recall, reuse reports and distillation run from each host's hooks, plugin API or
-MCP connection. The person drives Evolver through these commands, the same on every host (how each host reaches
-them is in `hosts/README.md`):
+Recall, reuse reports and distillation run from each host's hooks, plugin API or MCP connection. The
+[Command Code experiment](../hosts/commandcode/dist/README.md) exposes a verification tool only when explicitly
+enabled. The person drives Evolver through these commands (how each host reaches them is in `hosts/README.md`):
 
 | Command | Purpose |
 |---|---|
