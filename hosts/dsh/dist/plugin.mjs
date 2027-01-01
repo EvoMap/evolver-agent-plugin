@@ -39,6 +39,9 @@ function inOrderPerSession() {
   };
 }
 
+// The route the session's last request ran on, else the one its agent was created with.
+const routeOf = ({ session, options }) => session.requestHeader?.()?.config ?? options;
+
 export function apply(ctx, config) {
   let llm = null;
   ctx.inject(['llm'], (scoped) => {
@@ -82,7 +85,7 @@ export function apply(ctx, config) {
   async function promptStep(agent, turn, messages) {
     startSession('agent/created', agent);
     turns.open(agent.session.id, turn);
-    const answer = await raise('agent/pre-step', agent.session, { turn, messages, command: commandOf(messages) });
+    const answer = await raise('agent/pre-step', agent.session, { turn, messages, command: commandOf(messages), route: routeOf(agent) });
     if (answer.late) keepLate(agent.session.id, turn, answer.late);
     return answer.strategy ? strategyMessage(answer.strategy) : null;
   }

@@ -68,8 +68,8 @@ State lives in `~/.evolver/state/` (WorkBuddy and MiniMax: their plugin data fol
 
 - **Recall injects nothing.** Hub text recall usually takes 3–11 s and sometimes fails with a Hub 504, which the
   Proxy relays as HTTP 400. The Hub judges fit against the session's task. The plugin may skip a strategy whose
-  name suggests a different action or service (see **Current request**). It removes engine reminders, markup and
-  links from the prompt before recall and shortens long strategies to fit the budget.
+  name suggests a different action or service (see **Current request**) or only matches an ambiguous word (see
+  **Ambiguous follow-ups**). It strips engine reminders, markup and links and shortens long strategies to fit the budget.
 - **Every reuse is reported twice.** A host's earlier Evolver plugin is enabled too: `evolver-mods` or
   `evolver-agent-plugin` on Claude Code, `evolver@evomap` on Codex, `evolver@evomap-workbuddy` on WorkBuddy,
   `evolver-antigravity-plugin`, `evolver-opencode-plugin`, or the npm `@evomap/dsh-evolver` in a dsh profile. The earlier `evolver-agent-plugin` 0.1.0 on Claude Code
@@ -320,6 +320,13 @@ scripts/               pack.mjs, publish-tag.sh, check-orca-version.mjs
 
 ## Design decisions
 
+- **Ambiguous follow-ups.** A short turn-start reference such as “use that hook” can match a different domain
+  on that word alone. If the latest user message provides other clues, the plugin skips single strategies that
+  repeat the sole topic word without any of those clues. A request that names a specific action (“secure that
+  endpoint”) is left alone, since a strategy may word the same action differently. One that only says to run or look
+  at the object (“test that hook”) needs the strategy to describe that action. A positive precondition can supply a clue, while a “Do not use when”
+  exclusion cannot. The plugin tries the next candidate and may show none. This
+  leaves translations with no literal match, local strategies, assigned trials and judged Recipes alone.
 - **Task fit.** Every recall carries the session's task as `context` for the Hub to judge fit. The plugin avoids
   a general word-overlap threshold. Counting shared words dropped relevant Chinese results and strategies
   written in a different language from the prompt. Before
@@ -346,14 +353,31 @@ scripts/               pack.mjs, publish-tag.sh, check-orca-version.mjs
   then fetched by id through `/asset/fetch`, billed per asset as any fetch is, and shown in
   order under one heading each, within 2000 tokens: a step that needs less than an even share keeps all its lines,
   and a longer one is shortened as a single strategy is. Gene steps require a readable strategy from this fetch.
-  Only Capsule steps may fall back to Recipe parameters. Missing optional steps are omitted. A Recipe missing a
-  required step, left with fewer than two, or with a step whose first line does not fit its share gives way to
-  a single strategy. The recall's trace says which (`passed_over`) and how many steps were
+  Only Capsule steps may fall back to Recipe parameters. Missing optional steps are omitted. When the best Recipe
+  lacks a required step or has fewer than two readable steps, recall can try the next ranked Recipe before the Recipe
+  cutoff. It fetches only step IDs it did not already request and skips this extra lookup if the first request failed.
+  When no Recipe is ready or the best Recipe's first lines do not fit their shares, recall can use a single strategy.
+  The recall's trace says why a Recipe was passed over (`passed_over`) and how many steps were
   shortened (`shortened`). Each step is booked in the injection
   ledger under its own asset id and its own text, read as a single strategy of the step's name, so every report
   (turn end, correction, retention) and the turn summary go step by step; the Recipe's id is never reported. A
   Recipe whose required steps the session has seen is passed over before its steps are fetched, so an optional
   step the Hub did not return never brings it back.
+- **Explicit exclusions.** For `turn_start`, the plugin preserves the cleaned prompt and context. It uses the
+  requested clauses to select the target and extract signals. A short follow-up may still add a prior topic
+  if it lies outside the excluded work. It recognises English, Chinese and Vietnamese prohibitions. An
+  indirect restriction needs another task, since avoiding a problem can itself be the goal.
+  A preference to minimize an activity narrows recall only when a separate clause explicitly selects another
+  task. A request to explain how to reduce the activity keeps it in scope. A step advising restraint does
+  not by itself disqualify the requested method. Quoted restrictions
+  are text unless the person asks to follow them. Two distinct signals outside a quotation can support a
+  renewed request, even if its wording differs.
+  A Gene, a Recipe or a step is ruled out when it describes doing the prohibited work itself. Sharing its words is
+  not enough, since a method that guards against that work (“never log passwords” → “redact passwords from logs”)
+  shares them too. Two distinct signals decide only for a quotation, a wish to do less of something, or an asset
+  without a title or summary. A missing required step still invalidates the chain. This check uses the current prompt
+  and the returned evidence. Soft preferences, nested quotations and paraphrases can remain ambiguous.
+  Manual search, failed checks and trial control receipts keep their existing paths.
 - **Task context.** Every recall sends `context` beside `text`: an object the Hub defines and the Proxy forwards
   whole, here `{ task, trigger, language?, recent_turns?, title? }`. `task` is the session's first typed prompt (4000
   characters, cleaned as a prompt is), `trigger` is `turn_start` or `check_failed`, and `language` the touched files'
@@ -368,13 +392,36 @@ scripts/               pack.mjs, publish-tag.sh, check-orca-version.mjs
   with this context. For text recall the plugin takes up to eight `signals` from Unicode words and identifiers
   in the prompt, normalised to NFC, with error names first. Unsegmented CJK runs stay in the query text.
   A short prompt that points back to an earlier turn and names at most one topic can add one signal from the most
-  recent user prompt left in the cleaned context. The Proxy also uses these signals for local matching. The original
+  recent user prompt left in the cleaned context. An unsegmented phrase or a short identifier after a reference
+  can name a new subject even when it yields no signal. In that case the plugin keeps the current prompt’s own
+  signals. An object can be as short as one ideograph or digit. In a short English imperative, a leading
+  action and a final time modifier do not by themselves supply a second topic. The Proxy also uses these
+  signals for local matching. The original
   query and Recipe search stay unchanged. The text recall also carries `project_dir`, the session's project directory,
   for the Proxy to recognise the project by, so its local project notes and project-bound Genes can be recalled. A
   prompt's opening is often its boilerplate, and an error line alone names no
   task: an offline replay of 53 SWE runs fired on 15 failed
   checks, and judged with the task and the failure together the Gene distilled for the task ranked first in all 14
   pools that held it.
+- **Choice on a PrivateHub.** The public Hub's own model judges a recall and answers whole assets. A PrivateHub ranks by
+  words and answers summaries, so the judgement is made on the agent's side (`lib/asset-choice.js`,
+  `lib/app/recall-choice.js`), over at most five candidates in the Hub's order. Only a recall that brought an asset
+  without steps asks `/proxy/status`, and only `hub_source: phub_active` turns the choice on: `hub_mode` says `public`
+  for a PrivateHub too. Any other recall keeps the rules above and sends no request more.
+  - *A model beside the conversation picks* where the host gives the plugin one (`payload.choiceModel`: Claude Code's
+    `haiku`; the session's own model on OpenCode, dsh, Step Code and Cline). It sees the prompt, the task, the recent
+    turns and the numbered summaries, and answers a number or 0. The chosen asset alone is fetched by id and
+    injected. A failed, slow or unreadable answer injects nothing. A prompt whose host names no model is offered
+    candidates instead.
+  - *The agent picks* everywhere else, since a CLI model takes about 20 s to answer once. The prompt carries one line
+    per candidate and the file its steps are in (`<state>/<agent>-offers/`), because a sandboxed agent (Codex) can read
+    that folder but neither reach the Proxy nor write state. Bodies that have not landed when the prompt must answer
+    are saved by a background worker (`offers:`), and the list says so. An MCP client gets ids and opens one with
+    `evolver_search`.
+  - An offer is no injection. An offered asset is booked, and so reported, once a tool result shows the marker line of
+    its body, or the closing `Evolver reuse:` line names it (`| asset: <ref>`), which covers hosts whose reads the
+    plugin does not see. An offered asset is not offered again in the session, though the agent may still open it.
+  - Steps of an asset nobody has reviewed yet are given with a line saying so.
 - **Estimated savings.** Claude Code's turn summary claims a saving only when the turn's last check passed, and never
   more than the fresh tokens (input, cache writes, output) the turn spent: evolver-core's estimator prices deriving a
   whole approach from scratch, which put ~72k against single questions that cost 5k.

@@ -139,7 +139,7 @@ async function EvolverServer(input, options) {
       }
       turns.open(sessionID, output.message.id);
       startSession(sessionID);
-      const answer = await raise('chat.message', sessionID, { turnID: output.message.id, parts: output.parts, command });
+      const answer = await raise('chat.message', sessionID, { turnID: output.message.id, parts: output.parts, command, promptModel: output.message.model });
       if (answer.part) output.parts.push(placedPart(sessionID, output.message.id, answer.part));
       if (answer.late) joinWhenLanded(sessionID, output.message.id, answer.late);
     },
