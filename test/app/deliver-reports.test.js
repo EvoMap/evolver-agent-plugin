@@ -44,7 +44,8 @@ test('Orca records settled reports locally but withholds pending Hub reports unt
   const held = portsHolding({ ...outbox, [sent]: { ...outbox[sent], sentAt: NOW } });
   held.ports.settings = { orcaConsent: true, recall: false, autoDistill: true };
 
-  await deliverReports(held.ports);
+  const paused = await deliverReports(held.ports).then((done) => done);
+  assert.equal(paused, true);
   await recordReports(held.ports);
   assert.deepEqual(held.requests, []);
   assert.equal(held.outbox()[sent].localAt, NOW);
@@ -53,4 +54,30 @@ test('Orca records settled reports locally but withholds pending Hub reports unt
   held.ports.settings.recall = true;
   await deliverReports(held.ports);
   assert.deepEqual(held.requests, ['/asset/reuse-result']);
+});
+
+test('revoking Recall during delivery holds unsent reports and their validation retries', async () => {
+  const report = (turn) => immediateReportOf({
+    asset: { assetId: 'sha256:a' }, sessionId: 'codex:s1', turn, turnReason: 'answer', source: 'observed',
+    checks: [{ command: 'npm test', failed: false }], applied: 'used',
+  });
+  const outbox = withQueued({}, [1, 2].map((turn) => ({ report: report(turn), sessionId: 's1' })), NOW);
+  const held = portsHolding(outbox);
+  const send = held.ports.proxy.request;
+  held.ports.settings = { orcaConsent: true, recall: true };
+  held.ports.proxy.request = async (method, path, body) => {
+    await send(method, path, body);
+    held.ports.settings.recall = false;
+    return { ok: true, data: { recorded: false, terminal: true, reason: 'validation_error', status: 400 } };
+  };
+
+  await deliverReports(held.ports);
+  assert.deepEqual(held.requests, ['/asset/reuse-result']);
+  assert.deepEqual(held.outbox(), outbox);
+
+  held.ports.settings.recall = true;
+  held.ports.proxy.request = send;
+  await deliverReports(held.ports);
+  assert.equal(held.requests.length, 3);
+  assert.ok(Object.values(held.outbox()).every(({ sentAt }) => sentAt === NOW));
 });

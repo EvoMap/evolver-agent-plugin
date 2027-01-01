@@ -42,11 +42,12 @@ export async function openSetupTerminal(orca, { agent, step, reviewedData }, { e
   if (!workspace) return { opened: false, reason: 'workspace_unverified' };
   if (workspace.hostId !== null && workspace.hostId !== 'local') return { opened: false, reason: 'not_local' };
   if (step !== 'trust') {
-    // Create the private preferences before an installer can load hooks. An update keeps existing choices.
+    // Keep the installation marker even if the user later resets their choices.
+    // Write it before an installer can load hooks.
     const dir = join(homeOf(env), '.evolver', 'state');
     await mkdir(dir, { recursive: true, mode: 0o700 });
     try {
-      await writeFile(join(dir, agent + '-orca-settings.json'), '{}', { flag: 'wx', mode: 0o600 });
+      await writeFile(join(dir, agent + '-orca-managed'), '', { flag: 'wx', mode: 0o600 });
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
     }

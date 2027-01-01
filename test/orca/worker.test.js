@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 
@@ -116,8 +116,8 @@ test('setup opens a terminal in the focused workspace with the agent\'s own comm
   const machine = fakeMachine(t, { home: proxy.env.HOME });
   const orca = orcaIn();
   assert.deepEqual(await openSetupTerminal(orca, { agent: 'codex', step: 'install', reviewedData: true }, { env: machine.env }), { opened: true });
-  const file = join(machine.env.HOME, '.evolver', 'state', 'codex-orca-settings.json');
-  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {});
+  const marker = join(machine.env.HOME, '.evolver', 'state', 'codex-orca-managed');
+  assert.ok(existsSync(marker));
   assert.deepEqual(await openSetupTerminal(orca, { agent: 'codex', step: 'trust' }), { opened: true });
   assert.deepEqual(orca.opened, [
     { workspaceId: 'w1', title: 'Evolver · Codex', command: 'codex plugin marketplace add EvoMap/evolver-agent-plugin && codex plugin add evolver-plugin@evomap' },
@@ -145,6 +145,12 @@ test('Orca persists two separate choices through the packed host and keeps them 
   assert.equal((await set('recall', false)).ok, true);
   await openSetupTerminal(orca, { agent: 'grok', step: 'update', reviewedData: true }, options);
   assert.deepEqual(await choices(), { recall: false, 'auto-distill': true });
+
+  const preferences = join(machine.env.HOME, '.evolver', 'state', 'grok-orca-settings.json');
+  rmSync(preferences);
+  assert.deepEqual(await choices(), { recall: false, 'auto-distill': false }, 'the host still requires consent without preferences or Orca environment variables');
+  assert.equal((await set('recall', true)).ok, true, 'the person can choose again after a reset');
+  assert.deepEqual(await choices(), { recall: true, 'auto-distill': false });
 });
 
 test('Grok installs again although it refuses a marketplace it already has', async (t) => {

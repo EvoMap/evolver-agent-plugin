@@ -40,7 +40,8 @@ confirm that it may also process eligible work turns saved before it was turned 
 local agent profile the panel checks. They are kept on update and also apply when that profile runs outside Orca. Use
 the host bundle released alongside this panel. Older bundles do not enforce these choices. After updating, restart
 any agent session still running the older bundle. For an existing installation, use **Set up privacy** or **Update**
-on its agent card to apply the Orca preferences.
+on its agent card to apply the Orca preferences. Earlier automatic settings do not carry over as consent.
+Resetting the Orca preferences keeps both switches off until you choose again.
 
 The panel can read local engine health and list existing drafts without enabling either feature.
 

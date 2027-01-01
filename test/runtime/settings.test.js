@@ -51,6 +51,24 @@ test('Orca preferences gate each automatic feature across running and fresh host
   }
 });
 
+test('Orca retains the native model fallback without importing permission to send data', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'evolver-orca-native-preferences-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const env = { HOME: home, ORCA_WORKSPACE_ID: 'w1' };
+  const profile = await profileNamed('antigravity');
+  const file = profile.settingsFile(env);
+  const native = { recall: true, autoDistill: true, autoPublish: true, distillFallbackModels: ['native-model'] };
+  await settingsOf({}, file).configure(native);
+
+  const { ports } = environmentFor({ profile, env, lifetime: RESIDENT });
+  const settings = ports.settings;
+  assert.deepEqual([settings.recall, settings.autoDistill, settings.autoPublish], [false, false, false]);
+  assert.deepEqual(settings.distillFallbackModels, ['native-model']);
+  await settings.configure({ distillFallbackModels: [] });
+  assert.equal('distillFallbackModels' in ports.settings, false, 'clearing the Orca fallback does not bring the native one back');
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), native);
+});
+
 test('corrupt, oversized or wrong-schema settings pause automatic activity and are not silently overwritten', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'evolver-bad-preferences-'));
   try {
