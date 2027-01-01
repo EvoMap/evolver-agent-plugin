@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 EvoMap
 
-import { Callout, Collapsible, Heading, IconButton, read, Row, Stack, Text } from 'orca'
+import { Callout, Heading, IconButton, read, Row, Stack, Text } from 'orca'
 
 import { AgentList } from './agent-list'
 import { DraftList } from './draft-list'
 import { messages } from './messages'
-import { checkAll, engine, notice } from './panel-state'
+import { checkAll, engine, notice, setupReview } from './panel-state'
 
 export function setup(): void {
   void checkAll()
@@ -31,11 +31,12 @@ export default function Panel() {
       </Row>
       <EngineLine />
       {message ? <Callout tone={message.tone}>{message.text}</Callout> : null}
+      {read(setupReview) ? null : <Stack gap="xs">
+        <Heading level={2}>{text.privacy}</Heading>
+        <Text muted size="xs">{text.privacyText}</Text>
+      </Stack>}
       <AgentList />
       <DraftList />
-      <Collapsible title={text.privacy}>
-        <Text muted size="xs">{text.privacyText}</Text>
-      </Collapsible>
     </Stack>
   )
 }

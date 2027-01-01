@@ -32,6 +32,7 @@ const english = {
   steps: { install: 'Install', update: 'Update', trust: 'Review hooks' } satisfies Record<SetupStep, string>,
   opened: (agent: string) => `Opened a terminal for ${agent}. Check again once it is done.`,
   notOpened: {
+    consent_required: 'Review the data flows before opening setup.',
     no_workspace: 'Open a workspace first: setup runs in a terminal there.',
     not_local: 'Open a workspace on this computer first: setup cannot run on another host.',
     workspace_unverified: 'Orca could not verify that the focused workspace is on this computer. Switch to another local workspace and try again.',
@@ -48,9 +49,20 @@ const english = {
   confirm: { publish: 'Publish to the Hub', discard: 'Discard for good' } satisfies Record<DraftAction, string>,
   cancel: 'Cancel',
   showMore: (count: number) => `Show ${count} more`,
-  privacy: 'What leaves this computer',
+  privacy: 'Data used by Evolver',
   privacyText:
-    'For recall, evolver-plugin sends your prompt and, when relevant, the task, title, and recent prompts and replies to the local Evolver Proxy after filtering recognized credentials. The Proxy can search the Hub and send reuse reports. Distillation can send a filtered work record to the agent’s model and sends proposed methods to the Proxy. Publishing submits a draft to the EvoMap Hub for review. If auto-publish is enabled, confirmed background drafts can also be submitted automatically. EVOLVER_RECALL=off turns off automatic recall, and EVOLVER_AUTO_DISTILL=off turns off background distillation. Manual search and distillation are still available.',
+    'Recall sends prompts and relevant session context, such as the task, title, or recent messages, through the local Evolver Proxy after filtering recognized credentials. The Proxy can search the EvoMap Hub and send reuse reports. Auto Distill can send a filtered work record to your agent’s configured model and sends proposed methods to the Proxy. Publishing sends a draft to the Hub for review. Auto Publish is off by default and can submit drafts when separately enabled. Manual search and distillation use these data flows when requested.',
+  setUpPrivacy: 'Set up privacy',
+  setupPrivacy: 'For a new setup, Recall and Auto Distill stay off until you enable them. Updating keeps your existing Orca choices. The agent plugin may install the separate @evomap/evolver engine when first used.',
+  continueSetup: { install: 'Continue to install', update: 'Continue to update' },
+  cancelSetup: 'Cancel setup',
+  distillWarning: 'Eligible work turns saved before you enable Auto Distill may also be processed. Filtered work records may be sent to your agent’s configured model, and proposed methods to the local Evolver Proxy.',
+  confirmDistill: 'Confirm and enable',
+  cancelDistill: 'Keep Auto Distill off',
+  preference: {
+    recall: { on: 'Enable Recall', off: 'Disable Recall' },
+    'auto-distill': { on: 'Enable Auto Distill', off: 'Disable Auto Distill' },
+  },
 }
 
 const chinese: typeof english = {
@@ -80,6 +92,7 @@ const chinese: typeof english = {
   steps: { install: '安装', update: '更新', trust: '检查 hook' },
   opened: (agent) => `已为 ${agent} 打开终端，完成后请重新检查。`,
   notOpened: {
+    consent_required: '请先查看数据流向，再继续安装或更新。',
     no_workspace: '请先打开一个工作区，安装命令会在它的终端里运行。',
     not_local: '请先打开本机上的工作区，安装命令不能在其他主机上运行。',
     workspace_unverified: 'Orca 无法确认当前工作区是否位于本机。请切换到另一个本机工作区后重试。',
@@ -96,9 +109,20 @@ const chinese: typeof english = {
   confirm: { publish: '确认发布到 Hub', discard: '确认丢弃' },
   cancel: '取消',
   showMore: (count) => `再显示 ${count} 条`,
-  privacy: '哪些内容会离开本机',
+  privacy: 'Evolver 使用的数据',
   privacyText:
-    '召回时，evolver-plugin 会过滤可识别的凭据，再将提示发送给本机 Evolver Proxy。请求也可能包含会话任务、标题及最近的提问和回复。Proxy 可向 Hub 查询策略并上报复用结果。提炼时，经过过滤的工作记录可能会发送给 Agent 的模型，提炼出的方法会发送给本机 Proxy。发布草稿会将其提交至 EvoMap Hub 审核。开启自动发布后，后台提炼确认的草稿也可自动提交。设置 EVOLVER_RECALL=off 可关闭自动召回，设置 EVOLVER_AUTO_DISTILL=off 可关闭后台提炼，仍可手动搜索和提炼。',
+    '召回会先过滤可识别的凭据，再通过本机 Evolver Proxy 发送提示和相关会话上下文，例如任务、标题或最近的消息。Proxy 可以向 EvoMap Hub 查询策略和上报复用结果。自动提炼可能将经过过滤的工作记录发送给 Agent 配置的模型，并将提炼的方法发送给 Proxy。发布会将草稿提交至 Hub 审核。自动发布默认关闭，单独开启后可自动提交草稿。手动搜索和提炼在受请求时也使用这些数据流。',
+  setUpPrivacy: '设置隐私选项',
+  setupPrivacy: '首次设置时，召回和自动提炼默认关闭，需由你分别开启。更新会保留已有的 Orca 选择。Agent 插件首次使用时可能会安装独立的 @evomap/evolver 引擎。',
+  continueSetup: { install: '继续安装', update: '继续更新' },
+  cancelSetup: '取消设置',
+  distillWarning: '开启自动提炼后，也可能处理此前已保存且符合条件的工作轮次。经过过滤的工作记录可能发送给 Agent 配置的模型，提炼出的方法会发送给本机 Evolver Proxy。',
+  confirmDistill: '确认并开启',
+  cancelDistill: '保持自动提炼关闭',
+  preference: {
+    recall: { on: '开启召回', off: '关闭召回' },
+    'auto-distill': { on: '开启自动提炼', off: '关闭自动提炼' },
+  },
 }
 
 export const messages = () => (env.locale.toLowerCase().startsWith('zh') ? chinese : english)

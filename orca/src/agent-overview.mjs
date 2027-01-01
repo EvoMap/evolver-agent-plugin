@@ -21,6 +21,9 @@ function evolverOf(status, drafts) {
     engine: { running, isSignedIn: hubAuth === 'ok' },
     lastDistillation: status.distillation.last,
     publishesByItself: status.settings?.auto_publish === true,
+    ...(status.settings?.orca_consent !== true ? { needsPrivacySetup: true } : !status.settings.error && {
+      preferences: { recall: status.settings.recall === true, 'auto-distill': status.settings.auto_distill === true },
+    }),
     drafts: drafts.map(({ id, title, summary, revision }) => ({
       id, title: shortened(title, TITLE_MAX_CHARS), summary: shortened(summary, SUMMARY_MAX_CHARS),
       ...(typeof revision === 'string' && { revision }),

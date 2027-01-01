@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
+import { profileNamed } from '../../lib/agent/registry.js';
+import { environmentFor, RESIDENT } from '../../lib/runtime/environment.js';
 import { settingsOf } from '../../lib/runtime/settings.js';
 
 test('preferences survive a fresh hook with stripped environment and keep explicit environment overrides', async () => {
@@ -19,6 +21,34 @@ test('preferences survive a fresh hook with stripped environment and keep explic
     assert.equal(settingsOf({ EVOLVER_AUTO_DISTILL: 'off' }, file).autoDistill, false);
     assert.deepEqual(settingsOf({ EVOLVER_RECALL: 'off' }), { recall: false, autoDistill: true, autoPublish: false });
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Orca preferences gate each automatic feature across running and fresh host processes', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'evolver-orca-preferences-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const env = { HOME: home, EVOLVER_RECALL: 'on', EVOLVER_AUTO_DISTILL: 'on' };
+  const choices = ({ settings }) => [settings.recall, settings.autoDistill];
+  for (const agent of ['claude-code', 'codex', 'grok', 'antigravity']) {
+    const profile = await profileNamed(agent);
+    const fresh = (env) => environmentFor({ profile, env, lifetime: RESIDENT }).ports;
+    const started = fresh(env);
+    assert.deepEqual(choices(started), [true, true], agent);
+    assert.deepEqual(choices(fresh({ ...env, ORCA_WORKSPACE_ID: 'w1' })), [false, false], agent);
+    const folder = profile.stateDir(env);
+    mkdirSync(folder, { recursive: true });
+    const file = join(folder, agent + '-orca-settings.json');
+    writeFileSync(file, '{}');
+    assert.deepEqual(choices(started), [false, false], agent);
+    await fresh(env).settings.configure({ recall: true });
+    assert.deepEqual(choices(started), [true, false], agent);
+    assert.deepEqual(choices(fresh({ ...env, EVOLVER_RECALL: 'false' })), [false, false], agent);
+    await fresh(env).settings.configure({ recall: false, autoDistill: true });
+    assert.deepEqual(choices(started), [false, true], agent);
+    await fresh(env).settings.configure({ autoDistill: false });
+    assert.deepEqual(choices(fresh({ HOME: home })), [false, false], agent);
+    writeFileSync(file, 'corrupt');
+    assert.deepEqual(choices(started), [false, false], agent);
+  }
 });
 
 test('corrupt, oversized or wrong-schema settings pause automatic activity and are not silently overwritten', async () => {

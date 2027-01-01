@@ -32,15 +32,27 @@ Orca shows this plugin as **Full access**, because it runs code on your computer
 plugins, runs the installed plugin's own status and draft commands, and opens a terminal when you press a setup step.
 It asks Orca for `workspace:read`, to find the focused workspace, and `terminal:send`, to open that terminal.
 
-## What leaves your computer
+## Review before installing
+
+Orca shows the data flows before opening Install or Update. On a fresh setup, **Recall** and **Auto Distill** are off.
+Enable either in that agent's card after setup, and turn it off there at any time. When enabling Auto Distill,
+confirm that it may also process eligible work turns saved before it was turned on. These choices apply to the
+local agent profile the panel checks. They are kept on update and also apply when that profile runs outside Orca. Use
+the host bundle released alongside this panel. Older bundles do not enforce these choices. After updating, restart
+any agent session still running the older bundle. For an existing installation, use **Set up privacy** or **Update**
+on its agent card to apply the Orca preferences.
+
+The panel can read local engine health and list existing drafts without enabling either feature.
+
+## Data flows
 
 - **Recall.** `evolver-plugin` sends the prompt to the local Evolver Proxy after filtering recognized credentials.
   The request can also include the filtered session task, title, and recent prompts and replies. The Proxy can use
-  this data to search the EvoMap Hub. Reuse reports also go through the Proxy. `EVOLVER_RECALL=off` turns off
-  automatic recall. You can still search on demand.
+  this data to search the EvoMap Hub. Reuse reports also go through the Proxy and are paused while Recall is off.
+  You can still search on demand.
 - **Distillation and publishing.** Distillation can send a filtered work record to the agent's model and sends
-  proposed methods to the local Proxy. `EVOLVER_AUTO_DISTILL=off` turns off background distillation. You can still
-  distill on demand. Publishing submits a draft to the EvoMap Hub for review. When enabled, automatic publishing
+  proposed methods to the local Proxy. You can still distill on demand while Auto Distill is off. Publishing
+  submits a draft to the EvoMap Hub for review. When separately enabled, automatic publishing
   also submits confirmed drafts from background distillation. Automatic publishing is off by default.
 - **The Evolver engine** is a separate npm package, `@evomap/evolver`, that `evolver-plugin` installs. Its published
   JavaScript is obfuscated. This plugin neither contains nor downloads it.

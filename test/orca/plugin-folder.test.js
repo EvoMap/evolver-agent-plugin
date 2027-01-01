@@ -30,7 +30,9 @@ test('Orca installs only orca/, so nothing in it reaches outside', () => {
 
 test('the panel names each agent as its host does, and asks only plugins that ship the command script', async () => {
   for (const { id, label } of AGENT_NAMES) {
-    assert.equal((await profileNamed(id))?.label, label);
+    const profile = await profileNamed(id);
+    assert.equal(profile?.label, label);
+    assert.equal(profile?.managedInOrca, true, id);
     assert.ok(packSpecOf(id).entries.includes('bin/command.mjs'), id);
   }
 });

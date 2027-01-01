@@ -240,6 +240,27 @@ test('a turn that ended on an error runs no hook: the next prompt closes it as f
   assert.equal(report.evidence.aborted, false);
 });
 
+test('the installed Codex hook sends no recall through the Proxy until Orca Recall is enabled', posix, async (t) => {
+  const server = await fakeProxy();
+  t.after(() => closeWhenSettled(server));
+  const profileEnv = { ...env, ...server.env, PATH: env.PATH, EVOLVER_RECALL: 'on' };
+  const folder = join(server.env.HOME, '.evolver', 'state');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'codex-orca-settings.json'), '{}');
+  const prompt = (turn_id) => runHook('UserPromptSubmit', {
+    ...PAYLOADS.UserPromptSubmit, session_id: 's-orca', cwd: project, turn_id, prompt: PROMPT,
+  }, profileEnv);
+  const fetches = () => server.requests.filter(({ method, path }) => method === 'POST' && path === '/asset/fetch');
+
+  assert.deepEqual(await prompt('private-1'), {});
+  assert.deepEqual(fetches(), []);
+  const { stdout } = await promisify(execFile)(process.execPath,
+    [join(plugin, 'bin', 'command.mjs'), 'codex', '--json', 'evolver-config', 'orca', 'recall', 'on'], { env: profileEnv });
+  assert.equal(JSON.parse(stdout).ok, true);
+  await prompt('private-2');
+  assert.ok(fetches().length > 0);
+});
+
 test('the session end distills a fixed error through codex exec, headless, on the session model', posix, async () => {
   const s = session('s-done');
   await fixTurn(s);

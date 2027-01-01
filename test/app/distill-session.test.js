@@ -928,6 +928,22 @@ test('a person who turned distillation off keeps the work from the background, a
   assert.equal((await distillSession(made.ports, { sessionId: 's1' })).status, 'drafted');
 });
 
+test('Orca requires Auto Distill consent before the background task calls the model or Proxy', async () => {
+  let completions = 0;
+  const { ports, requests } = await fixedSession({ model: modelAnswering(methodAnswerTo, async () => { completions += 1; }) });
+  ports.settings = { orcaConsent: true, recall: true, autoDistill: false };
+  await sessionEnded(ports, { sessionId: 's1', projectDir: '/proj' });
+  await runBackgroundTasks(ports, [TASKS.DISTILL]);
+  assert.equal(completions, 0);
+  assert.equal(distills(requests).length, 0);
+  assert.ok((await ports.candidates.read()).s1);
+
+  ports.settings.autoDistill = true;
+  await runBackgroundTasks(ports, [TASKS.DISTILL]);
+  assert.ok(completions > 0);
+  assert.equal(distills(requests).length, 1);
+});
+
 test('a transient range watch read failure is retried without crashing the model run', async (t) => {
   const { ports, requests } = await fixedSession();
   await sessionEnded(ports, { sessionId: 's1', projectDir: '/proj' });
