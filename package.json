@@ -2,7 +2,7 @@
   "name": "@evomap/evolver-agent-plugin",
   "version": "1.0.0",
   "private": true,
-  "description": "Evolver as one agent plugin with no tools: strategy recall, evidence-backed reuse reports and session-level distillation of verified work, from each host's hooks, plugin API or MCP.",
+  "description": "Strategy recall, evidence-backed reuse reports and session-level distillation from each host's hooks, plugin API or MCP.",
   "type": "module",
   "engines": {
     "node": ">=22.13.0"
@@ -16,6 +16,7 @@
     "test:stepcode": "node --test --test-timeout=120000 \"test/hosts/stepcode/*.test.js\"",
     "test:copilot": "node --test --test-timeout=120000 \"test/hosts/copilot/*.test.js\"",
     "test:cline": "node --test --test-timeout=120000 \"test/hosts/cline/*.test.js\"",
+    "test:commandcode": "node --test --test-timeout=120000 \"test/hosts/commandcode/*.test.js\"",
     "validate": "node scripts/pack.mjs claude-code dist/claude-code && claude plugin validate dist/claude-code",
     "dev:sync": "bash scripts/sync-dev-mod.sh",
     "pack": "node scripts/pack.mjs all dist"
