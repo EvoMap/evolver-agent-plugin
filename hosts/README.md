@@ -78,9 +78,9 @@ Manual distillation runs on the verified OpenAI-compatible API-key route of the 
 and saves the Proxy's preview as a private draft.
 [The Cline draft guide](cline/dist/README.md) describes local package installation and scope.
 
-Kilo Code CLI 7.11.3 on Windows uses a resident plugin for recall. The adapter keeps Recipe context in memory and
-adds it to model requests for the active user turn. See the [Kilo adapter guide](kilo/dist/README.md) for its
-local bundle and scope.
+Kilo Code CLI 7.11.3 on Windows uses a resident plugin that keeps Recipe context in memory for the active user turn.
+A loopback server provides native terminal status and shell receipts for reuse reports and local draft candidates.
+See the [Kilo adapter guide](kilo/dist/README.md) for the bundle and private draft handoff.
 
 ## Adding a host
 

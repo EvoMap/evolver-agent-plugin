@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 EvoMap
 
-import { isAbsolute, resolve } from 'node:path';
+import { isAbsolute } from 'node:path';
 
+import { createPluginChannel, isHeadlessRun } from '../../../lib/channels/plugin/adapter.js';
 import { createRecallPreview } from '../../../lib/channels/plugin/recall-preview.js';
+import profile from '../profile.js';
+import { observeEvidence, sameDirectory } from './evidence.mjs';
 
 const WAIT_MS = 6_000;
 const TURN_TTL_MS = 30 * 60_000;
@@ -15,13 +18,6 @@ function promptOf(parts) {
   if (!Array.isArray(parts) || parts.some((part) => part?.type === 'subtask' || part?.metadata?.kilo?.injected)) return '';
   const prompt = parts.filter(isUserText).map((part) => part.text).join('\n').trim();
   return prompt.startsWith('/') ? '' : prompt;
-}
-
-function sameDirectory(expected, actual) {
-  if (typeof actual !== 'string' || !isAbsolute(actual)) return false;
-  return process.platform === 'win32'
-    ? resolve(expected).toLowerCase() === resolve(actual).toLowerCase()
-    : resolve(expected) === resolve(actual);
 }
 
 async function recallFor(client, recall, directory, sessionID, turn) {
@@ -37,17 +33,42 @@ async function recallFor(client, recall, directory, sessionID, turn) {
 
 export default {
   id: 'evolver-kilo',
-  async server({ client, directory }) {
-    if (typeof directory !== 'string' || !isAbsolute(directory)) return {};
+  async server({ client, directory, serverUrl }) {
+    if (typeof directory !== 'string' || !isAbsolute(directory) || isHeadlessRun(process.env, directory)) return {};
     const recall = createRecallPreview('kilo', process.env);
     const turns = new Map();
+    let channel;
+    const payloadOf = (sessionID, turn) => ({ sessionID, turnID: turn.messageID, directory });
 
-    function discard(sessionID) {
-      const turn = turns.get(sessionID);
-      if (!turn) return;
+    async function finish(sessionID, turn, record = null) {
+      if (turns.get(sessionID) !== turn) return;
       turns.delete(sessionID);
       clearTimeout(turn.expiry);
       turn.controller.abort();
+      if (!turn.confirmed) return;
+      await turn.strategy;
+      await channel.handle('terminal', { ...payloadOf(sessionID, turn), ...record, reason: record ? 'answer' : 'aborted',
+        delivered: turn.delivered });
+    }
+
+    function discard(sessionID) {
+      const turn = turns.get(sessionID);
+      if (turn) void finish(sessionID, turn);
+    }
+
+    const evidence = observeEvidence({ client, directory, serverUrl, turnOf: (id) => turns.get(id), finish,
+      disconnected: () => {
+        for (const [id, turn] of turns) if (turn.confirmed) discard(id);
+      } });
+    async function strategyFor(sessionID, turn) {
+      return recallFor(client, async ({ prompt, cwd, signal }) => {
+        if (!evidence.ready()) return recall({ prompt, cwd, signal });
+        if (turns.get(sessionID) !== turn || signal.aborted) return '';
+        channel ??= createPluginChannel({ profile, overrides: { confirmTurnCompletion: true } });
+        turn.confirmed = true;
+        const answer = await channel.handle('prompt', { ...payloadOf(sessionID, turn), prompt });
+        return answer?.strategy ?? '';
+      }, directory, sessionID, turn);
     }
 
     return {
@@ -70,7 +91,7 @@ export default {
         const turn = turns.get(sessionID);
         if (!turn || turn.messageID !== latest.info.id || turn.prompt !== promptOf(latest.parts)) return;
 
-        turn.strategy ??= recallFor(client, recall, directory, sessionID, turn);
+        turn.strategy ??= strategyFor(sessionID, turn);
         const strategy = await turn.strategy;
         if (!strategy || turns.get(sessionID) !== turn || messages[index] !== latest) return;
 
@@ -78,11 +99,19 @@ export default {
         const first = latest.parts.findIndex(isUserText);
         const parts = latest.parts.map((part, at) => at === first ? { ...part, text: part.text + '\n\n' + strategy } : part);
         messages[index] = { ...latest, parts };
+        turn.delivered = true;
       },
 
       event({ event }) {
         if (!END_EVENTS.has(event.type)) return;
-        discard(event.properties?.sessionID ?? event.properties?.info?.id);
+        const sessionID = event.properties?.sessionID ?? event.properties?.info?.id;
+        if (event.type !== 'session.idle' || !turns.get(sessionID)?.confirmed) discard(sessionID);
+      },
+      async dispose() {
+        evidence.close();
+        await Promise.all([...turns].map(([id, turn]) => finish(id, turn)));
+        channel?.close();
+        await channel?.idle();
       },
     };
   },

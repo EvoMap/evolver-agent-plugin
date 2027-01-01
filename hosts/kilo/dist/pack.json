@@ -1,6 +1,7 @@
 {
   "entries": [
-    "hosts/kilo/dist/server.mjs"
+    "hosts/kilo/dist/server.mjs",
+    "bin/command.mjs"
   ],
   "root": {
     "server.mjs": "hosts/kilo/dist/root/server.mjs",
