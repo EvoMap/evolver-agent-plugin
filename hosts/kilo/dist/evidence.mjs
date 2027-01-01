@@ -8,6 +8,7 @@ import { outputTailOf } from '../../../lib/turn/record.js';
 import { isVerificationCommand, verificationExitOf } from '../../../lib/verification.js';
 
 const MESSAGE_LIMIT = 64;
+const RECONNECT_MS = 500;
 
 export function sameDirectory(expected, actual) {
   if (typeof actual !== 'string' || !isAbsolute(actual)) return false;
@@ -62,25 +63,30 @@ export function observeEvidence({ client, serverUrl, directory, turnOf, finish, 
     || typeof client.tool?.ids !== 'function') {
     return { ready: () => false, close: () => {} };
   }
-  let connected = false;
-  const controller = new AbortController();
+  const shutdown = new AbortController();
+  let connected;
+  let timer;
   async function listen() {
+    const attempt = new AbortController();
+    const signal = AbortSignal.any([shutdown.signal, attempt.signal]);
     try {
-      const { stream } = await client.global.event({ signal: controller.signal, onSseError: () => controller.abort() });
+      const { stream } = await client.global.event({ signal, onSseError: () => attempt.abort() });
       for await (const packet of stream) {
-        if (controller.signal.aborted) break;
+        if (signal.aborted) break;
         const event = packet?.payload;
-        if (event?.type === 'server.connected') connected = true;
-        if (packet?.directory !== directory) continue;
+        if (event?.type === 'server.connected') connected = signal;
+        if (connected !== signal || packet?.directory !== directory) continue;
         const { sessionID, info, reason } = event?.properties ?? {};
         const turn = turnOf(sessionID ?? info?.sessionID);
         if (!turn) continue;
         if (event.type === 'session.turn.open') {
-          turn.nativeOpened = true;
+          turn.nativeStream = signal;
           turn.assistant = null;
         }
-        if (event.type === 'message.updated' && turn.nativeOpened && info?.role === 'assistant' && info.parentID === turn.messageID) turn.assistant = info;
-        if (event.type !== 'session.turn.close' || !turn.confirmed || !turn.nativeOpened || !turn.assistant) continue;
+        // A close after reconnect cannot prove completion for a turn opened on the previous stream.
+        if (turn.nativeStream !== signal) continue;
+        if (event.type === 'message.updated' && info?.role === 'assistant' && info.parentID === turn.messageID) turn.assistant = info;
+        if (event.type !== 'session.turn.close' || !turn.confirmed || !turn.assistant) continue;
         const assistant = turn.assistant;
         if (reason !== 'completed' || assistant.finish !== 'stop' || assistant.error
           || !Number.isFinite(assistant.time?.completed)) {
@@ -89,30 +95,35 @@ export function observeEvidence({ client, serverUrl, directory, turnOf, finish, 
         }
         let record;
         try {
-          const signal = AbortSignal.any([controller.signal, turn.controller.signal, AbortSignal.timeout(3_000)]);
+          const receiptSignal = AbortSignal.any([signal, turn.controller.signal, AbortSignal.timeout(3_000)]);
           const [{ data }, { data: ids }] = await Promise.all([
-            client.session.messages({ path: { id: sessionID }, query: { directory, limit: MESSAGE_LIMIT }, signal }),
-            client.tool.ids({ query: { directory }, signal }),
+            client.session.messages({ path: { id: sessionID }, query: { directory, limit: MESSAGE_LIMIT }, signal: receiptSignal }),
+            client.tool.ids({ query: { directory }, signal: receiptSignal }),
           ]);
           // Kilo lists duplicate IDs before its per-call registry would let a custom tool shadow built-in Bash.
-          if (!signal.aborted && Array.isArray(ids) && ids.filter((id) => id === 'bash').length === 1) {
+          if (!receiptSignal.aborted && Array.isArray(ids) && ids.filter((id) => id === 'bash').length === 1) {
             record = recordOf(data, { sessionID, turnID: turn.messageID, assistantID: assistant.id, directory });
           }
         } catch { /* Without a native receipt the completed turn still cannot produce evidence. */ }
         await finish(sessionID, turn, record);
       }
-    } catch { /* A lost stream keeps the extension available for read-only recall. */ }
+    } catch { /* Keep recall available while the evidence stream reconnects. */ }
     finally {
-      connected = false;
-      controller.abort();
-      disconnected();
+      connected = null;
+      attempt.abort();
+      if (!shutdown.signal.aborted) disconnected();
+      schedule(RECONNECT_MS);
     }
   }
+  function schedule(delay) {
+    if (shutdown.signal.aborted) return;
+    timer = setTimeout(() => { void listen(); }, delay);
+    timer.unref?.();
+  }
   // The local HTTP listener starts after plugins are initialized.
-  const timer = setTimeout(() => { void listen(); }, 0);
-  timer.unref?.();
+  schedule(0);
   return {
-    ready: () => connected && !controller.signal.aborted,
-    close() { clearTimeout(timer); controller.abort(); },
+    ready: () => Boolean(connected && !connected.aborted),
+    close() { clearTimeout(timer); shutdown.abort(); },
   };
 }

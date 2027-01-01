@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { observeEvidence, recordOf } from '../../../hosts/kilo/dist/evidence.mjs';
 
@@ -92,4 +93,69 @@ test('Kilo ignores a preceding close and verifies only a unique native Bash tool
       watch.close();
     }
   }
+});
+
+test('Kilo retries failed and interrupted SSE subscriptions without using a late terminal receipt', async () => {
+  const messages = historyOf(toolOf('bash', 'verified', 10, 14));
+  const newTurn = () => ({ messageID: turnID, confirmed: true, controller: new AbortController() });
+  const interrupted = { ...newTurn(), confirmed: false };
+  const recovered = newTurn();
+  const packet = (type, properties = {}) => ({ directory, payload: { type, properties: { sessionID, ...properties } } });
+  const { promise: verified, resolve: done } = Promise.withResolvers();
+  const finished = [];
+  const readiness = [];
+  const connections = [];
+  let turn = null;
+  const watch = observeEvidence({
+    directory, serverUrl: new URL('http://127.0.0.1:4096'),
+    client: {
+      global: { async event({ signal, onSseError }) {
+        connections.push(signal);
+        if (connections.length === 1) throw new Error('SSE endpoint not ready');
+        turn = connections.length === 2 ? interrupted : recovered;
+        return { stream: (async function* () {
+          yield packet('server.connected');
+          readiness.push(watch.ready());
+          if (turn === recovered) {
+            turn = interrupted;
+            turn.confirmed = true;
+            yield packet('session.turn.close', { reason: 'completed' });
+            turn = recovered;
+          }
+          yield packet('session.turn.open');
+          yield packet('message.updated', { info: messages.at(-1).info });
+          if (turn === interrupted) {
+            onSseError(new Error('SSE connection dropped'));
+            readiness.push(watch.ready());
+          }
+          yield packet('session.turn.close', { reason: 'completed' });
+          if (signal.aborted) return;
+          await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+        })() };
+      } },
+      session: { async messages() { return { data: messages }; } },
+      tool: { async ids() { return { data: ['bash'] }; } },
+    },
+    turnOf: (id) => id === sessionID ? turn : null,
+    finish: async (_id, observed, record) => {
+      finished.push({ observed, record });
+      if (observed === recovered) done();
+    },
+    disconnected: () => { turn = null; },
+  });
+  const deadline = new AbortController();
+  try {
+    await Promise.race([verified, sleep(5_000, undefined, { signal: deadline.signal }).then(() => {
+      assert.fail('Kilo did not verify a turn on a recovered SSE connection');
+    })]);
+    assert.deepEqual(readiness, [true, false, true]);
+    assert.equal(finished.length, 1);
+    assert.equal(finished[0].observed, recovered);
+    assert.equal(finished[0].record.notes.at(-1).exit, 0);
+  } finally {
+    deadline.abort();
+    watch.close();
+  }
+  assert.ok(connections.every((signal) => signal.aborted));
+  assert.equal(watch.ready(), false);
 });
