@@ -47,6 +47,7 @@ The plugin is the access layer: shared logic lives in `lib/`, and each host is a
 | Cursor | Supported | `hosts/cursor`, command hooks; installs the repo root |
 | Antigravity | Supported | `hosts/antigravity`, command hooks; installs the repo root or `dist/antigravity` |
 | OpenCode 1.19.4+ | Supported | `hosts/opencode`, an in-process plugin; installs `@evomap/evolver-opencode` from npm |
+| Kilo Code CLI 7.11.3 on Windows | Recall only | `hosts/kilo`, an in-process plugin; loads `dist/kilo/server.mjs` |
 | Any MCP client without hooks (Kiro, openclaw, …) | Supported | `hosts/mcp-generic`, `node bin/mcp.mjs mcp-generic` over stdio |
 | Codex | Supported | `hosts/codex`, command hooks; installs `dist/codex` |
 | DeepSeek Harness (dsh) | Supported | `hosts/dsh`, an in-process cordis plugin; installs `dist/dsh` |
@@ -184,6 +185,8 @@ injections, undelivered reports), so nothing is lost on the way over.
   run `node bin/hook.mjs antigravity <event>` from the plugin folder, so they need Node.js 22.13 or newer on `PATH`.
   Its commands run from a terminal: `node <installed plugin>/bin/command.mjs antigravity evolver-status` (or
   `evolver-search <text>`, `evolver-distill`, `evolver-drafts publish 1`, …).
+- Follow the [Kilo adapter guide](hosts/kilo/dist/README.md) to build `dist/kilo` for **Kilo Code CLI 7.11.3
+  on Windows** and load it from Kilo's `plugin` config.
 - **OpenCode:** `opencode plugin @evomap/evolver-opencode -g` (drop `-g` for the current project only), then restart
   OpenCode. Each release publishes `dist/opencode` to npm as `@evomap/evolver-opencode`, so OpenCode installs and
   updates it by name. Remove the old `evolver-opencode-plugin` first, or every reuse is reported twice. To try an

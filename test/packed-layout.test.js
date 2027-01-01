@@ -22,6 +22,7 @@ const CONTRACT = {
     zcode: { manifest: '.zcode-plugin/plugin.json', name: 'evolver-plugin', entries: ['hooks/hooks.json', 'bin/hook.mjs', 'bin/worker.mjs', 'bin/command.mjs'] },
   antigravity: { manifest: 'plugin.json', name: 'evolver-plugin', entries: ['hooks.json', 'bin/hook.mjs', 'bin/command.mjs'] },
   opencode: { manifest: 'package.json', name: '@evomap/evolver-opencode', entries: ['server.mjs', 'tui.mjs'], npm: true },
+  kilo: { manifest: 'package.json', name: '@evomap/evolver-kilo', entries: ['server.mjs', 'hosts/kilo/dist/server.mjs'] },
   dsh: { manifest: 'package.json', name: '@evomap/dsh-evolver', entries: ['plugin.mjs'], npm: true },
   stepcode: { manifest: 'package.json', name: '@evomap/stepcode-evolver', entries: ['plugin.mjs'], npm: true },
   cline: { manifest: 'package.json', name: 'evolver-plugin', entries: ['evolver.js'] },
@@ -61,6 +62,7 @@ for (const [host, contract] of Object.entries(CONTRACT)) {
     assert.equal(manifest.version, '9.8.7');
     assert.match(repositoryOf(manifest) ?? '', REPOSITORY);
     for (const entry of contract.entries) assert.ok(existsSync(join(folder, entry)), `${entry} at the folder root`);
+    if (host === 'kilo') assert.equal(manifest.exports?.['./server'], './server.mjs');
     if (host === 'gemini') {
       const { hooks } = JSON.parse(readFileSync(join(folder, 'hooks/hooks.json'), 'utf8'));
       assert.deepEqual(Object.keys(hooks).sort(), ['BeforeAgent', 'BeforeModel', 'SessionEnd', 'SessionStart']);
