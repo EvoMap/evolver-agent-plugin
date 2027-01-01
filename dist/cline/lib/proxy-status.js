@@ -8,6 +8,11 @@ export function registeredNodeOf(data) {
   return data?.hub_auth_status === 'ok' && isNodeId(data.node_id) ? data.node_id : null;
 }
 
+const PRIVATE_HUB_SOURCE = 'phub_active';
+
+/** Whether the Proxy is connected to a PrivateHub: `hub_mode` says `public` for one too, only where the link came from tells. */
+export const isPrivateHubOf = (data) => data?.hub_source === PRIVATE_HUB_SOURCE;
+
 /** What the Proxy reports of its Hub registration: auth status, node, and the last sync error. */
 export function registrationText(data) {
   const parts = [`Hub auth ${data?.hub_auth_status ?? 'not reported'}`, `node ${isNodeId(data?.node_id) ? data.node_id : 'none'}`];

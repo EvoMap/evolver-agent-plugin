@@ -53,8 +53,8 @@ function streamOf(child) {
 }
 
 /** A Claude Code session over the packed module: `call(event, input, ran)` raises a hook as the engine does. */
-async function session(t, { options = { node_path: process.execPath }, spawnOf, delays, assets, late } = {}) {
-  const proxy = await fakeProxy({ distillAnswer: DRAFTED, delays, ...(assets && { assets }) });
+async function session(t, { options = { node_path: process.execPath }, spawnOf, delays, assets, late, complete, hub = {} } = {}) {
+  const proxy = await fakeProxy({ distillAnswer: DRAFTED, delays, ...(assets && { assets }), ...hub });
   const project = realpathSync(mkdtempSync(join(tmpdir(), 'evolver-claude-code-project-')));
   mkdirSync(join(project, 'lib'));
   writeFileSync(join(project, 'lib', 'redis.js'), 'export const retries = 3;\n');
@@ -96,6 +96,7 @@ async function session(t, { options = { node_path: process.execPath }, spawnOf, 
     },
     model: { complete: async (request) => {
       seen.completions.push(request);
+      if (complete) return complete(request, seen.completions.length);
       return { isAnswered: true, text: METHOD_ANSWER, usage: { input_tokens: 900, output_tokens: 120 } };
     } },
     command: { register: async (spec) => { seen.commands.push(spec); } },
@@ -339,4 +340,24 @@ test('a recall the relay cannot answer settles the status line instead of leavin
   await cc.call('turn.start', { text: PROMPT, turnId: 't1' });
   await until(() => cc.seen.statuses.length >= 2, 'the settled status');
   assert.deepEqual(cc.seen.statuses, ['⟳ recalling an EvoMap strategy…', '! recall did not finish for this prompt']);
+});
+
+test('a model request that is still running holds up no later one, so a distillation never delays a choice', async (t) => {
+  const summary = { asset_id: `sha256:${'b'.repeat(64)}`, title: 'gene_repair', summary: 'Bound the redis retries' };
+  const cc = await session(t, {
+    assets: [summary],
+    hub: { stepAssets: [{ ...summary, strategy: ['Set maxRetriesPerRequest to null'] }], status: { running: true, hub_source: 'phub_active' } },
+    complete: (request, count) => (count === 1 ? new Promise(() => {}) : { isAnswered: true, text: '{"choice":1,"reason":"same retries"}', usage: {} }),
+  });
+  const start = async (turnId) => {
+    await cc.call('prompt.submit', { ...captured.promptSubmit, text: PROMPT, origin: { kind: 'composer' } });
+    await cc.call('turn.start', { text: PROMPT, turnId });
+  };
+  await start('t1');
+  await until(() => cc.seen.completions.length === 1, 'the first request to run');
+  await start('t2');
+  await until(() => cc.seen.appended.length === 1, 'the second choice to land');
+  assert.equal(cc.seen.completions[1].model, 'haiku');
+  assert.match(cc.seen.appended[0], /1\. Set maxRetriesPerRequest to null/);
+  await until(() => cc.seen.statuses.at(-1) === '✓ injected "Bound the redis retries" · chosen from 1 · same retries', 'the status line');
 });

@@ -21,15 +21,26 @@ function skippedStatusOf({ recalled, eligible }) {
   return `○ none injected · Hub returned ${recalled}, ${why}`;
 }
 
+const becauseOf = (reason) => (reason ? ` · ${reason}` : '');
+
 /** The status line for a recall's last trace (`recallStrategy`'s `onTrace`); any other recall injected nothing. */
 export function recallStatusOf(trace) {
   switch (trace?.outcome) {
     case 'injected':
+      if (trace.kind === 'chosen') return `✓ injected ${quoted(trace.name)} · chosen from ${trace.eligible}${becauseOf(trace.reason)}`;
       return trace.kind === 'recipe'
         ? `✓ injected Recipe ${quoted(trace.name)} · ${trace.steps} steps`
         : `✓ injected ${quoted(trace.name)}`;
     case 'skipped':
       return skippedStatusOf(trace);
+    case 'offered':
+      return `✓ ${trace.eligible} candidates offered, the agent decides`;
+    case 'declined':
+      return `○ none of ${trace.eligible} candidates fits${becauseOf(trace.reason)}`;
+    case 'undecided':
+      return `! none injected · the model did not choose among ${trace.eligible} candidates`;
+    case 'without_steps':
+      return `! none injected · the Hub returned no steps for ${quoted(trace.name)}`;
     case 'unavailable':
       return '! recall skipped · Evolver Proxy did not answer (/evolver-status)';
     case 'short':

@@ -25,13 +25,13 @@ export function proxySettingsFrom(settingsText, port) {
   return { url: url ?? `http://127.0.0.1:${port || DEFAULT_PROXY_PORT}`, token };
 }
 
-function httpErrorHint(status, base, token) {
+function httpErrorHint(status, base, token, data) {
   if (status === 401 || status === 403) {
     return token
       ? ' The Proxy token in ~/.evolver/settings.json was rejected; restart Evolver so it writes fresh settings.'
       : ` No Proxy token was found and the request was rejected — another process may be using ${base}. ${START_HINT}`;
   }
-  if (status === 404) return ` Endpoint not found at ${base} — upgrade or verify the Evolver Proxy.`;
+  if (status === 404 && data?.error === 'unknown route') return ` Endpoint not found at ${base} — upgrade or verify the Evolver Proxy.`;
   return '';
 }
 
@@ -56,7 +56,7 @@ export function proxyResultOf(response, base, token) {
   if (response.ok) return { ok: true, data };
   return {
     ok: false,
-    error: `Proxy at ${base} returned HTTP ${response.status}: ${JSON.stringify(data)}.${httpErrorHint(response.status, base, token)}`,
+    error: `Proxy at ${base} returned HTTP ${response.status}: ${JSON.stringify(data)}.${httpErrorHint(response.status, base, token, data)}`,
     status: response.status,
     data,
   };

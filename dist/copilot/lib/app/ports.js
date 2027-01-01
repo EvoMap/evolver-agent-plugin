@@ -59,6 +59,12 @@
  * @typedef {object} ModelRunner        The agent's model, run outside the conversation; absent when it has none.
  * @property {(model: any, prompt: string, signal: AbortSignal) => Promise<{ answer: string, usage?: object }>} complete
  *
+ * @typedef {object} Offers             Candidates the agent may open: as files, or (`by: 'tool'`) through the search tool.
+ * @property {'file'|'tool'} by
+ * @property {(assetId: string) => string} where  Where an asset is once saved.
+ * @property {(assets: { id: string, text: string }[]) => Promise<void>} save
+ * @property {(assetId: string) => Promise<string>} read
+ *
  * @typedef {object} OwnerProbe         The process a session belongs to, this process, and whether a recorded one has exited.
  * @property {() => number|null} current
  * @property {() => number} self

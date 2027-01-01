@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { typedCommandOf } from '../app/commands/index.js';
+import { OFFER_BY } from '../app/recall-choice.js';
 import { OBSERVED } from '../app/turn-reports.js';
 import { additionalContextReply, claudeStylePayload, hookTurnEnd } from './defaults/hook.js';
 import { mcpCommands, mcpEvents, mcpEvidence, mcpPayload, mcpReply, mcpTurnEnd } from './defaults/mcp.js';
@@ -24,8 +25,9 @@ const COMMON = Object.freeze({
   budgets: Object.freeze({}),
   stateDir: defaultStateDir,
   legacy: Object.freeze([]),
+  offersBy: OFFER_BY.FILE,
   reply: Object.freeze({ strategyAt: STRATEGY_AT.PROMPT, toolResultContext: false }),
-  payload: Object.freeze({ transcriptPath: (payload) => payload.transcript_path ?? null, gene: (payload) => payload.gene, writtenFor: (payload) => payload.written_for, hostTurn: () => null, agentVersion: () => null, title: () => null }),
+  payload: Object.freeze({ transcriptPath: (payload) => payload.transcript_path ?? null, gene: (payload) => payload.gene, writtenFor: (payload) => payload.written_for, hostTurn: () => null, agentVersion: () => null, title: () => null, choiceModel: () => null }),
   commands: Object.freeze({ entry: COMMAND_ENTRIES.CLI_ONLY, parse: typedFromPrompt, scriptArgs: (text) => text, scriptAnswer: (result) => result.text }),
 });
 
@@ -35,14 +37,14 @@ const BY_CHANNEL = Object.freeze({
   [CHANNELS.RELAY]: { owner: 'spawner', payload: {}, reply: {}, turnEnd: hookTurnEnd },
   [CHANNELS.MCP]: {
     owner: 'self', events: mcpEvents, payload: mcpPayload, reply: mcpReply, turnEnd: mcpTurnEnd, evidence: mcpEvidence,
-    commands: mcpCommands, sessionStart: 'connection', model: { kind: 'in-session' },
+    commands: mcpCommands, sessionStart: 'connection', model: { kind: 'in-session' }, offersBy: OFFER_BY.TOOL,
   },
 });
 
 const NESTED = ['payload', 'reply', 'turnEnd', 'commands', 'evidence', 'budgets'];
 const REPLY_FUNCTIONS = ['context', 'notice', 'empty', 'command', 'turnEnd'];
 const OPTIONAL_REPLY_FUNCTIONS = ['late'];
-const PAYLOAD_FUNCTIONS = ['sessionId', 'turnId', 'prompt', 'projectDir', 'isIgnored', 'model', 'transcriptPath', 'gene', 'writtenFor', 'hostTurn', 'agentVersion', 'title'];
+const PAYLOAD_FUNCTIONS = ['sessionId', 'turnId', 'prompt', 'projectDir', 'isIgnored', 'model', 'transcriptPath', 'gene', 'writtenFor', 'hostTurn', 'agentVersion', 'title', 'choiceModel'];
 const MODEL_KINDS = ['cli', 'sdk', 'in-session', 'acp'];
 // Where a command's answer becomes part of what the model reads, a strategy it found is a reuse to report.
 const MODEL_SEES_ANSWER = new Set([COMMAND_ENTRIES.INLINE_SCRIPT, COMMAND_ENTRIES.PROMPT, COMMAND_ENTRIES.TOOL]);
@@ -90,6 +92,7 @@ function problemsOf(profile) {
   if (profile.model !== null && !MODEL_KINDS.includes(profile.model?.kind)) problems.push(`model must be null or of kind ${MODEL_KINDS.join(', ')}`);
   if (Object.values(profile.budgets).some((budget) => !Number.isFinite(budget))) problems.push('budgets must be milliseconds');
   if (!isFunction(profile.stateDir)) problems.push('stateDir must be a function of the environment');
+  if (!Object.values(OFFER_BY).includes(profile.offersBy)) problems.push(`offersBy must be one of ${Object.values(OFFER_BY).join(', ')}`);
   if (profile.settingsFile !== undefined && !isFunction(profile.settingsFile)) problems.push('settingsFile must be a function of the environment');
   if (profile.modelRecord !== undefined && !isRecord(profile.modelRecord)) problems.push(`modelRecord requires ${RECORD_SHAPES}`);
   if (profile.turnEnd.statusRecord !== undefined && !isRecord(profile.turnEnd.statusRecord)) problems.push(`turnEnd.statusRecord requires ${RECORD_SHAPES}`);

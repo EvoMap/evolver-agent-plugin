@@ -60,6 +60,7 @@ export function environmentFor({ profile, env = process.env, lifetime, runBackgr
     reports: stores.reports,
     outbox: stores.outbox,
     retention: stores.retention,
+    offers: { by: profile.offersBy, ...stores.offers },
     proxy: { request },
     model: modelRunnerOf(profile.model, env),
     distillModels: distillModelsReaderOf(env, profile.name, { desktopPaths: () => Boolean(desktopEngine?.()) }),

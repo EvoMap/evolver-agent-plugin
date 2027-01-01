@@ -42,6 +42,32 @@ test('different checks stay different, and a logical or is not an output pipe', 
   assert.equal(checkEvidenceOf([{ command: 'npm run lint | tail -3', failed: true }, { command: 'npm test | tail -3', failed: false }]).fail_then_pass, false);
 });
 
+test('check matching preserves whitespace and operators inside quoted arguments', () => {
+  assert.equal(checkIdentityOf('node  --test "case  spacing.cjs" 2>&1 | tail -9'), 'node --test "case  spacing.cjs"');
+  assert.equal(checkIdentityOf('pytest "case | tail.py" > "test log.txt"'), 'pytest "case | tail.py"');
+  for (const runner of ['node --test', 'pytest']) {
+    const checks = [
+      { command: runner + ' "case  spacing.js"', failed: true },
+      { command: runner + ' "case spacing.js"', failed: false },
+    ];
+    assert.equal(checkEvidenceOf(checks).fail_then_pass, false);
+  }
+  assert.equal(checkEvidenceOf([
+    { command: 'pytest "tests/case spacing.py::test_one"', failed: true },
+    { command: 'pytest "tests/case spacing.py"', failed: false },
+  ]).fail_then_pass, true);
+});
+
+test('a check inside a shell -c argument is matched without its output pipes', () => {
+  const recovered = (failing, passing) => checkEvidenceOf([{ command: failing, failed: true }, { command: passing, failed: false }]).fail_then_pass;
+  for (const shell of ['bash -lc', 'sh -c', '/bin/zsh -l -c', 'docker exec app bash -c']) {
+    assert.equal(recovered(`${shell} 'npm test 2>&1 | tail -20'`, `${shell} 'npm test 2>&1 | tail -5'`), true, shell);
+    assert.equal(recovered(`${shell} "cd /p && npm test | tail -20"`, `${shell} "cd /p && npm test" 2>&1 | tail -5`), true, shell);
+    assert.equal(recovered(`${shell} 'npm test | tail -20'`, `${shell} 'npm run lint | tail -20'`), false, shell);
+  }
+  assert.equal(recovered("bash -lc 'pytest \"case  a.py\" | tail -3'", "bash -lc 'pytest \"case a.py\" | tail -3'"), false);
+});
+
 test('a failed check whose output names a deprecated endpoint, unknown flag, missing export or missing path yields a sanitized stale signal', () => {
   assert.equal(staleSignalOf({ command: 'npm test', failed: false, output: 'error: unknown option --legacy' }), null);
   assert.equal(staleSignalOf({ command: 'npm test', failed: true, output: 'AssertionError: expected 1 to equal 2' }), null);

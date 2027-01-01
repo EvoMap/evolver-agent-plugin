@@ -29,6 +29,7 @@ export default defineProfile({
     projectDir: ({ cwd }) => cwd,
     isIgnored: () => false,
     model: ({ model }) => model ?? null,
+    choiceModel: ({ promptModel }) => promptModel ?? null,
   },
   reply: {
     context: (strategy) => ({ strategy }),

@@ -87,13 +87,14 @@ function stepFallbackFromParameters(step) {
   };
 }
 
-function shownStepsOf(steps, stepsById) {
+function shownStepsOf(steps, stepsById, allows) {
   const shown = [];
   for (const step of steps) {
     const found = stepsById.get(step.assetId);
     const usable = found && found.lines.length > 0 ? found : stepFallbackFromParameters(step);
-    if (usable) shown.push({ assetId: step.assetId, ...(step.condition ? { condition: step.condition } : {}), ...usable });
-    else if (!step.optional) return [];
+    if (usable && (!allows || allows(usable.asset ?? step.parameters))) {
+      shown.push({ assetId: step.assetId, ...(step.condition ? { condition: step.condition } : {}), ...usable });
+    } else if (!step.optional) return [];
   }
   return shown;
 }
@@ -133,8 +134,8 @@ function fittedStepsOf(shown, name, closing) {
  * new to the session, or not even each step's opening line fits. Each step keeps its own `strategyText`, so the turn's
  * end reports every step's reuse on its own.
  */
-export function expandedRecipe({ recipe, steps }, stepsById, { listedIds, closing }) {
-  const shown = shownStepsOf(steps, stepsById);
+export function expandedRecipe({ recipe, steps }, stepsById, { listedIds, closing, allows }) {
+  const shown = shownStepsOf(steps, stepsById, allows);
   if (shown.length < MIN_RECIPE_STEPS) return { passedOver: 'missing_steps' };
   if (shown.every((step) => listedIds.has(step.assetId))) return { passedOver: 'seen' };
   const name = (typeof recipe.title === 'string' && recipe.title.trim()) || recipe.id;
