@@ -43,6 +43,7 @@ export default defineProfile({
     projectDir: (payload) => text(payload.directory) || null,
     isIgnored: (payload) => !isPersonSession(payload.session),
     model: (payload) => modelOf(payload.lastAssistant),
+    choiceModel: (payload) => modelOf(payload.promptModel),
     agentVersion: (payload) => text(payload.session?.version) || null,
   },
   reply: {
