@@ -37,8 +37,8 @@ published again under the same request id. Automatic distillation never publishe
 
 ## Hosts
 
-The plugin is the access layer: shared logic lives in `lib/`, and each host is a profile in
-`hosts/<host>/` that says where it differs, plus what the host installs.
+The plugin is the access layer: shared logic lives in `lib/`, and host profiles and installable adapters
+live in `hosts/<host>/`.
 
 | Host | Status | Adapter |
 |---|---|---|
@@ -53,6 +53,7 @@ The plugin is the access layer: shared logic lives in `lib/`, and each host is a
 | Grok CLI 1.0.70+ | Supported | `hosts/grok`, command hooks; the strategy reaches the model at the turn's first tool result; installs `dist/grok` |
 | Qoder CLI (`qodercli`) 1.1.79+ | Supported | `hosts/qoder`, command hooks; installs `dist/qoder` |
 | Gemini CLI 0.69.0 | Recall only | `hosts/gemini`, native extension hooks; installs `dist/gemini` |
+| Command Code 1.100.4 | Recall only | `hosts/commandcode`, interactive mod; loads `dist/commandcode` |
 | Kimi Code CLI 2.4.1+ and Desktop 1.2.1 | Supported | `hosts/kimi`, native hooks and isolated ACP distillation; installs `dist/kimi` |
 | MiniMax Code CLI 0.7.4+ / Desktop 3.1.6 | Supported | `hosts/minimax`, native hooks; installs `dist/minimax` |
 | ZCode Desktop 3.18.2 / CLI 0.17.1 | Supported | `hosts/zcode`, native hooks; installs `dist/zcode` |
@@ -146,6 +147,8 @@ injections, undelivered reports), so nothing is lost on the way over.
 - **Gemini CLI 0.69.0:** use the [Gemini extension guide](hosts/gemini/dist/README.md) to build and install
   `dist/gemini` with native extension hooks. Recipe recall is available for text prompts. Reuse reporting
   and candidate creation are disabled.
+- **Command Code 1.100.4:** use the [Command Code mod guide](hosts/commandcode/dist/README.md) to build and load
+  `dist/commandcode`. Interactive text prompts support Recipe recall.
 - **Kimi Code on Windows and macOS:** close Kimi, run `node scripts/install-kimi.mjs install` from a checkout, then start a new CLI or Desktop session. Desktop uses the installed Kimi CLI to create drafts.
   `--home PATH` selects the profile root; use the same absolute `KIMI_CODE_HOME` when starting Kimi. Close Kimi before
   install/update/remove. The installer stages `dist/kimi`, registers its native `kimi.plugin.json` bundle and

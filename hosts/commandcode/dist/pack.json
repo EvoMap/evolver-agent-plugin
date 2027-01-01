@@ -1,0 +1,8 @@
+{
+  "entries": ["hosts/commandcode/dist/evolver.ts"],
+  "root": {
+    "package.json": "hosts/commandcode/dist/package.json",
+    "README.md": "hosts/commandcode/dist/README.md",
+    "LICENSE": "LICENSE"
+  }
+}

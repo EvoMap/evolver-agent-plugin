@@ -54,6 +54,7 @@ jobs:
       - run: npm run test:stepcode
       - run: npm run test:copilot
       - run: npm run test:cline
+      - run: npm run test:commandcode
       - run: npm run pack
 
   macos-zcode:
