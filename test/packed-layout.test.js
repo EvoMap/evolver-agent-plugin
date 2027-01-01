@@ -62,6 +62,7 @@ for (const [host, contract] of Object.entries(CONTRACT)) {
     assert.equal(manifest.version, '9.8.7');
     assert.match(repositoryOf(manifest) ?? '', REPOSITORY);
     for (const entry of contract.entries) assert.ok(existsSync(join(folder, entry)), `${entry} at the folder root`);
+    if (host === 'kilo') assert.equal(manifest.exports?.['./server'], './server.mjs');
     if (host === 'gemini') {
       const { hooks } = JSON.parse(readFileSync(join(folder, 'hooks/hooks.json'), 'utf8'));
       assert.deepEqual(Object.keys(hooks).sort(), ['BeforeAgent', 'BeforeModel', 'SessionEnd', 'SessionStart']);
