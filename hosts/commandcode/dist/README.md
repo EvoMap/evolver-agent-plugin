@@ -9,9 +9,11 @@ cmdc --mod ./dist/commandcode/hosts/commandcode/dist/evolver.ts
 ```
 
 Run `cmdc mods add -g ./dist/commandcode` to load the local bundle in future sessions.
-Keep the packed folder intact and in place. Remove it from Command Code with
-`cmdc mods remove ./dist/commandcode` from the same checkout. Use the native session resume command
-with the mod loaded to recall for the next prompt in a saved session.
+Keep the packed folder intact and in place. To remove the global registration, run
+`cmdc mods remove -g "C:\path\to\dist\commandcode"` with the actual absolute bundle path from a directory outside
+a Command Code project. A project using the same bundle can take precedence during removal, even with `-g`.
+
+Use the native session resume command with the mod loaded to recall for the next prompt in a saved session.
 
 The mod filters recognized credentials from the current prompt before requesting recall from Evolver Proxy.
 The mod adds recalled context only to that prompt's model requests, including requests after a tool call.
