@@ -2,25 +2,31 @@
 // Copyright (c) 2026 EvoMap
 
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import install from '../../../hosts/commandcode/dist/evolver.mjs';
 import { createPluginChannel } from '../../../lib/channels/plugin/adapter.js';
 import { fileStoresOf } from '../../../lib/runtime/store/file-stores.js';
 import { PROMPT, RECIPE, RECIPE_STEPS } from '../../app/memory-ports.js';
+import { DRAFTED, methodAnswerTo } from '../../app/work-turns.js';
 import { fakeProxy } from '../../helpers/fake-proxy.js';
 
 const PASS = 'pass.test.cjs';
 const FAIL = 'fail.test.cjs';
 const FINAL = 'Verified the Redis retry fixture.';
 const passingPath = '/asset/reuse-result';
+const COMMAND_SCRIPT = fileURLToPath(new URL('../../../bin/command.mjs', import.meta.url));
 
 async function fixture(t, enabled = true) {
   const proxy = await fakeProxy({
     assets: [], recipes: [RECIPE], stepAssets: RECIPE_STEPS,
     delays: { [passingPath]: 150 },
+    distillAnswer: DRAFTED,
   });
   let channel;
   t.after(async () => {
@@ -36,11 +42,13 @@ async function fixture(t, enabled = true) {
   let tool;
   const hooks = {};
   const listeners = new Map();
+  const commands = new Map();
   install({
     session,
     hooks: (next) => Object.assign(hooks, next),
     on: (event, listener) => listeners.set(event, listener),
     addTool: (module) => { tool = module; },
+    addCommand: (command) => commands.set(command.name, command.handler),
   }, {
     env: { ...proxy.env, EVOLVER_COMMAND_CODE_TEST_FILES: enabled ? JSON.stringify([PASS, FAIL]) : '' },
     connect(options) {
@@ -73,11 +81,12 @@ async function fixture(t, enabled = true) {
         hooks.afterToolCall({ ...payload, toolCallId: afterId, isError: !reply.ok, result: reply.content }, ctx);
         return reply;
       },
-      async end({ reason = 'end_turn', abort = false, abortBeforeRunEnd = false } = {}) {
+      async end({ reason = 'end_turn', abort = false, abortBeforeRunEnd = false, beforePublicEnd } = {}) {
         if (abort) controller.abort();
         const final = { ...state, messages: [...messages, { role: 'assistant', content: [{ type: 'text', text: FINAL }] }] };
         const result = { stopReason: reason, finalText: FINAL };
         await hooks.onRunEnd({ state: final, result }, ctx);
+        await beforePublicEnd?.();
         if (abortBeforeRunEnd) controller.abort();
         await listeners.get('run_end')?.({ type: 'run_end', result });
         await channel?.idle();
@@ -86,7 +95,19 @@ async function fixture(t, enabled = true) {
   }
   const reports = () => proxy.requests.filter(({ path }) => path === passingPath);
   const pending = () => stores.candidates.read();
-  return { begin, reports, pending, tool, outbox: stores.outbox };
+  const draftPrompt = () => commands.get('evolver-distill')?.({ args: '', cwd: proxy.env.HOME });
+  const distillRequests = () => proxy.requests.filter(({ path }) => path === '/conversation/distill');
+  const post = async (sessionId, writtenFor, json) => {
+    const child = spawn(process.execPath, [COMMAND_SCRIPT, 'commandcode', '--json', 'evolver-distill', '--post', writtenFor], {
+      cwd: proxy.env.HOME, env: { ...proxy.env, EVOLVER_SESSION_ID: sessionId }, windowsHide: true,
+    });
+    let output = '';
+    child.stdout.setEncoding('utf8').on('data', (text) => { output += text; });
+    child.stdin.end(json);
+    assert.deepEqual(await once(child, 'close'), [0, null]);
+    return JSON.parse(output);
+  };
+  return { begin, reports, pending, tool, draftPrompt, distillRequests, post, drafts: stores.drafts, outbox: stores.outbox };
 }
 
 test('an opted-in run reports its own test verdict only after native completion', async (t) => {
@@ -114,7 +135,7 @@ test('an opted-in run reports its own test verdict only after native completion'
 });
 
 test('Esc after a verified test pass does not deliver a report or add a candidate', async (t) => {
-  const { begin, reports, pending, outbox } = await fixture(t);
+  const { begin, reports, pending, outbox, draftPrompt, distillRequests } = await fixture(t);
   const run = await begin('cancelled');
   assert.match((await run.execute(PASS)).content[0].text, /exit code 0/i);
   await run.end({ reason: 'interrupted', abort: true });
@@ -122,6 +143,35 @@ test('Esc after a verified test pass does not deliver a report or add a candidat
   assert.deepEqual(reports(), []);
   assert.deepEqual(await pending(), {});
   assert.equal(await outbox.some(() => true), false);
+  assert.match((await draftPrompt()).message, /Nothing to distill/);
+  assert.deepEqual(distillRequests(), []);
+});
+
+test('an explicit handoff writes a private draft only for the original verified range', async (t) => {
+  const { begin, pending, draftPrompt, distillRequests, post, drafts } = await fixture(t);
+  const run = await begin('verified-draft');
+  assert.match((await run.execute(PASS)).content[0].text, /exit code 0/i);
+  assert.match((await draftPrompt()).message, /Finish a verified turn/);
+  await run.end({ beforePublicEnd: async () => {
+    assert.match((await draftPrompt()).message, /Finish a verified turn/);
+  } });
+  const { message } = await draftPrompt();
+  assert.match(message, /Command Code session ID: verified-draft/);
+  const handoff = /\n\n([^\n]+)\n\n(You distill the KEY METHODS[\s\S]*)/.exec(message);
+  assert.ok(handoff);
+  const [, reference, prompt] = handoff;
+  const answer = methodAnswerTo(prompt);
+  assert.deepEqual(distillRequests(), []);
+  assert.equal((await post('another-session', reference, answer)).ok, false);
+  assert.deepEqual(distillRequests(), []);
+  assert.ok((await pending())['verified-draft']);
+  assert.equal((await post('verified-draft', reference, answer)).ok, true);
+  const [request] = distillRequests();
+  assert.equal(distillRequests().length, 1);
+  assert.equal(request.body.persist, false);
+  assert.equal(request.body.publish, false);
+  assert.equal(request.body.execution.trace.at(-1).exit, 0);
+  assert.equal((await drafts.read()).length, 1);
 });
 
 test('unmatched callbacks and cancelled runs cannot attach test evidence', async (t) => {
@@ -160,8 +210,9 @@ test('a parallel verification batch cannot report a misleading last verdict', as
 });
 
 test('the adapter registers no verification tool by default', async (t) => {
-  const { tool, begin, reports, pending } = await fixture(t, false);
+  const { tool, begin, reports, pending, draftPrompt } = await fixture(t, false);
   assert.equal(tool, undefined);
+  assert.equal(await draftPrompt(), undefined);
   await (await begin('recall-only')).end();
   assert.deepEqual(reports(), []);
   assert.deepEqual(await pending(), {});

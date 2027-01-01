@@ -300,3 +300,24 @@ test('what the standalone plugin left is adopted: its open strategy is reported 
   await runHook('Stop', { ...PAYLOADS.Stop, session_id: 's-old', cwd: project, turn_id: 't-5' }, oldEnv);
   assert.ok(await waitFor(() => reported().find((report) => report.task_id === 'codex:s-old:5')), 'a resumed thread never repeats a task id');
 });
+
+test('on a PrivateHub the prompt offers files the agent may open, and only the one it opened is reported at Stop', posix, async (t) => {
+  const summaryOf = (digit, summary) => ({ asset_id: `sha256:${digit.repeat(64)}`, title: 'gene_repair', summary });
+  const hits = [summaryOf('1', 'Rotate the signing key'), summaryOf('2', 'Bound the redis retries')];
+  const steps = [['Issue the new key', 'Revoke the old one'], ['Set maxRetriesPerRequest to null', 'Close the client in teardown']];
+  const hub = await fakeProxy({ assets: hits, stepAssets: hits.map((hit, index) => ({ ...hit, strategy: steps[index] })), status: { running: true, hub_source: 'phub_active' } });
+  t.after(() => closeWhenSettled(hub));
+  const hubEnv = { ...env, ...hub.env, PATH: env.PATH };
+  const at = { session_id: 's-private', cwd: project, transcript_path: null, turn_id: 's-private-1' };
+  const { hookSpecificOutput } = await runHook('UserPromptSubmit', { ...PAYLOADS.UserPromptSubmit, ...at, prompt: PROMPT }, hubEnv);
+  const file = /2\. Bound the redis retries\n\s+(\S+\.md)/.exec(hookSpecificOutput.additionalContext)[1];
+  const body = readFileSync(file, 'utf8');
+  assert.match(body, /1\. Set maxRetriesPerRequest to null/);
+  await runHook('PostToolUse', { ...PAYLOADS['PostToolUse.Bash.passed'], ...at, tool_input: { command: `cat ${file}` }, tool_response: body }, hubEnv);
+  await runHook('Stop', { ...PAYLOADS.Stop, ...at, last_assistant_message: 'Bounded the retries.' }, hubEnv);
+  const reports = await waitFor(() => {
+    const sent = hub.requests.filter(({ path }) => path === '/asset/reuse-result');
+    return sent.length > 0 && sent;
+  });
+  assert.deepEqual(reports.map(({ body: report }) => report.asset_id), [hits[1].asset_id]);
+});

@@ -78,7 +78,7 @@ export function createClinePlugin({ env = process.env, connect = createPluginCha
     seenInputs.set(frame.sessionId, message.id);
     sessions.get(frame.sessionId).turnId = frame.turnId;
     frame.recall = (async () => {
-      const reply = await channel.handle('before_run', { ...frame.at, prompt });
+      const reply = await channel.handle('before_run', { ...frame.at, prompt, promptModel: nativeSession ? model.capture() : null });
       if (frame === current && !frame.finished && !closing) frame.strategy = text(reply?.strategy);
     })();
     return frame.recall;

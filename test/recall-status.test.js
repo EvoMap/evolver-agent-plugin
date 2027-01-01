@@ -32,3 +32,11 @@ test('a turn whose strategy was still being joined says so, neither used nor unu
   assert.equal(unreportedTurnNoticeOf({ trace: { outcome: 'injected', name: 'Fix retries' }, isSettled: true, isJoined: false, isJoinPending: true }),
     'Evolver · ○ "Fix retries" was still being added when this turn ended');
 });
+
+test('a PrivateHub recall says who chose what and why, or that none fits', () => {
+  assert.equal(recallStatusOf({ outcome: 'injected', kind: 'chosen', name: 'Fix retries', eligible: 4, reason: 'same error' }), '✓ injected "Fix retries" · chosen from 4 · same error');
+  assert.equal(recallStatusOf({ outcome: 'offered', eligible: 3 }), '✓ 3 candidates offered, the agent decides');
+  assert.equal(recallStatusOf({ outcome: 'declined', eligible: 3, reason: '' }), '○ none of 3 candidates fits');
+  assert.equal(recallStatusOf({ outcome: 'undecided', eligible: 3 }), '! none injected · the model did not choose among 3 candidates');
+  assert.equal(recallStatusOf({ outcome: 'without_steps', name: 'Fix retries' }), '! none injected · the Hub returned no steps for "Fix retries"');
+});

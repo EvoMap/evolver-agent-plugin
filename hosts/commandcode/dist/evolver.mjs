@@ -29,9 +29,14 @@ export default function evolverCommandCode(cmd, { env = process.env, connect } =
     active = undefined;
   }
 
+  function resetSession() {
+    reset();
+    verification?.resetSession();
+  }
+
   cmd.hooks({
-    onSessionStart: reset,
-    onSessionEnd: reset,
+    onSessionStart: resetSession,
+    onSessionEnd: resetSession,
 
     transformInput({ text }) {
       reset();

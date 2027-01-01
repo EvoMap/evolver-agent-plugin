@@ -1,5 +1,5 @@
 {
-  "entries": ["hosts/commandcode/dist/evolver.ts"],
+  "entries": ["hosts/commandcode/dist/evolver.ts", "bin/command.mjs"],
   "root": {
     "package.json": "hosts/commandcode/dist/package.json",
     "README.md": "hosts/commandcode/dist/README.md",

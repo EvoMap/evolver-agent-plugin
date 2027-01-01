@@ -14,7 +14,7 @@ const CONTRACT = {
   'claude-code': { manifest: '.claude-plugin/plugin.json', name: 'evolver-plugin', entries: ['hooks/hooks.json', 'hooks/register.ts', 'bin/relay.mjs', 'bin/command.mjs'] },
   codex: { manifest: '.codex-plugin/plugin.json', name: 'evolver-plugin', entries: ['hooks/hooks.json', 'bin/hook.mjs', 'bin/command.mjs'] },
   copilot: { manifest: 'plugin.json', name: 'evolver-plugin', entries: ['extension.mjs', 'hosts/copilot/dist/adapter.js', 'bin/command.mjs'] },
-  commandcode: { manifest: 'package.json', name: 'evolver-plugin', entries: ['hosts/commandcode/dist/evolver.ts'] },
+  commandcode: { manifest: 'package.json', name: 'evolver-plugin', entries: ['hosts/commandcode/dist/evolver.ts', 'bin/command.mjs'] },
   grok: { manifest: '.grok-plugin/plugin.json', name: 'evolver-plugin', entries: ['hooks/hooks.json', 'bin/hook.mjs', 'bin/command.mjs'] },
   gemini: { manifest: 'gemini-extension.json', name: 'evolver-plugin', entries: ['hooks/hooks.json', 'bin/hook.mjs', 'hosts/gemini/profile.js'] },
   qoder: { manifest: '.qoder-plugin/plugin.json', name: 'evolver-plugin', entries: ['hooks/hooks.json', 'bin/hook.mjs'] },

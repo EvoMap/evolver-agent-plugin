@@ -46,7 +46,7 @@ export function optInVerification(cmd, env, currentTurn, connect = createPluginC
     env: { ...env, EVOLVER_AUTO_DISTILL: 'off', EVOLVER_AUTO_PUBLISH: 'off' },
     overrides: { confirmTurnCompletion: true },
   });
-  let waiting, settlement;
+  let waiting, settlement, bound;
 
   function liveTurn({ state }, ctx) {
     const turn = currentTurn();
@@ -142,11 +142,33 @@ export function optInVerification(cmd, env, currentTurn, connect = createPluginC
     return settlement;
   });
 
+  cmd.addCommand?.({
+    name: 'evolver-distill',
+    description: 'Prepare a private draft prompt from this session’s verified work.',
+    async handler({ args, cwd }) {
+      const current = bound;
+      await settlement;
+      if (!current || bound !== current || cmd.session !== current.session || cwd !== current.at.cwd
+        || currentTurn() || waiting || isHeadlessRun(env, cwd)) return { message: 'Finish a verified turn in this Command Code session first.' };
+      const result = await channel.handle('command', { ...current.at, command: 'evolver-distill', args: typeof args === 'string' ? args : '' });
+      if (bound !== current || cmd.session !== current.session || currentTurn() || waiting) {
+        return { message: 'The Command Code session changed. Request the draft prompt again.' };
+      }
+      const text = profile.commands.scriptAnswer(result);
+      return { message: result.agentGene ? `Command Code session ID: ${current.at.sessionId}\n\n${text}` : text };
+    },
+  });
+
   return {
+    resetSession() {
+      bound = undefined;
+      waiting = undefined;
+    },
     async recall(turn) {
       // A workdir marker can identify an Evolver child even when the host strips its environment.
       await settlement;
       if (currentTurn() !== turn || turn.signal.aborted || isHeadlessRun(env, turn.cwd)) return '';
+      bound = { session: turn.session, at: turnPayload(turn) };
       turn.opened = true;
       return (await channel.handle('prompt', { ...turnPayload(turn), prompt: turn.prompt })).strategy ?? '';
     },

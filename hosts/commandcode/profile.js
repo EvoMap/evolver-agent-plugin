@@ -12,7 +12,8 @@ export default defineProfile({
   name: 'commandcode',
   label: 'Command Code',
   channel: 'plugin',
-  events: { prompt: EVENTS.PROMPT, terminal: EVENTS.TURN_END },
+  persistDistillationInProxy: false,
+  events: { prompt: EVENTS.PROMPT, terminal: EVENTS.TURN_END, command: EVENTS.COMMAND },
   payload: {
     sessionId: ({ sessionId }) => sessionId,
     turnId: ({ turnId }) => turnId,
@@ -23,7 +24,7 @@ export default defineProfile({
   },
   reply: {
     context: (strategy) => ({ strategy }),
-    empty, notice: empty, command: empty, turnEnd: empty, lifetime: 'call',
+    empty, notice: empty, command: (result) => result, turnEnd: empty, lifetime: 'call',
   },
   evidence: {
     toolNote: () => null,
@@ -35,5 +36,11 @@ export default defineProfile({
     answer: ({ answer }) => withoutSecrets(answer ?? ''),
     discardUndeliveredRecall: ({ delivered }) => !delivered,
   },
-  commands: { parse: () => null },
+  commands: {
+    parse: ({ command, args }) => command === 'evolver-distill' ? { name: command, args } : null,
+    scriptAnswer: (result) => result.agentGene
+      ? ['Let Command Code answer the following prompt in the selected session. Pass its JSON to evolver-distill --post with this reference.',
+        result.agentGene.writtenFor, result.agentGene.prompt].join('\n\n')
+      : result.text,
+  },
 });
