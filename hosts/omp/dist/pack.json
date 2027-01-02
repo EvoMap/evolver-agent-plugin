@@ -1,0 +1,9 @@
+{
+  "entries": ["hosts/omp/dist/extension.mjs"],
+  "root": {
+    "extension.mjs": "hosts/omp/dist/root/extension.mjs",
+    "package.json": "hosts/omp/dist/package.json",
+    "README.md": "hosts/omp/dist/README.md",
+    "LICENSE": "LICENSE"
+  }
+}

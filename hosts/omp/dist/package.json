@@ -1,0 +1,11 @@
+{
+  "name": "@evomap/omp-evolver",
+  "version": "1.0.0",
+  "description": "Request-scoped Recipe recall and verified local learning for Oh My Pi.",
+  "type": "module",
+  "files": ["extension.mjs", ".evolver-packed", "hosts/", "lib/", "README.md", "LICENSE"],
+  "keywords": ["omp", "evomap", "evolver"],
+  "repository": { "type": "git", "url": "git+https://github.com/EvoMap/evolver-agent-plugin.git", "directory": "hosts/omp/dist" },
+  "license": "MIT",
+  "omp": { "extensions": ["./extension.mjs"] }
+}
