@@ -9,7 +9,7 @@ import { adoptStrategy, promptSubmitted } from '../../lib/app/prompt.js';
 import { sessionEnded } from '../../lib/app/session-end.js';
 import { TASKS } from '../../lib/app/ports.js';
 import { draftSourcesOf } from '../../lib/distill.js';
-import { turnEnded } from '../../lib/app/turn-end.js';
+import { checkTreeOf, turnEnded } from '../../lib/app/turn-end.js';
 import { gateOf } from '../../lib/distill/gate.js';
 import { BLOCKED_ROUTE_TTL_MS, EPISODE_QUIET_MS, IDLE_DISTILL_MS, RETRY_BASE_MS, UNDISTILLED_LEFTOVER_TTL_MS, nextDueAt } from '../../lib/distill/range.js';
 import { ASSET, memoryPorts } from './memory-ports.js';
@@ -253,6 +253,32 @@ test('a turn whose last check ran in another worktree snapshots that tree, not t
   assert.deepEqual(made.snapshotDirs, ['/proj-wt', '/proj', '/proj wt', '/proj wt', 'C:\\proj-wt', 'C:\\proj wt']);
 });
 
+test('a PowerShell check with a single-quoted path snapshots its worktree', async () => {
+  const made = memoryPorts({ distillAnswer: DRAFTED, project: PROJECT });
+  await turnOf(made.ports, 's1', { steps: [['edit', 'C:\\proj wt\\a.js'], ['pass', "cd 'C:\\proj wt' && npm test"]] });
+  await turnOf(made.ports, 's1', { steps: [['edit', "C:\\owner's worktree\\b.js"], ['pass', "cd 'C:\\owner''s worktree' && npm test"]] });
+  assert.deepEqual(made.snapshotDirs, ['C:\\proj wt', "C:\\owner's worktree"]);
+});
+
+test('consecutive absolute directory changes snapshot the last worktree before the check', async () => {
+  const made = memoryPorts({ distillAnswer: DRAFTED, project: PROJECT });
+  await turnOf(made.ports, 's1', { steps: [['edit', '/proj-b/a.js'], ['pass', 'cd /proj-a && cd /proj-b && npm test']] });
+  await turnOf(made.ports, 's1', { steps: [['edit', "C:\\owner's worktree\\b.js"], ['pass', "cd \"C:\\proj a\" && cd 'C:\\owner''s worktree' && npm test"]] });
+  assert.deepEqual(made.snapshotDirs, ['/proj-b', "C:\\owner's worktree"]);
+});
+
+test('an unresolved directory change after an absolute one leaves out the worktree snapshot', async () => {
+  const made = memoryPorts({ distillAnswer: DRAFTED, project: PROJECT });
+  const command = 'cd /proj-a && cd ../proj-b && npm test';
+  await turnOf(made.ports, 's1', { steps: [['edit', '/proj-b/a.js'], ['pass', command]] });
+  await turnOf(made.ports, 's2', { steps: [['edit', '/proj-b/a.js'], ['pass', "cd /proj-a && bash -lc 'cd ../proj-b && npm test'"]] });
+  const ranges = await made.ports.candidates.read();
+  assert.deepEqual(ranges.s1?.project, { diff_omitted: 'unavailable' });
+  assert.deepEqual(ranges.s2?.project, { diff_omitted: 'unavailable' });
+  assert.deepEqual(made.snapshotDirs, []);
+  assert.equal(checkTreeOf({ checks: [{ command }] }), null);
+});
+
 test('a turn whose last check ran in a worktree that cannot be read records no tree, never the session\'s', async () => {
   const made = memoryPorts({ distillAnswer: DRAFTED, project: PROJECT });
   made.ports.project.snapshot = async (dir, { within } = {}) => {
@@ -307,6 +333,11 @@ test('the gate decides without a model call whether a session\'s work is distill
     ['two work turns', async (ports) => { await changeTurn(ports, 's1', 1); await changeTurn(ports, 's1', 2); }, ['below_threshold'], 0],
     ['three work turns', async (ports) => { for (const index of [1, 2, 3]) await changeTurn(ports, 's1', index); }, ['drafted'], 1],
     ['one fixed error', (ports) => fixTurn(ports, 's1'), ['drafted'], 1],
+    ['passing a differently named quoted test does not close a failure', (ports) => turnOf(ports, 's1', { steps: [
+      ['fail', 'node --test "case  spacing.cjs"'],
+      ['edit', '/proj/case  spacing.cjs'],
+      ['pass', 'node --test "case spacing.cjs"'],
+    ] }), ['below_threshold'], 0],
     ['one fixed error, checked again over the whole file through tail', (ports) => turnOf(ports, 's1', { steps: [
       ['note', { kind: 'shell', command: 'python -m pytest testing/test_rewrite.py::TestIssue::test_number', exit: 1, output: 'E   TypeError: int\n1 failed in 0.21s' }],
       ['edit', '/proj/src/rewrite.py'],
@@ -1134,6 +1165,48 @@ test('a private preview is stored by the Proxy only when published, then offered
   const submitted = requests.filter(({ path }) => path.startsWith('/asset/submit'));
   assert.deepEqual(submitted.map(({ path, body }) => [path, body.assets]), [['/asset/submit-candidate', [storedPair.gene, storedPair.capsule]]]);
   assert.deepEqual(await ports.drafts.read(), []);
+});
+
+test('confirming a displayed draft rejects a same-id replacement before sending or discarding it', async () => {
+  const { ports, requests } = memoryPorts();
+  const run = (args = '') => runCommand(ports, { sessionId: 's1', name: 'evolver-drafts', args });
+  const original = { id: '1', title: 'Draft to review', summary: 'Same text', sessionId: 's1', assets: [DRAFTED.gene, DRAFTED.capsule] };
+  const replacement = { ...original, assets: [DRAFTED.gene, { ...DRAFTED.capsule, asset_id: 'sha256:replacement' }] };
+  await ports.drafts.update(() => [original]);
+  const [reviewed] = (await run()).drafts;
+  await ports.drafts.update(() => [replacement]);
+
+  for (const action of ['publish-exact', 'discard-exact']) {
+    const refused = await run(`${action} ${reviewed.id} ${reviewed.revision}`);
+    assert.equal(refused.ok, false);
+    assert.match(refused.text, /draft changed or is no longer available/i);
+  }
+  assert.deepEqual(requests, []);
+  assert.deepEqual(await ports.drafts.read(), [replacement]);
+  const [current] = (await run()).drafts;
+  assert.notEqual(current.revision, reviewed.revision);
+  assert.equal((await run(`publish-exact 01 ${current.revision}`)).ok, false, 'exact actions refuse an ordinal alias');
+  assert.deepEqual(requests, []);
+  assert.equal((await run(`publish-exact ${current.id} ${current.revision}`)).ok, true);
+  assert.deepEqual(requests.map(({ path, body }) => [path, body.assets]), [['/asset/submit-candidate', replacement.assets]]);
+  assert.deepEqual(await ports.drafts.read(), []);
+});
+
+test('a discard preserves a same-id replacement written before the state update', async () => {
+  const { ports } = memoryPorts();
+  const original = { id: 'shared', title: 'Original', summary: '', sessionId: 's1', assets: [] };
+  const replacement = { ...original, title: 'Replacement' };
+  const update = ports.drafts.update;
+  await update(() => [original]);
+  ports.drafts.update = async (mutate) => {
+    await update(() => [replacement]);
+    return update(mutate);
+  };
+
+  const result = await runCommand(ports, { sessionId: 's1', name: 'evolver-drafts', args: 'discard 1' });
+  assert.equal(result.ok, false);
+  assert.match(result.text, /draft changed or is no longer available/i);
+  assert.deepEqual(await ports.drafts.read(), [replacement]);
 });
 
 test('a failed background range releases the unrun ranges so the same process can retry', async () => {

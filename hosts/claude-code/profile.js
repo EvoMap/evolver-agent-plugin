@@ -35,6 +35,8 @@ function latestTitleOf(context) {
   }
 }
 
+const CHOICE_MODEL = 'haiku';
+
 const CLAUDE_REASONS = new Set(REASONS.filter((reason) => reason !== 'unknown'));
 
 export default defineProfile({
@@ -59,6 +61,7 @@ export default defineProfile({
     model: (payload) => text(payload.model) || null,
     agentVersion: (payload) => text(payload.agent_version) || null,
     title: (payload, context) => latestTitleOf(context),
+    choiceModel: () => CHOICE_MODEL,
   },
   reply: {
     context: (strategy) => (strategy ? { append: strategy } : {}),

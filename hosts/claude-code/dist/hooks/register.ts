@@ -144,9 +144,17 @@ async function appendHidden($: EngineInterface, text: string): Promise<void> {
   await $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] } })
 }
 
-// The relay's model requests are its distillations: each runs as one completion on the session's own client,
-// outside the conversation, and its answer goes back by id. A failed poll is tried again for as long as this relay
-// is the current one.
+async function answerModel($: EngineInterface, connection: Relay, request: ModelRequest): Promise<void> {
+  const reply = await $.model.complete({ model: request.model, prompt: request.prompt, maxTokens: MODEL_MAX_TOKENS, timeoutMs: MODEL_TIMEOUT_MS })
+    .catch((error: Error) => ({ isAnswered: false as const, reason: String(error?.message ?? error) }))
+  const outcome = reply.isAnswered ? { id: request.id, text: reply.text, usage: reply.usage } : { id: request.id, error: String(reply.reason) }
+  await quietly(postTo($, connection, '/model/answer', outcome))
+}
+
+// The relay's model requests are its distillations and its choices among recalled candidates: each runs as one
+// completion on the session's own client, outside the conversation, and its answer goes back by id. A choice cannot wait
+// for a distillation that takes a minute, so the next request is taken while one runs. A failed poll is tried again for
+// as long as this relay is the current one.
 async function serveModel($: EngineInterface, connection: Relay): Promise<void> {
   let failures = 0
   while (current === connection) {
@@ -158,10 +166,7 @@ async function serveModel($: EngineInterface, connection: Relay): Promise<void> 
     }
     failures = 0
     if (!request) continue
-    const reply = await $.model.complete({ model: request.model, prompt: request.prompt, maxTokens: MODEL_MAX_TOKENS, timeoutMs: MODEL_TIMEOUT_MS })
-      .catch((error: Error) => ({ isAnswered: false as const, reason: String(error?.message ?? error) }))
-    const outcome = reply.isAnswered ? { id: request.id, text: reply.text, usage: reply.usage } : { id: request.id, error: String(reply.reason) }
-    await quietly(postTo($, connection, '/model/answer', outcome))
+    void answerModel($, connection, request)
   }
 }
 

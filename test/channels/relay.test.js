@@ -11,8 +11,8 @@ import { fakeProxy } from '../helpers/fake-proxy.js';
 
 const RELAY = fileURLToPath(new URL('../../bin/relay.mjs', import.meta.url));
 
-async function started(t, { delays, assets } = {}) {
-  const proxy = await fakeProxy({ delays, ...(assets && { assets }) });
+async function started(t, { delays, assets, ...hub } = {}) {
+  const proxy = await fakeProxy({ delays, ...(assets && { assets }), ...hub });
   const relay = createRelay({ profile: claudeCode, env: proxy.env });
   const port = await relay.listen();
   t.after(() => {
@@ -111,4 +111,19 @@ test('turns of two sessions that share a turn id each end with their own notice'
   const { body: firstEnd } = await post('/event', { hostEvent: 'turn.complete', payload: { ...first, reason: 'answer', answer: 'done' } });
   assert.equal(firstEnd.text, 'Evolver · ○ no EvoMap strategy fits this prompt');
   assert.notEqual(secondEnd.text, firstEnd.text);
+});
+
+test('on a PrivateHub the relay asks the module\'s model to choose while a turn\'s recall is late, and tells its choice', async (t) => {
+  const summary = { asset_id: `sha256:${'b'.repeat(64)}`, title: 'gene_repair', summary: 'Bound the redis retries' };
+  const { post } = await started(t, { assets: [summary], stepAssets: [{ ...summary, strategy: ['Set maxRetriesPerRequest to null'] }], status: { running: true, hub_source: 'phub_active' } });
+  const turn = { session_id: 's6', cwd: '/proj', turn_id: 't1', text: PROMPT, origin: { kind: 'composer' } };
+  const { body: answer } = await post('/event', { hostEvent: 'turn.start', payload: turn });
+  const landing = post('/late', { id: answer.late, withStatus: true });
+  const { body: request } = await post('/model/next', { waitMs: 5_000 });
+  assert.equal(request.model, 'haiku');
+  assert.match(request.prompt, /1\. Bound the redis retries/);
+  await post('/model/answer', { id: request.id, text: '{"choice":1,"reason":"same retries"}' });
+  const { body: landed } = await landing;
+  assert.match(landed.text, /1\. Set maxRetriesPerRequest to null/);
+  assert.equal(landed.status, '✓ injected "Bound the redis retries" · chosen from 1 · same retries');
 });

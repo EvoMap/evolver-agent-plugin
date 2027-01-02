@@ -28,6 +28,20 @@ test('a Proxy response becomes data on success and an actionable error otherwise
   assert.match(rejected.error, /token .* was rejected/);
 });
 
+test('only an unknown Proxy route gets the endpoint upgrade hint on a 404', () => {
+  const base = 'http://127.0.0.1:19820';
+  const notFound = (data) => proxyResultOf({ ok: false, status: 404, text: JSON.stringify(data) }, base, null);
+  const missingDraft = { ok: false, reason: 'candidate_draft_not_stored' };
+  assert.deepEqual(notFound(missingDraft), {
+    ok: false,
+    status: 404,
+    data: missingDraft,
+    error: `Proxy at ${base} returned HTTP 404: {"ok":false,"reason":"candidate_draft_not_stored"}.`,
+  });
+  assert.doesNotMatch(notFound({ error: 'asset_not_found' }).error, /Endpoint not found/);
+  assert.match(notFound({ error: 'unknown route' }).error, /Endpoint not found .*upgrade/);
+});
+
 test('only prompts the person sent are recalled for', async () => {
   const { isPersonPrompt } = await import('../lib/recall.js');
   for (const kind of ['composer', 'bridge', 'sdk', 'scheduled-trigger']) assert.equal(isPersonPrompt({ kind }), true, kind);

@@ -254,6 +254,23 @@ test('recall skips a remote strategy only for a whole-request exclusion', async 
   assert.deepEqual(await matches(prefix, turn, { preconditions: [`Do not use when: ${prefix}`] }), [ASSET.asset_id]);
 });
 
+test('the automatic recall chooser never receives a Gene excluded for the whole request', async () => {
+  const request = 'Audit database access for support accounts';
+  const fallback = { ...ASSET, asset_id: 'sha256:fallback' };
+  const { proxyFetch } = stubProxy({ assets: [
+    { ...ASSET, preconditions: [`Do not use when: ${request}`] },
+    fallback,
+  ] });
+  const result = await recallStrategy(proxyFetch, request, {
+    context: { trigger: 'turn_start' },
+    decide: ({ assets }) => {
+      assert.deepEqual(assets.map(({ asset_id }) => asset_id), [fallback.asset_id]);
+      return null;
+    },
+  });
+  assert.deepEqual(result.ids, [fallback.asset_id]);
+});
+
 test('recall prefers an explicit same-title fit supported by a complete trigger', async () => {
   const request = 'Audit database access for support accounts';
   const first = { ...ASSET, short_title: 'Audit database access', similarity: 0.9 };

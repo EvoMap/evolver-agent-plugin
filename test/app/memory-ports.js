@@ -1,6 +1,6 @@
 // In-memory ports: the use cases run against these without a filesystem, a process or a network.
 
-import { rangeReferenceOf } from '../../lib/runtime/store/file-stores.js';
+import { draftRevisionOf, rangeReferenceOf } from '../../lib/runtime/store/file-stores.js';
 import { recipeSearchAnswer } from '../helpers/recipe-search.js';
 
 export const ASSET = {
@@ -19,8 +19,8 @@ export const ASSET = {
 export const PROMPT = 'fix the flaky redis connection retries in our tests';
 
 /**
- * The assets a Hub would answer a text recall with: those whose signals the text names. The plugin keeps whatever the
- * Hub answers, so a fake that answered every recall with every asset would inject into any prompt.
+ * Simulate the Hub's first pass by returning assets whose signals the text names.
+ * The plugin still decides whether to show a strategy from that result.
  */
 export function recalledFor(assets, body) {
   const text = String(body?.text ?? '').toLowerCase();
@@ -66,7 +66,7 @@ const lines = () => {
   };
 };
 
-export function memoryPorts({ assets = [ASSET], recipes = [], stepAssets = [], distillAnswer = null, model = null, owner = 4242, gone = new Set(), now = 1_000_000, project = null, heads = [] } = {}) {
+export function memoryPorts({ assets = [ASSET], recipes = [], stepAssets = [], distillAnswer = null, model = null, owner = 4242, gone = new Set(), now = 1_000_000, project = null, heads = [], status = { running: true } } = {}) {
   const sessions = new Map();
   const draftCorrections = new Set();
   const notes = lines();
@@ -77,6 +77,7 @@ export function memoryPorts({ assets = [ASSET], recipes = [], stepAssets = [], d
   const scheduled = [];
   const wakeUps = [];
   const retained = [];
+  const offered = new Map();
   const snapshotBases = [];
   const snapshotDirs = [];
   let time = now;
@@ -119,7 +120,7 @@ export function memoryPorts({ assets = [ASSET], recipes = [], stepAssets = [], d
       },
     },
     candidates: { ...table({}), referenceOf: rangeReferenceOf },
-    drafts: table([]),
+    drafts: { ...table([]), revisionOf: draftRevisionOf },
     outcomes: table([]),
     corpus: table([]),
     draftCorrections: {
@@ -136,6 +137,7 @@ export function memoryPorts({ assets = [ASSET], recipes = [], stepAssets = [], d
     proxy: {
       request: async (method, path, body) => {
         requests.push({ method, path, body });
+        if (path === '/proxy/status') return { ok: true, data: status };
         if (path === '/recipe/search') return { ok: true, data: recipeSearchAnswer(typeof recipes === 'function' ? recipes(body) : recipes, body) };
         if (path === '/asset/fetch' && body?.asset_ids) return { ok: true, data: { assets: stepAssets.filter((asset) => body.asset_ids.includes(asset.asset_id)) } };
         if (path === '/asset/fetch') return { ok: true, data: { assets: recalledFor(assets, body) } };
@@ -144,6 +146,12 @@ export function memoryPorts({ assets = [ASSET], recipes = [], stepAssets = [], d
       },
     },
     model,
+    offers: {
+      by: 'file',
+      save: async (saved) => { for (const { id, text } of saved) offered.set(id, text); },
+      where: (id) => `/state/offers/${id}.md`,
+      read: async (id) => offered.get(id) ?? '',
+    },
     owner: { current: () => owner, self: () => 7, isGone: (pid) => gone.has(pid) },
     project: {
       snapshot: async (dir, { base = null } = {}) => { snapshotBases.push(base); snapshotDirs.push(dir); return project; },
