@@ -57,7 +57,7 @@ export function recordOf(messages, { sessionID, turnID, assistantID, directory }
 }
 
 /** Kilo exposes the terminal reason on the global event stream. Its ordinary plugin hook only sees idle. */
-export function observeEvidence({ client, serverUrl, directory, turnOf, finish, disconnected }) {
+export function observeEvidence({ client, serverUrl, directory, turnOf, finish, idle, disconnected }) {
   if (serverUrl?.protocol !== 'http:' || serverUrl.hostname !== '127.0.0.1' || !serverUrl.port
     || typeof client.global?.event !== 'function' || typeof client.session?.messages !== 'function'
     || typeof client.tool?.ids !== 'function') {
@@ -83,12 +83,14 @@ export function observeEvidence({ client, serverUrl, directory, turnOf, finish, 
           turn.nativeStream = signal;
           turn.assistant = null;
         }
+        if (event.type === 'message.updated' && info?.role === 'assistant' && info.parentID === turn.messageID) {
+          turn.assistant = { signal, info };
+        }
+        if (event.type === 'session.idle' && turn.confirmed && turn.nativeStream === signal) idle(sessionID, turn);
+        if (event.type !== 'session.turn.close' || !turn.confirmed || turn.assistant?.signal !== signal) continue;
         // A close after reconnect cannot prove completion for a turn opened on the previous stream.
-        if (turn.nativeStream !== signal) continue;
-        if (event.type === 'message.updated' && info?.role === 'assistant' && info.parentID === turn.messageID) turn.assistant = info;
-        if (event.type !== 'session.turn.close' || !turn.confirmed || !turn.assistant) continue;
-        const assistant = turn.assistant;
-        if (reason !== 'completed' || assistant.finish !== 'stop' || assistant.error
+        const assistant = turn.assistant.info;
+        if (turn.nativeStream !== signal || reason !== 'completed' || assistant.finish !== 'stop' || assistant.error
           || !Number.isFinite(assistant.time?.completed)) {
           await finish(sessionID, turn);
           continue;

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -11,7 +11,8 @@ import { useProcessHome } from '../../helpers/process-home.js';
 
 const marker = 'Kilo recall only fixture';
 
-async function host(t, { getSession = ({ sessionID }, directory) => ({ data: { id: sessionID, directory } }), ...options } = {}) {
+async function host(t, { getSession = ({ sessionID }, directory) => ({ data: { id: sessionID, directory } }),
+  evidenceClient = () => ({}), ...options } = {}) {
   const proxy = await fakeProxy({
     assets: [], recipes: [{ ...RECIPE, title: marker }], stepAssets: RECIPE_STEPS, ...options,
   });
@@ -19,7 +20,9 @@ async function host(t, { getSession = ({ sessionID }, directory) => ({ data: { i
   const env = { EVOMAP_PROXY_PORT: proxy.env.EVOMAP_PROXY_PORT, EVOLVER_RECALL: 'on', EVOLVER_HEADLESS: '' };
   const previous = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
   Object.assign(process.env, env);
+  const started = [];
   t.after(async () => {
+    await Promise.all(started.map((hooks) => hooks.dispose()));
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -28,12 +31,17 @@ async function host(t, { getSession = ({ sessionID }, directory) => ({ data: { i
     await proxy.closeAsync();
   });
   const directory = join(proxy.env.HOME, 'workspace');
+  const evidence = evidenceClient(directory);
   const client = { session: { get: async ({ path, query, signal }) => {
     assert.equal(query.directory, directory);
     assert.ok(signal instanceof AbortSignal);
     return getSession({ sessionID: path.id }, directory);
-  } } };
-  const start = () => plugin.server({ client, directory });
+  }, messages: evidence.messages }, global: evidence.global, tool: evidence.tool };
+  const start = async () => {
+    const hooks = await plugin.server({ client, directory, serverUrl: new URL('http://127.0.0.1:4096') });
+    started.push(hooks);
+    return hooks;
+  };
   return { hooks: await start(), start, proxy };
 }
 
@@ -165,3 +173,79 @@ test('Kilo discards a superseded lookup and does not inject into a different ses
   assert.deepEqual(await request(hooks, old, next), [old, next]);
   assert.deepEqual(proxy.requests, []);
 });
+
+test('Kilo keeps the new prompt when the previous turn goes idle', async (t) => {
+  const { hooks } = await host(t);
+  const previous = user('previous', PROMPT);
+  await submit(hooks, previous);
+  await request(hooks, previous);
+
+  const current = user('current', PROMPT);
+  await submit(hooks, current);
+  const { sessionID } = current.info;
+  const idle = () => hooks.event({ event: { type: 'session.idle', properties: { sessionID } } });
+  const completed = (parentID) => hooks.event({ event: { type: 'message.updated', properties: {
+    info: { sessionID, role: 'assistant', parentID, finish: 'stop', time: { completed: 1 } },
+  } } });
+
+  idle();
+  const [withRecipe] = await request(hooks, current);
+  assert.match(withRecipe.parts[0].text, new RegExp(marker));
+  completed(previous.info.id);
+  idle();
+  assert.deepEqual(await request(hooks, current), [withRecipe]);
+
+  completed(current.info.id);
+  idle();
+  assert.deepEqual(await request(hooks, current), [current]);
+});
+
+for (const missing of ['open', 'close']) {
+  test(`Kilo discards without learning when native ${missing} evidence is missing`, async (t) => {
+    const current = user('current', PROMPT);
+    const { sessionID } = current.info;
+    const connected = Promise.withResolvers();
+    const complete = Promise.withResolvers();
+    const consumed = Promise.withResolvers();
+    let receiptReads = 0;
+    const { hooks, proxy } = await host(t, { evidenceClient: (directory) => {
+      const packet = (type, properties) => ({ directory, payload: { type, properties: { sessionID, ...properties } } });
+      return {
+        global: { async event({ signal }) { return { stream: (async function* () {
+          yield packet('server.connected');
+          connected.resolve();
+          await complete.promise;
+          if (missing === 'close') {
+            yield packet('session.turn.open');
+            yield packet('session.idle');
+          } else {
+            yield packet('message.updated', { info: { sessionID, id: 'answer', role: 'assistant', parentID: current.info.id,
+              finish: 'stop', time: { completed: 1 } } });
+            yield packet('session.turn.close', { reason: 'completed' });
+          }
+          consumed.resolve();
+          if (!signal.aborted) await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+        })() }; } },
+        async messages() { receiptReads++; return { data: [] }; },
+        tool: { async ids() { return { data: ['bash'] }; } },
+      };
+    } });
+    await connected.promise;
+    await submit(hooks, current);
+    const [withRecipe] = await request(hooks, current);
+    assert.match(withRecipe.parts[0].text, new RegExp(marker));
+
+    if (missing === 'close') t.mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      complete.resolve();
+      await consumed.promise;
+      if (missing === 'close') t.mock.timers.tick(6_000);
+    } finally {
+      if (missing === 'close') t.mock.timers.reset();
+    }
+    assert.deepEqual(await request(hooks, current), [current]);
+    assert.equal(receiptReads, 0);
+    assert.equal(proxy.requests.some(({ path }) => path === '/asset/reuse-result'), false);
+    assert.equal(existsSync(join(proxy.env.HOME, '.evolver', 'state', 'kilo-distill-ranges.json')), false);
+  });
+}

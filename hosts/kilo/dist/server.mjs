@@ -57,6 +57,14 @@ export default {
     }
 
     const evidence = observeEvidence({ client, directory, serverUrl, turnOf: (id) => turns.get(id), finish,
+      idle: (id, turn) => {
+        if (turn.idle) return;
+        turn.idle = true;
+        // Kilo emits idle before its turn-close event, which must still be allowed to settle the turn.
+        clearTimeout(turn.expiry);
+        turn.expiry = setTimeout(() => { void finish(id, turn); }, WAIT_MS);
+        turn.expiry.unref?.();
+      },
       disconnected: () => {
         for (const [id, turn] of turns) if (turn.confirmed) discard(id);
       } });
@@ -103,9 +111,18 @@ export default {
       },
 
       event({ event }) {
+        const { info } = event.properties ?? {};
+        if (event.type === 'message.updated') {
+          const turn = turns.get(info?.sessionID);
+          if (turn && info?.role === 'assistant' && info.parentID === turn.messageID) {
+            turn.answerCompleted = info.finish === 'stop' && Number.isFinite(info.time?.completed);
+          }
+          return;
+        }
         if (!END_EVENTS.has(event.type)) return;
-        const sessionID = event.properties?.sessionID ?? event.properties?.info?.id;
-        if (event.type !== 'session.idle' || !turns.get(sessionID)?.confirmed) discard(sessionID);
+        const sessionID = event.properties?.sessionID ?? info?.id;
+        const turn = turns.get(sessionID);
+        if (event.type !== 'session.idle' || (turn?.answerCompleted && !turn.confirmed)) discard(sessionID);
       },
       async dispose() {
         evidence.close();
