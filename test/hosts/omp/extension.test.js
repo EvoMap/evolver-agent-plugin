@@ -2,8 +2,8 @@
 // Copyright (c) 2026 EvoMap
 
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
 import evolverOmp from '../../../hosts/omp/dist/extension.mjs';
@@ -97,7 +97,7 @@ test('Oh My Pi discards a recall that finishes after a new prompt takes its plac
   assert.ok(proxy.requests.every(({ path }) => ['/asset/fetch', '/proxy/status', '/recipe/search'].includes(path)));
 });
 
-async function verifiedFixture(t, { traceStatus = 0, endingStatus = traceStatus, delivered = true } = {}) {
+async function verifiedFixture(t, { traceStatus = 0, endingStatus = traceStatus, delivered = true, workdir } = {}) {
   const proxy = await fakeProxy({ assets: [], recipes: [RECIPE], stepAssets: RECIPE_STEPS });
   t.after(() => proxy.closeAsync());
   const host = hostOf(proxy);
@@ -107,12 +107,15 @@ async function verifiedFixture(t, { traceStatus = 0, endingStatus = traceStatus,
   assert.match(JSON.stringify(providerMessages), /Stabilise flaky redis connection retries/);
   await host.emit('before_provider_request', { payload: { model: 'fixture', messages: delivered ? providerMessages : messages } });
   host.emit('after_provider_response', { status: 200 });
-  const command = 'node --test fixture.test.cjs';
+  const cwd = workdir && resolve(proxy.env.USERPROFILE, workdir);
+  if (cwd) await mkdir(cwd, { recursive: true });
+  const command = (workdir ? `cd ${workdir} && ` : '') + 'node --test fixture.test.cjs';
+  const details = (status) => ({ trace: { status }, ...(cwd && { cwd }) });
   const identity = { toolName: 'bash', toolCallId: 'native-shell-call' };
   host.emit('tool_execution_start', { ...identity, args: { command } });
-  host.emit('tool_result', { ...identity, input: { command }, details: { trace: { status: traceStatus } }, isError: traceStatus !== 0 });
+  host.emit('tool_result', { ...identity, input: { command }, details: details(traceStatus), isError: traceStatus !== 0 });
   host.emit('tool_execution_end', {
-    ...identity, result: { details: { trace: { status: endingStatus } } }, isError: endingStatus !== 0,
+    ...identity, result: { details: details(endingStatus) }, isError: endingStatus !== 0,
   });
   const reply = { role: 'assistant', stopReason: 'stop', timestamp: 2, content: [{
     type: 'text', text: 'I traced the test failure to the Redis connection retry path, ran the matching verification and inspected its result.',
@@ -172,6 +175,18 @@ test('Oh My Pi does not report a test that passed before a later write', async (
   assert.equal(await run.candidates(), 0);
   assert.equal(await run.queued(), 0);
   assert.equal(run.reports().length, 0);
+});
+
+test('Oh My Pi accepts a relocated Bash check only within the session workspace', async (t) => {
+  for (const [workdir, count] of [['..', 0], ['packages', 1]]) {
+    const run = await verifiedFixture(t, { workdir });
+    await run.stop();
+    await run.finish();
+    await run.host.emit('session_shutdown');
+    assert.equal(await run.candidates(), count, workdir);
+    assert.equal(run.reports().length > 0, count > 0, workdir);
+    if (count === 0) assert.equal(await run.queued(), 0, workdir);
+  }
 });
 
 test('Oh My Pi does not report a Recipe missing from the delivered provider request', async (t) => {

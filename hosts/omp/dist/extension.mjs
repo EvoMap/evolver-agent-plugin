@@ -2,7 +2,8 @@
 // Copyright (c) 2026 EvoMap
 
 import { randomUUID } from 'node:crypto';
-import { isAbsolute } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { isAbsolute, relative, sep } from 'node:path';
 
 import { commandCatalog, createPluginChannel, isHeadlessRun } from '../../../lib/channels/plugin/adapter.js';
 import { withoutSecrets } from '../../../lib/redact.js';
@@ -61,10 +62,18 @@ function toolStart(run, event, omp) {
   run.calls.set(event.toolCallId, { command, builtin, revision: run.revision, overlapped: run.mutations.size > 0 });
 }
 
-function nativeExit(details, isError) {
+function nativeExit(details, isError, workspace) {
   const exit = details?.trace?.status;
   if (!Number.isSafeInteger(exit) || (details.exitCode !== undefined && details.exitCode !== exit)
     || isError !== (exit !== 0) || details.async || details.backgroundJobs?.length || details.outputIncomplete) return null;
+  // Oh My Pi stamps the actual directory when its Bash tool hoists an explicit cd.
+  if (details.cwd !== undefined) {
+    if (typeof details.cwd !== 'string' || !isAbsolute(details.cwd)) return null;
+    try {
+      const cwd = relative(realpathSync(workspace), realpathSync(details.cwd));
+      if (cwd === '..' || cwd.startsWith('..' + sep) || isAbsolute(cwd)) return null;
+    } catch { return null; }
+  }
   return exit;
 }
 
@@ -75,7 +84,7 @@ function checkResult(run, event) {
     run.incomplete = true;
     return;
   }
-  call.result = nativeExit(event.details, event.isError);
+  call.result = nativeExit(event.details, event.isError, run.cwd);
 }
 
 function finishCheck(run, event) {
@@ -91,7 +100,7 @@ function finishCheck(run, event) {
     return;
   }
   call.finished = true;
-  const exit = nativeExit(event.result?.details, event.isError);
+  const exit = nativeExit(event.result?.details, event.isError, run.cwd);
   if (call.overlapped || call.revision !== run.revision || !Number.isSafeInteger(exit) || call.result !== exit
     || verificationExitOf(call.command, exit) !== exit) return;
   const command = withoutSecrets(call.command);
