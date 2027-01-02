@@ -402,7 +402,7 @@ test('each host with a model of its own names the one that chooses, from what it
   }
 });
 
-test('every host offers candidates in a way it declares, and none that recalls again in the background has a choosing model', async () => {
+test('every driver-backed host declares how it offers candidates, and none that recalls in the background has a choosing model', async () => {
   const hosts = readdirSync(new URL('../../hosts/', import.meta.url), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map(({ name }) => name);
   for (const host of hosts) {
     const { default: profile } = await import(`../../hosts/${host}/profile.js`);

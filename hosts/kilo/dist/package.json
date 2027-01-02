@@ -1,0 +1,12 @@
+{
+  "name": "@evomap/evolver-kilo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Recipe recall for Kilo Code CLI.",
+  "type": "module",
+  "exports": {
+    "./server": "./server.mjs"
+  },
+  "repository": "https://github.com/EvoMap/evolver-agent-plugin",
+  "license": "MIT"
+}
