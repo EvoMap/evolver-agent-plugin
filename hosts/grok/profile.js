@@ -34,6 +34,7 @@ function turnEndReasonOf(payload, context) {
 export default defineProfile({
   name: 'grok',
   label: 'Grok',
+  managedInOrca: true,
   events: {
     SessionStart: EVENTS.SESSION_START,
     [PROMPT]: EVENTS.PROMPT,

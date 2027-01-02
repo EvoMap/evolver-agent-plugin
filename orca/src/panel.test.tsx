@@ -31,18 +31,109 @@ test('each state offers the one step that moves it on', async () => {
     { 'agent.setup': (input: unknown) => { setups.push(input); return { opened: true } } },
   )
   await opened.press({ text: 'Install' })
+  assert.match(texts(opened), /local Evolver Proxy/)
+  assert.match(texts(opened), /off until you enable them/)
+  assert.deepEqual(setups, [])
+  await opened.press({ text: 'Cancel setup' })
+  assert.deepEqual(setups, [])
+  await opened.press({ text: 'Install' })
+  await opened.press({ text: 'Continue to install' })
   await opened.press({ text: 'Review hooks' })
   await opened.press({ text: 'Update' })
-  assert.deepEqual(setups, [{ agent: 'claude-code', step: 'install' }, { agent: 'codex', step: 'trust' }, { agent: 'grok', step: 'update' }])
+  await opened.press({ text: 'Continue to update' })
+  assert.deepEqual(setups, [
+    { agent: 'claude-code', step: 'install', reviewedData: true },
+    { agent: 'codex', step: 'trust' },
+    { agent: 'grok', step: 'update', reviewedData: true },
+  ])
   assert.match(texts(opened), /Opened a terminal for Grok/)
   assert.match(texts(opened), /Not on this computer/)
   assert.deepEqual(opened.errors, [])
   assert.deepEqual(opened.refusals, [])
 })
 
+test('recall and automatic distillation require separate choices for the agent', async () => {
+  const choices: unknown[] = []
+  const preferences = { recall: false, 'auto-distill': false }
+  const opened = await shown({ ...everyAgentIs({ state: 'absent' }), codex: ready([], { preferences }) }, {
+    'agent.preference': (input: { feature: keyof typeof preferences; enabled: boolean }) => {
+      choices.push(input)
+      preferences[input.feature] = input.enabled
+      return { ok: true, text: 'Saved' }
+    },
+  })
+  assert.deepEqual(choices, [])
+  await opened.press({ text: 'Enable Recall' })
+  assert.deepEqual(choices, [{ agent: 'codex', feature: 'recall', enabled: true }])
+  assert.notEqual(opened.find({ text: 'Enable Auto Distill' }), null)
+  await opened.press({ text: 'Enable Auto Distill' })
+  assert.equal(choices.length, 1, 'opening the warning does not enable Auto Distill')
+  assert.match(texts(opened), /Eligible work turns saved before you enable Auto Distill may also be processed/)
+  await opened.press({ text: 'Keep Auto Distill off' })
+  assert.equal(choices.length, 1, 'cancelling leaves Auto Distill off')
+  assert.notEqual(opened.find({ text: 'Enable Auto Distill' }), null)
+  await opened.press({ text: 'Enable Auto Distill' })
+  await opened.press({ text: 'Confirm and enable' })
+  await opened.press({ text: 'Disable Recall' })
+  await opened.press({ text: 'Disable Auto Distill' })
+  assert.deepEqual(choices.slice(1), [
+    { agent: 'codex', feature: 'auto-distill', enabled: true },
+    { agent: 'codex', feature: 'recall', enabled: false },
+    { agent: 'codex', feature: 'auto-distill', enabled: false },
+  ])
+})
+
+test('refresh keeps the current preferences when an older save returns a stale success notice', async () => {
+  const preferences = { recall: false, 'auto-distill': false }
+  let start!: () => void
+  const started = new Promise<void>((resolve) => { start = resolve })
+  let respond!: (answer: { ok: boolean; text: string }) => void
+  const response = new Promise<{ ok: boolean; text: string }>((resolve) => { respond = resolve })
+  let acknowledgeRefresh!: () => void
+  const refreshStarted = new Promise<void>((resolve) => { acknowledgeRefresh = resolve })
+  let refreshing = false
+  const opened = await shown(everyAgentIs({ state: 'absent' }), {
+    'agent.overview': ({ agent }: { agent: AgentId }) => {
+      if (agent !== 'grok') return { state: 'absent' }
+      if (refreshing) acknowledgeRefresh()
+      return ready([], { preferences: { ...preferences } })
+    },
+    'agent.preference': () => {
+      preferences['auto-distill'] = true
+      start()
+      return response
+    },
+  })
+
+  await opened.press({ text: 'Enable Auto Distill' })
+  const saving = opened.press({ text: 'Confirm and enable' })
+  await started
+  preferences['auto-distill'] = false
+  refreshing = true
+  const refresh = opened.press({ label: 'Check again' })
+  await refreshStarted
+  respond({ ok: true, text: 'Recall: off; automatic distillation: on.' })
+  await Promise.all([saving, refresh])
+
+  assert.notEqual(opened.find({ text: 'Enable Auto Distill' }), null)
+  assert.equal(opened.find({ text: 'Recall: off; automatic distillation: on.' }), null)
+})
+
+test('an existing installation can adopt Orca privacy settings through the same update review', async () => {
+  const setups: unknown[] = []
+  const opened = await shown({ ...everyAgentIs({ state: 'absent' }), grok: ready([], { needsPrivacySetup: true }) }, {
+    'agent.setup': (input: unknown) => { setups.push(input); return { opened: true } },
+  })
+  await opened.press({ text: 'Set up privacy' })
+  assert.deepEqual(setups, [])
+  await opened.press({ text: 'Continue to update' })
+  assert.deepEqual(setups, [{ agent: 'grok', step: 'update', reviewedData: true }])
+})
+
 test('setup says why no terminal opened', async () => {
   const opened = await shown(everyAgentIs({ state: 'missing' }), { 'agent.setup': () => ({ opened: false, reason: 'not_local' }) })
   await opened.press(opened.findAll({ text: 'Install' })[0])
+  await opened.press({ text: 'Continue to install' })
   assert.match(texts(opened), /Open a workspace on this computer first/)
 })
 
@@ -239,7 +330,8 @@ test('an older plugin offers an update while draft actions stay unavailable', as
   assert.equal(opened.find({ text: 'Discard' }), null)
   assert.notEqual(opened.find({ text: 'Update' }), null)
   await opened.press({ text: 'Update' })
-  assert.deepEqual(setups, [{ agent: 'grok', step: 'update' }])
+  await opened.press({ text: 'Continue to update' })
+  assert.deepEqual(setups, [{ agent: 'grok', step: 'update', reviewedData: true }])
 
   overviews.grok = ready([{ ...oldDraft, revision: 'revision-a1' }])
   await opened.press({ label: 'Check again' })

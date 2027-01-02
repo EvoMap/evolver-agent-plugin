@@ -19,6 +19,7 @@ const text = (value) => (typeof value === 'string' ? value : '');
 export default defineProfile({
   name: 'codex',
   label: 'Codex',
+  managedInOrca: true,
   events: {
     SessionStart: EVENTS.SESSION_START,
     UserPromptSubmit: EVENTS.PROMPT,

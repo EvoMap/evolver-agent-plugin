@@ -65,6 +65,7 @@ const injected = (message, hostEvent) => (message && hostEvent === PROMPT_EVENT 
 export default defineProfile({
   name: 'antigravity',
   label: 'Antigravity',
+  managedInOrca: true,
   events: { [PROMPT_EVENT]: 'prompt', PreToolUse: 'beforeEdit', Stop: 'turnEnd' },
   payload: {
     sessionId: (payload) => text(payload.conversationId) || null,

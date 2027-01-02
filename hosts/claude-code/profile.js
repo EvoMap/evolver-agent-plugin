@@ -42,6 +42,7 @@ const CLAUDE_REASONS = new Set(REASONS.filter((reason) => reason !== 'unknown'))
 export default defineProfile({
   name: 'claude-code',
   label: 'Claude Code',
+  managedInOrca: true,
   channel: 'relay',
   events: {
     'session.start': EVENTS.SESSION_START,

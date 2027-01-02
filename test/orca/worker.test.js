@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 
@@ -8,6 +8,7 @@ import { fileStoresOf } from '../../lib/runtime/store/file-stores.js';
 import { agentOverview } from '../../orca/src/agent-overview.mjs';
 import { actOnDraft } from '../../orca/src/draft-action.mjs';
 import { openSetupTerminal } from '../../orca/src/setup-terminal.mjs';
+import { setPreference } from '../../orca/src/preference.mjs';
 import activate from '../../orca/src/worker.mjs';
 import { fakeProxy } from '../helpers/fake-proxy.js';
 import { fakeMachine } from './fake-machine.js';
@@ -99,14 +100,57 @@ test('an action nothing confirmed is not told as a plain refusal', async (t) => 
   });
 });
 
-test('setup opens a terminal in the focused workspace with the agent\'s own command', async () => {
+test('Orca never opens an install or update before the data disclosure is confirmed', async (t) => {
+  const machine = fakeMachine(t, { home: proxy.env.HOME });
   const orca = orcaIn();
-  assert.deepEqual(await openSetupTerminal(orca, { agent: 'codex', step: 'install' }), { opened: true });
+  for (const step of ['install', 'update']) {
+    for (const input of [{}, { reviewedData: 'true' }]) {
+      assert.deepEqual(await openSetupTerminal(orca, { agent: 'codex', step, ...input }, { env: machine.env }),
+        { opened: false, reason: 'consent_required' });
+    }
+  }
+  assert.deepEqual(orca.opened, []);
+});
+
+test('setup opens a terminal in the focused workspace with the agent\'s own command', async (t) => {
+  const machine = fakeMachine(t, { home: proxy.env.HOME });
+  const orca = orcaIn();
+  assert.deepEqual(await openSetupTerminal(orca, { agent: 'codex', step: 'install', reviewedData: true }, { env: machine.env }), { opened: true });
+  const marker = join(machine.env.HOME, '.evolver', 'state', 'codex-orca-managed');
+  assert.ok(existsSync(marker));
   assert.deepEqual(await openSetupTerminal(orca, { agent: 'codex', step: 'trust' }), { opened: true });
   assert.deepEqual(orca.opened, [
     { workspaceId: 'w1', title: 'Evolver · Codex', command: 'codex plugin marketplace add EvoMap/evolver-agent-plugin && codex plugin add evolver-plugin@evomap' },
     { workspaceId: 'w1', title: 'Evolver · Codex', command: 'codex' },
   ]);
+});
+
+test('Orca persists two separate choices through the packed host and keeps them on update', async (t) => {
+  const server = await fakeProxy();
+  t.after(() => server.close());
+  const machine = fakeMachine(t, { home: server.env.HOME });
+  machine.lists('grok', [{ name: 'evolver-plugin', path: machine.packed('grok'), version: '1.2.3' }]);
+  const orca = orcaIn();
+  const options = { env: machine.env };
+  const choices = async () => (await agentOverview('grok', options)).evolver.preferences;
+  const set = (feature, enabled) => setPreference({ agent: 'grok', feature, enabled }, options);
+
+  assert.equal((await set('recall', true)).ok, false, 'a direct request cannot enable unmanaged settings');
+  await openSetupTerminal(orca, { agent: 'grok', step: 'install', reviewedData: true }, options);
+  assert.deepEqual(await choices(), { recall: false, 'auto-distill': false });
+  await assert.rejects(set('recall', 'true'), /Choose an agent/);
+  assert.equal((await set('recall', true)).ok, true);
+  assert.deepEqual(await choices(), { recall: true, 'auto-distill': false });
+  assert.equal((await set('auto-distill', true)).ok, true);
+  assert.equal((await set('recall', false)).ok, true);
+  await openSetupTerminal(orca, { agent: 'grok', step: 'update', reviewedData: true }, options);
+  assert.deepEqual(await choices(), { recall: false, 'auto-distill': true });
+
+  const preferences = join(machine.env.HOME, '.evolver', 'state', 'grok-orca-settings.json');
+  rmSync(preferences);
+  assert.deepEqual(await choices(), { recall: false, 'auto-distill': false }, 'the host still requires consent without preferences or Orca environment variables');
+  assert.equal((await set('recall', true)).ok, true, 'the person can choose again after a reset');
+  assert.deepEqual(await choices(), { recall: true, 'auto-distill': false });
 });
 
 test('Grok installs again although it refuses a marketplace it already has', async (t) => {
@@ -118,33 +162,36 @@ if (process.argv.includes('marketplace')) process.exit(1);
 writeFileSync(${JSON.stringify(installed)}, process.argv.slice(2).join(' '));
 `);
   const orca = orcaIn();
-  await openSetupTerminal(orca, { agent: 'grok', step: 'install' });
+  await openSetupTerminal(orca, { agent: 'grok', step: 'install', reviewedData: true }, { env: machine.env });
   execFileSync('/bin/sh', ['-c', orca.opened[0].command], { env: machine.env });
   assert.ok(existsSync(installed));
 });
 
-test('setup never runs on another host, where the agents the panel shows are not', async () => {
+test('setup never runs on another host, where the agents the panel shows are not', async (t) => {
+  const machine = fakeMachine(t, { home: proxy.env.HOME });
+  const setup = { agent: 'grok', step: 'install', reviewedData: true };
   const rows = [
     ['no_workspace', orcaIn({ focused: null })],
     ['not_local', orcaIn({ workspaces: [{ id: 'w1', hostId: 'ssh:box' }] })],
     ['workspace_unverified', orcaIn({ workspaces: [] })],
   ];
   for (const [reason, orca] of rows) {
-    assert.deepEqual(await openSetupTerminal(orca, { agent: 'grok', step: 'install' }), { opened: false, reason });
+    assert.deepEqual(await openSetupTerminal(orca, setup, { env: machine.env }), { opened: false, reason });
     assert.deepEqual(orca.opened, []);
   }
-  assert.deepEqual(await openSetupTerminal(orcaIn({ workspaces: [{ id: 'w1', hostId: null }] }), { agent: 'grok', step: 'install' }), { opened: true });
+  assert.deepEqual(await openSetupTerminal(orcaIn({ workspaces: [{ id: 'w1', hostId: null }] }), setup, { env: machine.env }), { opened: true });
 });
 
-test('setup distinguishes an unlisted focused workspace from a known remote workspace', async () => {
+test('setup distinguishes an unlisted focused workspace from a known remote workspace', async (t) => {
+  const machine = fakeMachine(t, { home: proxy.env.HOME });
   const listedRows = Array.from({ length: 500 }, (_, index) => ({ id: `listed-${index}`, hostId: 'local' }));
-  const setup = { agent: 'codex', step: 'update' };
+  const setup = { agent: 'codex', step: 'update', reviewedData: true };
   const unlisted = orcaIn({ focused: 'other', workspaces: listedRows, truncated: true });
-  assert.deepEqual(await openSetupTerminal(unlisted, setup), { opened: false, reason: 'workspace_unverified' });
+  assert.deepEqual(await openSetupTerminal(unlisted, setup, { env: machine.env }), { opened: false, reason: 'workspace_unverified' });
   assert.deepEqual(unlisted.opened, []);
 
   const listed = orcaIn({ focused: 'listed-499', workspaces: listedRows, truncated: true });
-  assert.deepEqual(await openSetupTerminal(listed, setup), { opened: true });
+  assert.deepEqual(await openSetupTerminal(listed, setup, { env: machine.env }), { opened: true });
   assert.equal(listed.opened[0].workspaceId, 'listed-499');
 });
 
@@ -152,10 +199,10 @@ test('a step an agent does not have is refused', async () => {
   await assert.rejects(openSetupTerminal(orcaIn(), { agent: 'grok', step: 'trust' }), /Grok has no "trust" step/);
 });
 
-test('the worker answers the three requests the panel makes', () => {
+test('the worker answers the requests the panel makes', () => {
   const handled = [];
   activate({ panels: { handle: (name) => handled.push(name) } });
-  assert.deepEqual(handled, ['agent.overview', 'agent.setup', 'draft.act']);
+  assert.deepEqual(handled, ['agent.overview', 'agent.setup', 'agent.preference', 'draft.act']);
 });
 
 test('Orca cannot publish or discard a replacement using the revision it showed before', async (t) => {
