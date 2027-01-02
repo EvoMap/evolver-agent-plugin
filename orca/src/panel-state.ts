@@ -42,6 +42,15 @@ export const unreadAgents = derived(() => AGENTS.filter(({ id }) => {
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 const newestCheck: Partial<Record<AgentId, symbol>> = {}
+let latestNotice = Symbol()
+
+function startNotice() {
+  const action = Symbol()
+  latestNotice = action
+  return (message: Notice): void => {
+    if (latestNotice === action) set(notice, message)
+  }
+}
 
 async function checkAgent(agent: AgentId): Promise<void> {
   const check = Symbol(agent)
@@ -57,6 +66,7 @@ export async function checkAll(): Promise<void> {
   set(setupReview, null)
   set(distillReview, null)
   set(overviews, {})
+  latestNotice = Symbol()
   set(notice, null)
   await Promise.all(AGENTS.map(({ id }) => checkAgent(id)))
 }
@@ -72,13 +82,14 @@ export async function openSetup(agent: Agent, step: SetupStep, reviewedData?: tr
     if (pending?.agent !== agent.id || pending.step !== step) return
     set(setupReview, null)
   }
+  const showNotice = startNotice()
   try {
     const answer = await plugin.request('agent.setup', { agent: agent.id, step, ...(reviewedData && { reviewedData }) })
-    set(notice, answer.opened
+    showNotice(answer.opened
       ? { tone: 'accent', text: messages().opened(agent.label) }
       : { tone: 'warning', text: messages().notOpened[answer.reason] })
   } catch (error) {
-    set(notice, { tone: 'danger', text: reasonOf(error) })
+    showNotice({ tone: 'danger', text: reasonOf(error) })
   }
 }
 
@@ -94,12 +105,13 @@ export async function savePreference(choice: PrivacyChoice, reviewedDistill?: tr
     set(distillReview, null)
   }
   set(savingPreference, true)
+  const showNotice = startNotice()
   try {
     const { ok, text } = await plugin.request('agent.preference', choice, { timeoutMs: OVERVIEW_TIMEOUT_MS })
-    set(notice, { tone: ok ? 'success' : 'danger', text })
+    showNotice({ tone: ok ? 'success' : 'danger', text })
     await checkAgent(choice.agent)
   } catch (error) {
-    set(notice, { tone: 'danger', text: reasonOf(error) })
+    showNotice({ tone: 'danger', text: reasonOf(error) })
   } finally {
     set(savingPreference, false)
   }
@@ -119,7 +131,8 @@ async function outcomeOf(chosen: DraftActionRequest): Promise<Notice> {
 export async function confirmPending(chosen: DraftActionRequest): Promise<void> {
   if (read(pending) !== chosen || read(isActing)) return
   set(isActing, true)
-  set(notice, await outcomeOf(chosen))
+  const showNotice = startNotice()
+  showNotice(await outcomeOf(chosen))
   await checkAgent(chosen.agent)
   set(isActing, false)
   set(pending, null)
